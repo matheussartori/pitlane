@@ -82,6 +82,9 @@ export const agentSessions = createRoot(() => createMemo(() => {
     if (m.resumed_from) resumed.add(m.resumed_from);
     if (!newest.has(m.card)) newest.set(m.card, m.id); // the list is newest first
   }
+  // The Board assistant ends once it has answered and picks its session back up at the next
+  // message: it is a conversation, so it stays (with its answer to read) until you close it.
+  const assistant = all.find((m) => m.kind === "assist")?.id;
   const paused = (m: RunMeta) =>
     (m.kind ?? "run") === "run" &&
     (m.state === "stopped" || m.state === "interrupted") &&
@@ -89,7 +92,7 @@ export const agentSessions = createRoot(() => createMemo(() => {
     !resumed.has(m.id) &&
     now() - endedMs(m) < PAUSED_MS;
   return all
-    .filter((m) => live(m) || (!closed().includes(m.id) && (k.includes(m.id) || m.id === sel || paused(m) || now() - endedMs(m) < LINGER_MS)))
+    .filter((m) => live(m) || (!closed().includes(m.id) && (k.includes(m.id) || m.id === sel || paused(m) || (m.id === assistant && now() - endedMs(m) < PAUSED_MS) || now() - endedMs(m) < LINGER_MS)))
     .sort((a, b) => a.started_at - b.started_at || a.id.localeCompare(b.id));
 }));
 
@@ -143,7 +146,8 @@ export async function refreshAgents() {
     // The newest 200, plus older ones still in play: a Board assistant picked back up keeps its
     // first start, so hundreds of newer runs would push it out while it works.
     const at = Date.now();
-    setSessions(all.filter((m, i) => i < 200 || live(m) || kept().includes(m.id) || at - endedMs(m) < LINGER_MS));
+    const assistant = all.find((m) => m.kind === "assist")?.id;
+    setSessions(all.filter((m, i) => i < 200 || live(m) || m.id === assistant || kept().includes(m.id) || at - endedMs(m) < LINGER_MS));
     // One you closed that came back (an assistant you wrote to again) is open again.
     const back = closed().filter((id) => all.some((m) => m.id === id && live(m)));
     if (back.length) setClosed(closed().filter((id) => !back.includes(id)));
