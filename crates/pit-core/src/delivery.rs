@@ -46,6 +46,10 @@ pub struct Delivery {
     /// What its report was last built from: rebuilt only when this changes.
     #[serde(default)]
     pub fingerprint: String,
+    /// The branch's tip when last seen, so a delivery still knows where it landed once the
+    /// branch is deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip: Option<String>,
     /// The same, card by card: a card whose print did not change is not built again.
     #[serde(default)]
     pub prints: BTreeMap<u32, String>,
@@ -195,15 +199,39 @@ fn refresh(repo: &Repo, pitlane_home: &Path, r: &mut Report, d: &mut Delivery, o
     store(pitlane_home, d)
 }
 
-/// The production branch the delivery's branch is already in, once some of its work landed there.
+/// The branch's tip now: local, else on the remote. None once it was deleted.
+fn tip_of(repo: &Repo, branch: &str) -> Option<String> {
+    let local = repo.git.rev_parse(&format!("refs/heads/{branch}")).ok().flatten();
+    local.or_else(|| repo.git.rev_parse(&repo.remote_ref(branch)).ok().flatten())
+}
+
+/// The production branch that `branch` is already in, if it is. A deleted branch is judged by
+/// the last tip the delivery saw, else by a merge commit in production that names it (a branch
+/// cleaned up before deliveries kept its tip).
+fn in_production(repo: &Repo, branch: &str, seen: Option<&str>) -> Option<String> {
+    let production = &repo.flow.flow.production;
+    let target = Target::resolve(repo, production).ok()??;
+    if let Some(sha) = tip_of(repo, branch).or_else(|| seen.map(str::to_owned)) {
+        return lanes::landed(&repo.git, branch, &sha, &target, None).ok()?.map(|_| production.clone());
+    }
+    let subjects = repo.git.lines(&["log", "--merges", "--fixed-strings", &format!("--grep={branch}"), "--format=%s", &target.sha]).ok()?;
+    subjects.iter().any(|l| names_merge_of(l, branch)).then(|| production.clone())
+}
+
+/// Whether a merge commit's subject says it merges `branch` itself (not one into it, nor a
+/// branch whose name starts the same).
+fn names_merge_of(subject: &str, branch: &str) -> bool {
+    [format!("Merge {branch}"), format!("Merge branch '{branch}'"), format!("Merge remote-tracking branch 'origin/{branch}'")]
+        .iter()
+        .any(|p| subject.strip_prefix(p.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', ':', '\'', ','])))
+}
+
+/// The production branch an open delivery is already in, once some of its work landed there.
 fn shipped(repo: &Repo, r: &Report, d: &Delivery) -> Option<String> {
     if d.closed_at.is_some() || !r.cards.iter().any(|c| c.state == "done") {
         return None;
     }
-    let production = &repo.flow.flow.production;
-    let target = Target::resolve(repo, production).ok()??;
-    let sha = repo.git.rev_parse(&format!("refs/heads/{}", d.branch)).ok()??;
-    lanes::landed(&repo.git, &d.branch, &sha, &target, None).ok()?.map(|_| production.clone())
+    in_production(repo, &d.branch, d.tip.as_deref())
 }
 
 fn with(mut r: Report, d: Delivery) -> Report {
@@ -212,8 +240,9 @@ fn with(mut r: Report, d: Delivery) -> Report {
 }
 
 /// Reports from before deliveries, aimed at a branch, become deliveries once: the newest one of
-/// each branch stays open (the work there may go on), older ones are concluded as they were.
-fn adopt(pitlane_home: &Path, reports: &[Report]) -> Vec<Delivery> {
+/// each branch stays open (the work there may go on) unless the branch is in production already;
+/// the others are concluded as they were.
+fn adopt(repo: &Repo, pitlane_home: &Path, reports: &[Report]) -> Vec<Delivery> {
     let mut known = all(pitlane_home);
     for r in reports {
         let Some(branch) = &r.into else { continue };
@@ -227,9 +256,10 @@ fn adopt(pitlane_home: &Path, reports: &[Report]) -> Vec<Delivery> {
             repo: r.repo.clone(),
             branch: branch.clone(),
             created_at: r.started_at,
-            closed_at: (!newest || open_already).then_some(r.ended_at),
+            closed_at: (!newest || open_already || in_production(repo, branch, None).is_some()).then_some(r.ended_at),
             rounds: vec![Round { started_at: r.started_at, ended_at: Some(r.ended_at), cards: r.cards.iter().map(|c| c.id).collect() }],
             fingerprint: String::new(),
+            tip: None,
             prints: BTreeMap::new(),
             shipped: None,
         };
@@ -244,10 +274,17 @@ fn adopt(pitlane_home: &Path, reports: &[Report]) -> Vec<Delivery> {
 pub fn list(repo: &Repo, pitlane_home: &Path) -> Vec<Report> {
     let mut reports = report::list(pitlane_home, &repo.root);
     let _w = WRITE.lock().unwrap_or_else(|e| e.into_inner());
-    let known = adopt(pitlane_home, &reports);
+    let known = adopt(repo, pitlane_home, &reports);
     for r in &mut reports {
         let Some(mut d) = known.iter().find(|d| d.report == r.id).cloned() else { continue };
         let _ = refresh(repo, pitlane_home, r, &mut d, &known, false);
+        if d.closed_at.is_none() {
+            let tip = tip_of(repo, &d.branch);
+            if tip.is_some() && tip != d.tip {
+                d.tip = tip;
+                let _ = store(pitlane_home, &d);
+            }
+        }
         d.shipped = shipped(repo, r, &d);
         r.delivery = Some(d);
     }
@@ -290,7 +327,7 @@ pub fn begin(repo: &Repo, pitlane_home: &Path, branch: &str, direct: bool, instr
                 outline: None,
                 delivery: None,
             };
-            let d = Delivery { report: id, repo: repo.root.clone(), branch: branch.to_owned(), created_at: started, closed_at: None, rounds: Vec::new(), fingerprint: String::new(), prints: BTreeMap::new(), shipped: None };
+            let d = Delivery { report: id, repo: repo.root.clone(), branch: branch.to_owned(), created_at: started, closed_at: None, rounds: Vec::new(), fingerprint: String::new(), tip: tip_of(repo, branch), prints: BTreeMap::new(), shipped: None };
             (r, d)
         }
     };
@@ -380,6 +417,7 @@ mod tests {
             closed_at: None,
             rounds: rounds.into_iter().map(|(at, cards)| Round { started_at: at, ended_at: Some(at + 50), cards }).collect(),
             fingerprint: String::new(),
+            tip: None,
             prints: BTreeMap::new(),
             shipped: None,
         }
@@ -405,6 +443,16 @@ mod tests {
         let mut closed = old.clone();
         closed.closed_at = Some(300);
         assert_eq!(takes(&closed, &both, &[], &[]), vec![(1, 100, 300), (2, 100, 300)]);
+    }
+
+    #[test]
+    fn a_merge_names_its_own_branch_only() {
+        assert!(names_merge_of("Merge feat/22-11-2026: Breach Strike's new mark", "feat/22-11-2026"));
+        assert!(names_merge_of("Merge feat/24-11-2026 no mini-mapa", "feat/24-11-2026"));
+        assert!(names_merge_of("Merge branch 'feat/x'", "feat/x"));
+        assert!(!names_merge_of("Merge feat/4-drum into feat/24-11-2026", "feat/24-11-2026"));
+        assert!(!names_merge_of("Merge feat/22-11-2026 into dev", "feat/2"));
+        assert!(!names_merge_of("Merge feat/22-11-2026x", "feat/22-11-2026"));
     }
 
     #[test]
