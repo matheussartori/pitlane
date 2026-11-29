@@ -240,6 +240,44 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
     }
   };
 
+  // A delivery is concluded from its report: first the closing step, if it has one and the
+  // person wants it, then its report stops changing and Run all offers it no more.
+  const [asking, setAsking] = createSignal<string | null>(null);
+  const [closing, setClosing] = createSignal<string | null>(null);
+  const conclude = async (r: Report, finish: boolean) => {
+    if (closing()) return;
+    setAsking(null);
+    setClosing(r.id);
+    if (finish) toast({ tone: "info", title: t("The closing step started"), body: t("Claude does what you asked for the end. Follow it in Terminal › Agents.") });
+    try {
+      const out = await api.deliveryClose(r.repo, r.id, finish);
+      props.onChanged();
+      const failed = finish && out.finish != null && !out.finish.ok;
+      toast(
+        {
+          tone: failed ? "fail" : "done",
+          title: failed ? t("Delivery concluded, the closing step did not finish") : t("Delivery concluded"),
+          body: `${r.into ?? ""} · ${plural(out.cards.length, "{n} card", "{n} cards")} · ${money(out.cost_usd)}`,
+        },
+        failed ? 0 : undefined,
+      );
+    } catch (e) {
+      toast({ tone: "fail", title: t("The delivery was not concluded"), body: msg(e) }, 0);
+    } finally {
+      setClosing(null);
+    }
+  };
+  const reopen = async (r: Report) => {
+    try {
+      await api.deliveryReopen(r.repo, r.id);
+      props.onChanged();
+      toast({ tone: "done", title: t("Delivery reopened"), body: t("Run all offers it again: new cards join it and its report.") });
+    } catch (e) {
+      toast({ tone: "fail", title: t("The delivery was not reopened"), body: msg(e) }, 0);
+    }
+  };
+  const isOpen = (r: Report) => !!r.delivery && r.delivery.closed_at == null;
+
   const [exporting, setExporting] = createSignal(false);
   const exportPdf = async (r: Report, groups: AppGroup[] | null) => {
     if (exporting()) return;
@@ -281,6 +319,7 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
                     <span class="reports-item-title">{plural(r.cards.length, "{n} card", "{n} cards")}{r.into ? ` ${t("into {branch}", { branch: r.into })}` : ""}</span>
                     <span class="reports-item-meta">
                       {ago(props.now - r.ended_at * 1000)} · {money(r.cost_usd)}
+                      {isOpen(r) ? ` · ${t("in progress")}` : ""}
                     </span>
                   </button>
                 )}
@@ -308,10 +347,30 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
                     <header class="report-head">
                       <div class="report-head-text">
                         <h2 class="report-title">
-                          {t("Run all on {repo}", { repo: r.repo_name })}
-                          {r.into ? ` ${t("into {branch}", { branch: r.into })}` : ""}
+                          <Show when={r.delivery} fallback={<>{t("Run all on {repo}", { repo: r.repo_name })}{r.into ? ` ${t("into {branch}", { branch: r.into })}` : ""}</>}>
+                            {t("Delivery into {branch}", { branch: r.into ?? "" })}
+                          </Show>
                         </h2>
                         <p class="report-meta">
+                          <Show when={r.delivery}>
+                            {(d) => (
+                              <>
+                                <Show
+                                  when={d().closed_at == null}
+                                  fallback={
+                                    <span class="chip" data-state="done">
+                                      <Icon name="done" small /> {t("Concluded")}
+                                    </span>
+                                  }
+                                >
+                                  <span class="chip" data-state="running">
+                                    <Icon name="run" small /> {t("In progress")}
+                                  </span>
+                                </Show>{" "}
+                                · {plural(d().rounds.length, "{n} round", "{n} rounds")} ·{" "}
+                              </>
+                            )}
+                          </Show>
                           {t("{from} to {to}", { from: when(r.started_at), to: when(r.ended_at) })} · {plural(r.cards.length, "{n} card", "{n} cards")} · {plural(r.sessions, "{n} agent session", "{n} agent sessions")} ·{" "}
                           {money(r.cost_usd)}
                           {r.direct ? ` · ${t("worked directly in the branch")}` : ""}
@@ -339,11 +398,68 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
                           </Show>
                           {t("Export PDF")}
                         </button>
+                        <Show when={isOpen(r)}>
+                          <button type="button" class="btn" disabled={closing() != null} aria-busy={closing() === r.id} onClick={() => setAsking(asking() === r.id ? null : r.id)}>
+                            <Show when={closing() === r.id} fallback={<Icon name="done" small />}>
+                              <Spinner />
+                            </Show>
+                            {t("Conclude delivery")}
+                          </button>
+                        </Show>
+                        <Show when={r.delivery && !isOpen(r)}>
+                          <button type="button" class="btn" title={t("New cards can join it again with Run all")} onClick={() => void reopen(r)}>
+                            <Icon name="undo" small /> {t("Reopen")}
+                          </button>
+                        </Show>
                         <button type="button" class="btn" title={t("Delete this report (you can undo)")} onClick={() => void remove(r)}>
                           <Icon name="trash" small /> {t("Delete")}
                         </button>
                       </div>
                     </header>
+
+                    <Show when={isOpen(r) && r.delivery?.shipped && asking() !== r.id && closing() !== r.id}>
+                      <p class="report-shipped">
+                        <Icon name="done" small /> {t("{branch} is in {to} already.", { branch: r.into ?? "", to: r.delivery!.shipped! })}{" "}
+                        <button type="button" class="link-btn" onClick={() => setAsking(r.id)}>
+                          {t("Conclude the delivery?")}
+                        </button>
+                      </p>
+                    </Show>
+                    <Show when={closing() === r.id}>
+                      <div class="loading-line">
+                        <Spinner /> {t("Concluding the delivery")}
+                      </div>
+                    </Show>
+                    <Show when={asking() === r.id && closing() == null}>
+                      <section class="report-sec report-conclude">
+                        <h3>{t("Conclude the delivery into {branch}", { branch: r.into ?? "" })}</h3>
+                        <p class="report-meta">{t("Its report stops changing and Run all offers it no more. You can reopen it.")}</p>
+                        <Show when={r.instructions}>
+                          <p class="report-meta">{t("What you asked for when it is all done:")}</p>
+                          <p class="report-quote">{r.instructions}</p>
+                        </Show>
+                        <div class="report-conclude-actions">
+                          <Show
+                            when={r.instructions}
+                            fallback={
+                              <button type="button" class="btn btn-primary" onClick={() => void conclude(r, false)}>
+                                <Icon name="done" small /> {t("Conclude")}
+                              </button>
+                            }
+                          >
+                            <button type="button" class="btn btn-primary" onClick={() => void conclude(r, true)}>
+                              <Icon name="play" small /> {t("Do it and conclude")}
+                            </button>
+                            <button type="button" class="btn" onClick={() => void conclude(r, false)}>
+                              {t("Conclude without it")}
+                            </button>
+                          </Show>
+                          <button type="button" class="btn btn-ghost" onClick={() => setAsking(null)}>
+                            {t("Cancel")}
+                          </button>
+                        </div>
+                      </section>
+                    </Show>
 
                     <section class="report-sec report-digest" aria-busy={digesting()[r.id] === "busy"}>
                       <h3>{t("Summary")}</h3>

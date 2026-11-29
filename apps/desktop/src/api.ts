@@ -261,6 +261,21 @@ export interface Report {
   digest?: { headline: string; points: string[]; suggestions: string[] };
   /** Claude's map (Haiku): the cards by application, and a title and line for each screenshot. */
   outline?: ReportOutline;
+  /** The delivery this is the report of: the work aimed at one branch, across Run alls. */
+  delivery?: Delivery | null;
+}
+
+/** The work aimed at one branch across as many Run alls as it takes, until it is concluded. */
+export interface Delivery {
+  report: string;
+  branch: string;
+  created_at: number;
+  /** When it was concluded; open while null. */
+  closed_at: number | null;
+  /** Each Run all of it. */
+  rounds: { started_at: number; ended_at: number | null; cards: number[] }[];
+  /** The production branch it is already in, while open. */
+  shipped?: string | null;
 }
 
 export interface ReportOutline {
@@ -842,10 +857,13 @@ export const api = {
   runStart: (path: string, card: number, allowApiKey = false, into: string | null = null, direct = false, instructions: string | null = null, autopilot = false, fresh = false) =>
     invoke<RunMeta>("run_start", { path, card, allowApiKey, into, direct, instructions, autopilot, fresh }),
   runsStopAnalyses: () => invoke<number>("runs_stop_analyses"),
-  runAllFinish: (path: string, cards: number[], instructions: string, into: string | null) =>
-    invoke<Finish>("run_all_finish", { path, cards, instructions, into }),
-  reportCreate: (path: string, cards: number[], since: number, into: string | null, direct: boolean, instructions: string, finish: Finish | null) =>
-    invoke<Report>("report_create", { path, cards, since, into, direct, instructions, finish }),
+  /** A Run all into `into` begins: it joins that branch's open delivery, or starts one. */
+  deliveryBegin: (path: string, into: string, direct: boolean, instructions: string, cards: number[]) => invoke<Report>("delivery_begin", { path, into, direct, instructions, cards }),
+  /** A Run all of delivery `id` is over: what it took joins the report. */
+  deliveryEndRound: (path: string, id: string, cards: number[]) => invoke<Report>("delivery_end_round", { path, id, cards }),
+  /** Concludes delivery `id`; with `finish`, Claude first does what its instructions ask for the end (waits). */
+  deliveryClose: (path: string, id: string, finish: boolean) => invoke<Report>("delivery_close", { path, id, finish }),
+  deliveryReopen: (path: string, id: string) => invoke<Report>("delivery_reopen", { path, id }),
   reports: (path: string) => invoke<Report[]>("reports_list", { path }),
   reportDigest: (path: string, id: string) => invoke<Report>("report_digest", { path, id }),
   reportOutline: (path: string, id: string) => invoke<Report>("report_outline", { path, id }),

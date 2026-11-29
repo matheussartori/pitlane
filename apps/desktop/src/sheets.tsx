@@ -1,6 +1,6 @@
 // The three actions that change a repository. Each shows exactly what will happen first.
-import { For, Match, Show, Switch, createResource, createSignal } from "solid-js";
-import { api, landedLabel, short, type CleanPlan, type Lane, type ShipPlan } from "./api";
+import { For, Match, Show, Switch, createEffect, createResource, createSignal, on } from "solid-js";
+import { api, landedLabel, short, type CleanPlan, type Lane, type Report, type ShipPlan } from "./api";
 import { Icon } from "./icons";
 import { ErrorLine, Sheet, Spinner, toast, ok } from "./ui";
 import { Dictate } from "./dictate";
@@ -408,6 +408,8 @@ export function NewLaneSheet(props: { repo: string; base: string; onDone: () => 
 
 /** The Into choice that makes a new lane (git branch names never hold a colon). */
 const NEW_LANE = ":new";
+/** The Delivery choice that begins a new one (report ids are digits). */
+const NEW_DELIVERY = ":new";
 
 /**
  * Before Run all starts: the lane the work lands in, never a stage (dev, main): those get it when
@@ -424,10 +426,19 @@ export function RunAllSheet(props: {
   integration: string | null;
   /** The lane selected in the Tower, offered first. */
   selected: string | null;
+  /** The repository's open deliveries (reports with one), newest first: the cards can join one. */
+  deliveries: Report[];
   onStart: (c: RunAllChoice) => void;
   onClose: () => void;
 }) {
-  const lanes = () => props.yard.filter((l) => l.local && l.branch !== props.production && l.branch !== props.integration && l.branch !== props.base);
+  // An open delivery is offered first: the one of the lane selected in the Tower, else the newest.
+  const [delivery, setDelivery] = createSignal<string>(
+    (props.deliveries.find((r) => r.into === props.selected) ?? props.deliveries[0])?.id ?? NEW_DELIVERY,
+  );
+  const joined = () => props.deliveries.find((r) => r.id === delivery()) ?? null;
+  // A branch with an open delivery is reached through it, not as a new one.
+  const lanes = () =>
+    props.yard.filter((l) => l.local && l.branch !== props.production && l.branch !== props.integration && l.branch !== props.base && !props.deliveries.some((r) => r.into === l.branch));
   const first = () => (props.selected && lanes().some((l) => l.branch === props.selected) ? props.selected : (lanes()[0]?.branch ?? NEW_LANE));
   const [into, setInto] = createSignal<string>(first());
   const [newName, setNewName] = createSignal("");
@@ -435,8 +446,28 @@ export function RunAllSheet(props: {
   const [error, setError] = createSignal<string | null>(null);
   const making = () => into() === NEW_LANE;
   const stage = (b: string) => b === props.production || b === props.integration || b === props.base;
-  const [direct, setDirect] = createSignal(false);
-  const [instructions, setInstructions] = createSignal("");
+  const [direct, setDirect] = createSignal(joined()?.direct ?? false);
+  const [instructions, setInstructions] = createSignal(joined()?.instructions ?? "");
+  const pickDelivery = (id: string) => {
+    setDelivery(id);
+    setError(null);
+    const r = joined();
+    setDirect(r?.direct ?? false);
+    setInstructions(r?.instructions ?? "");
+  };
+  // The deliveries are read as the sheet opens: until the person picks, the open one is offered.
+  let picked = false;
+  createEffect(
+    on(
+      () => props.deliveries.map((r) => r.id).join(),
+      () => {
+        if (picked || instructions().trim()) return;
+        const id = (props.deliveries.find((r) => r.into === props.selected) ?? props.deliveries[0])?.id ?? NEW_DELIVERY;
+        if (id !== delivery()) pickDelivery(id);
+      },
+      { defer: true },
+    ),
+  );
   // Sibling repositories the analysis found the code in: kept unless taken off here.
   const [repos, { mutate: setRepos }] = createResource(() => props.repo, (p) => api.projectRepos(p).catch(() => [] as string[]));
   async function dropRepo(rel: string) {
@@ -448,10 +479,10 @@ export function RunAllSheet(props: {
   }
   let notesRef: HTMLTextAreaElement | undefined;
   let newRef: HTMLInputElement | undefined;
-  const target = () => (making() ? newName().trim() : into()) || null;
+  const target = () => joined()?.into ?? ((making() ? newName().trim() : into()) || null);
   const nameProblem = () => {
     const n = newName().trim();
-    if (!making() || !n) return null;
+    if (joined() || !making() || !n) return null;
     if (stage(n)) return t("{name} is a stage: cards never land there from the Board. Name a lane.", { name: n });
     if (props.yard.some((l) => l.branch === n)) return t("{name} already exists: pick it in the list.", { name: n });
     return null;
@@ -460,7 +491,11 @@ export function RunAllSheet(props: {
     const to = target();
     if (nameProblem()) return null;
     if (!to) return t("Name the lane the cards land in. dev and main get the work only when you ship that lane from Lanes.");
-    const made = making() ? t("{to} is made first from a freshly fetched origin/{base}. ", { to, base: props.base }) : "";
+    const made = joined()
+      ? t("The cards join the delivery into {to}: its report grows with them. ", { to })
+      : making()
+        ? t("{to} is made first from a freshly fetched origin/{base}. ", { to, base: props.base })
+        : "";
     if (direct()) return made + t("Every card is worked in {to}’s own worktree, one at a time, committing there. Nothing is pushed.", { to });
     return made + t("Each card gets a lane branched from {to}; once its checks pass (after fix rounds if the judge asks), it is merged into {to} on this machine by itself (nothing pushed). Cards that build on others start once those landed.", { to });
   };
@@ -468,7 +503,7 @@ export function RunAllSheet(props: {
     const to = target();
     if (!to || nameProblem() || creating()) return;
     setError(null);
-    if (making()) {
+    if (!joined() && making()) {
       setCreating(true);
       try {
         await api.newLane(props.repo, to);
@@ -509,6 +544,25 @@ export function RunAllSheet(props: {
       }
     >
       <div class="field">
+        <label class="field-label" for="run-all-delivery">
+          {t("Delivery")}
+        </label>
+        <select id="run-all-delivery" class="select input-mono" value={delivery()} onChange={(e) => ((picked = true), pickDelivery(e.currentTarget.value))}>
+          <For each={props.deliveries}>
+            {(r) => (
+              <option value={r.id}>
+                {r.into} · {plural(r.cards.length, "{n} card", "{n} cards")}
+              </option>
+            )}
+          </For>
+          <option value={NEW_DELIVERY}>{t("New delivery…")}</option>
+        </select>
+        <Show when={props.deliveries.length > 0}>
+          <span class="field-help">{t("A delivery is the work aimed at one branch until you conclude it: join one to add these cards to it and to its report.")}</span>
+        </Show>
+      </div>
+      <Show when={!joined()}>
+      <div class="field">
         <label class="field-label" for="run-all-into">
           {t("Into")}
         </label>
@@ -547,6 +601,7 @@ export function RunAllSheet(props: {
           />
           <Show when={nameProblem()}>{(p) => <span class="field-help" data-tone="fail">{p()}</span>}</Show>
         </div>
+      </Show>
       </Show>
       <Show when={error()}>
         <ErrorLine>{error()}</ErrorLine>
@@ -599,7 +654,7 @@ export function RunAllSheet(props: {
           value={instructions()}
           onInput={(e) => setInstructions(e.currentTarget.value)}
         />
-        <span class="field-help">{t("Every agent reads this. What is for the end is done by one closing session once the cards landed, then you get the report.")}</span>
+        <span class="field-help">{t("Every agent reads this. What is for the end is done by one closing session when you conclude the delivery, from its report.")}</span>
       </div>
       <p class="field-help">
         {t("Cards start in board order. One that builds on another waits for it to land; two that change the same engine or schema never run together.")}

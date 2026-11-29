@@ -6,6 +6,7 @@ pub mod actions;
 pub mod analyze;
 pub mod brief;
 pub mod cards;
+pub mod delivery;
 pub mod describe;
 pub mod flow;
 pub mod fsutil;

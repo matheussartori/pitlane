@@ -8,7 +8,7 @@
 // the repositories working share "Agents at once" (lowered while the Mac is loaded), and a
 // repository with nothing ready lends its share to the others.
 import { createEffect, createMemo, createSignal, on, type Accessor, type Setter } from "solid-js";
-import { NEEDS_API_KEY, api, isLive, type Card, type Plan, type Finish, type RunMeta, type ShipJob, isOpenJob } from "./api";
+import { NEEDS_API_KEY, api, isLive, type Card, type Plan, type RunMeta, type ShipJob, isOpenJob } from "./api";
 import { holdNote, onItsWay, openQuestions, planNote } from "./cards";
 import { setAgentsWatch } from "./store/agents";
 import { toast, type Toast } from "./ui";
@@ -23,7 +23,7 @@ export interface RunAllChoice {
   into: string | null;
   direct: boolean;
   /** What happens around and after the work, in the person's words; every agent reads it, and a
-   * closing session does the "when it is all done" part. */
+   * closing session does the "when it is all done" part when the delivery is concluded. */
   instructions: string;
 }
 
@@ -55,6 +55,8 @@ interface Batch {
   joining: Accessor<number[]>;
   setJoining: Setter<number[]>;
   choice: RunAllChoice;
+  /** The delivery this Run all is a round of (its report's id), once it began. */
+  delivery: string | null;
   /** Every card the working batch took. */
   ids: Accessor<number[]>;
   setIds: Setter<number[]>;
@@ -156,6 +158,7 @@ export function createRunAll(shell: Shell) {
       joining,
       setJoining,
       choice: { into: null, direct: false, instructions: "" },
+      delivery: null,
       ids,
       setIds,
       start: 0,
@@ -327,6 +330,15 @@ export function createRunAll(shell: Shell) {
     b.start = Math.floor(Date.now() / 1000) - 5;
     b.again.clear();
     b.choice = c;
+    // The delivery of that branch, joined or begun: its report grows with this round.
+    b.delivery = null;
+    if (c.into)
+      try {
+        b.delivery = (await api.deliveryBegin(path, c.into, c.direct, c.instructions, b.ids())).id;
+      } catch (e) {
+        say(b, { tone: "fail", title: t("The delivery was not recorded"), body: t("The cards are worked anyway; the report of {branch} picks them up when it is next opened. {error}", { branch: c.into, error: msg(e) }) }, 0);
+      }
+    if (!alive(b, token)) return;
     working(b);
     void announceSplit(b);
     try {
@@ -362,7 +374,8 @@ export function createRunAll(shell: Shell) {
     );
   }
 
-  /** Step three: what the person asked for at the end, then the report. */
+  /** Step three: the round is over and joins its delivery's report. What the person asked for
+   * the end runs when they conclude the delivery, from its report. */
   async function finishIn(b: Batch) {
     if (b.phase() !== "working") return;
     const token = b.token;
@@ -372,36 +385,37 @@ export function createRunAll(shell: Shell) {
     b.tick = null;
     // The agents it leaves go to the others.
     for (const x of workingBatches()) void advance(x);
-    let finish: Finish | null = null;
-    if (c.instructions) {
-      say(b, { tone: "info", title: t("The closing step started"), body: t("Claude does what you asked for the end. Follow it in Terminal › Agents.") });
-      try {
-        finish = await api.runAllFinish(b.path, b.ids(), c.instructions, c.into);
-      } catch (e) {
-        finish = { run: null, ok: false, summary: msg(e), cost_usd: null };
-      }
-    }
     if (!alive(b, token)) return;
+    const openReport = {
+      label: t("Open the report"),
+      run: () => {
+        if (isHere(b)) return setTab("reports");
+        void Promise.resolve(switchTo(b.path)).then(() => setTab("reports"));
+      },
+    };
     try {
-      const r = await api.reportCreate(b.path, b.ids(), b.start, c.into, c.direct, c.instructions, finish);
+      if (!b.delivery) throw new Error(t("This round has no delivery."));
+      const r = await api.deliveryEndRound(b.path, b.delivery, b.ids());
+      const n = b.ids().length;
       say(
         b,
         {
-          tone: finish && !finish.ok ? "fail" : "done",
+          tone: "done",
           title: t("Run all is done"),
-          body: plural(r.cards.length, "{n} card, {cost}. The report is ready.", "{n} cards, {cost}. The report is ready.", { cost: money(r.cost_usd) }),
-          action: {
-            label: t("Open the report"),
-            run: () => {
-              if (isHere(b)) return setTab("reports");
-              void Promise.resolve(switchTo(b.path)).then(() => setTab("reports"));
-            },
-          },
+          body:
+            plural(n, "{n} card in this round.", "{n} cards in this round.") +
+            " " +
+            t("The delivery into {branch} has {cards}, {cost}. Add more cards to it with Run all, or conclude it from its report.", {
+              branch: c.into ?? "",
+              cards: plural(r.cards.length, "{n} card", "{n} cards"),
+              cost: money(r.cost_usd),
+            }),
+          action: openReport,
         },
         0,
       );
     } catch (e) {
-      say(b, { tone: "fail", title: t("The report was not written"), body: msg(e) }, 0);
+      say(b, { tone: "fail", title: t("The report was not updated"), body: msg(e), action: openReport }, 0);
     }
     end(b);
     if (isHere(b)) void loadReports();

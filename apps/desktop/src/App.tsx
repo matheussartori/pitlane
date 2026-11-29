@@ -952,7 +952,7 @@ export default function App() {
                     onJoin={(ids) => void analyseInto(ids)}
                     batch={batchIds()}
                     joining={joining()}
-                    onStartDev={(ids) => setSheet({ kind: "run-all", ids })}
+                    onStartDev={(ids) => (void loadReports(), setSheet({ kind: "run-all", ids }))}
                     onFinish={() => void finishBatch()}
                     onStopAll={stopRunAll}
                     phase={phase()}
@@ -1030,6 +1030,7 @@ export default function App() {
                 production={yard()?.production ?? "main"}
                 integration={yard()?.integration ?? null}
                 selected={selected()}
+                deliveries={(reports() ?? []).filter((r) => r.delivery && r.delivery.closed_at == null)}
                 onClose={() => setSheet(null)}
                 onStart={(c) => {
                   const ids = s().ids;

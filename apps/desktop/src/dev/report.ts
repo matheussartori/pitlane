@@ -18,13 +18,23 @@ const cards = [
   card(30, "Settings: audio input defaults to input 1", "blocked", null, 0, "Blocked: the driver reports no inputs on this Mac."),
 ];
 
+/** The fixture's delivery: open until Conclude, in the preview. */
+let concluded: number | null = null;
+export const concludeFixture = (on: boolean) => (concluded = on ? now() : null);
+
 export const reportFixture = () => {
   const ended = now() - 3 * 3600;
+  const started = ended - 5 * 3600 - 1200;
   return [{
-    id: String(ended), repo: "/Users/you/Projects/demo", repo_name: "demo", started_at: ended - 5 * 3600 - 1200, ended_at: ended, into: "main", direct: false,
+    id: String(ended), repo: "/Users/you/Projects/demo", repo_name: "demo", started_at: started, ended_at: concluded ?? ended, into: "feat/sprint-24", direct: false,
     instructions: "Run the full test suite, then merge what passed into main.",
     cards, sessions: 19, cost_usd: 23.84,
-    finish: { run: null, ok: true, summary: "Ran the full suite (412 tests, all green) and merged five lanes into main.", cost_usd: 0.9 },
+    delivery: {
+      report: String(ended), branch: "feat/sprint-24", created_at: started, closed_at: concluded,
+      rounds: [{ started_at: started, ended_at: started + 3 * 3600, cards: [] }, { started_at: ended - 3600, ended_at: ended, cards: [] }],
+      shipped: concluded ? null : "main",
+    },
+    finish: concluded ? { run: null, ok: true, summary: "Ran the full suite (412 tests, all green) and merged five lanes into main.", cost_usd: 0.9 } : null,
     suggestions: [
       { card: 12, title: "Remember the last mode picked", body: "Players pick the same mode every time; keep it.", made: null },
       { card: 14, title: "A camera shake setting", body: "Some players get sick with the lean. Add a slider.", made: 31 },

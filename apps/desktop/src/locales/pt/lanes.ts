@@ -203,6 +203,11 @@ export default {
   "Agents will commit straight into {name} in its checkout. Make sure nothing of yours is uncommitted there.": "Os agentes farão commit direto em {name}, no checkout dele. Confirme que nada seu está sem commit ali.",
   "When it is all done": "Quando tudo terminar",
   "Optional. E.g. never run the e2e tests; when everything landed, merge into dev and build a local dev version.": "Opcional. Ex.: nunca rode os testes e2e; quando tudo chegar, faça merge em dev e gere uma versão local de dev.",
-  "Every agent reads this. What is for the end is done by one closing session once the cards landed, then you get the report.": "Todo agente lê isto. O que é para o fim é feito por uma sessão final quando os cards chegarem, e então você recebe o relatório.",
+  "Every agent reads this. What is for the end is done by one closing session when you conclude the delivery, from its report.": "Todo agente lê isto. O que é para o fim é feito por uma sessão final quando você concluir a entrega, pelo relatório dela.",
   "Cards start in board order. One that builds on another waits for it to land; two that change the same engine or schema never run together.": "Os cards começam na ordem do quadro. Um que depende de outro espera ele chegar; dois que mudam o mesmo engine ou schema nunca rodam juntos.",
+  // Deliveries: the work aimed at one branch across Run alls (29 nov 2026).
+  "Delivery": "Entrega",
+  "New delivery…": "Nova entrega…",
+  "A delivery is the work aimed at one branch until you conclude it: join one to add these cards to it and to its report.": "Uma entrega é o trabalho de uma branch até você concluir: escolha uma para colocar estes cards nela e no relatório dela.",
+  "The cards join the delivery into {to}: its report grows with them. ": "Os cards entram na entrega em {to}: o relatório dela cresce com eles. ",
 } as Record<string, string>;

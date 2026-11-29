@@ -154,39 +154,53 @@ pub(crate) async fn runs_stop_analyses() -> CmdResult<usize> {
     .await
 }
 
-/// Run all's closing step: Claude does what the person asked for when it is all done. Waits.
+/// A Run all into `into` begins: it joins that branch's open delivery, or starts one.
 #[tauri::command]
-pub(crate) async fn run_all_finish(path: String, cards: Vec<u32>, instructions: String, into: Option<String>) -> CmdResult<pit_core::report::Finish> {
+pub(crate) async fn delivery_begin(path: String, into: String, direct: bool, instructions: String, cards: Vec<u32>) -> CmdResult<pit_core::report::Report> {
+    blocking(move || pit_core::delivery::begin(&open(&path)?, &default_homes().1, &into, direct, &instructions, &cards)).await
+}
+
+/// A Run all of delivery `id` is over: what it took joins the report.
+#[tauri::command]
+pub(crate) async fn delivery_end_round(path: String, id: String, cards: Vec<u32>) -> CmdResult<pit_core::report::Report> {
+    blocking(move || pit_core::delivery::end_round(&open(&path)?, &default_homes().1, &id, &cards)).await
+}
+
+/// Concludes delivery `id`; with `finish`, Claude first does what its instructions ask for the
+/// end (waits for it).
+#[tauri::command]
+pub(crate) async fn delivery_close(path: String, id: String, finish: bool) -> CmdResult<pit_core::report::Report> {
     blocking(move || {
-        let root = open(&path)?.root;
-        let v = daemon()?.finish(&root, cards, instructions, into)?;
-        Ok(pit_core::report::Finish {
-            run: v["run"].as_str().map(str::to_owned),
-            ok: v["ok"].as_bool().unwrap_or(false),
-            summary: v["summary"].as_str().map(str::to_owned),
-            cost_usd: v["cost_usd"].as_f64(),
-        })
+        let repo = open(&path)?;
+        let home = default_homes().1;
+        let r = pit_core::report::get(&home, &id)?;
+        let done = if finish && !r.instructions.trim().is_empty() {
+            let cards = pit_core::delivery::cards_of(&home, &id)?;
+            Some(match daemon().and_then(|mut d| d.finish(&repo.root, cards, r.instructions.clone(), r.into.clone())) {
+                Ok(v) => pit_core::report::Finish {
+                    run: v["run"].as_str().map(str::to_owned),
+                    ok: v["ok"].as_bool().unwrap_or(false),
+                    summary: v["summary"].as_str().map(str::to_owned),
+                    cost_usd: v["cost_usd"].as_f64(),
+                },
+                Err(e) => pit_core::report::Finish { run: None, ok: false, summary: Some(format!("{e:#}")), cost_usd: None },
+            })
+        } else {
+            None
+        };
+        pit_core::delivery::close(&repo, &home, &id, done)
     })
     .await
 }
 
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn report_create(
-    path: String,
-    cards: Vec<u32>,
-    since: u64,
-    into: Option<String>,
-    direct: bool,
-    instructions: String,
-    finish: Option<pit_core::report::Finish>,
-) -> CmdResult<pit_core::report::Report> {
-    blocking(move || pit_core::report::create(&open(&path)?, &default_homes().1, &cards, since, into, direct, &instructions, finish)).await
+pub(crate) async fn delivery_reopen(path: String, id: String) -> CmdResult<pit_core::report::Report> {
+    blocking(move || pit_core::delivery::reopen(&open(&path)?, &default_homes().1, &id)).await
 }
 
 #[tauri::command]
 pub(crate) async fn reports_list(path: String) -> CmdResult<Vec<pit_core::report::Report>> {
-    blocking(move || Ok(pit_core::report::list(&default_homes().1, &open(&path)?.root))).await
+    blocking(move || Ok(pit_core::delivery::list(&open(&path)?, &default_homes().1))).await
 }
 
 /// Claude's short reading of a report, written on it; returns the report.

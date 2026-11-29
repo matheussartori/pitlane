@@ -5,7 +5,7 @@ import cards from "./cards.json";
 import runMeta from "./run-meta.json";
 import runTimeline from "./run-timeline.json";
 import yard from "./yard.json";
-import { fakeShot, reportFixture } from "./report";
+import { fakeShot, reportFixture, concludeFixture } from "./report";
 
 const repo = { path: "/Users/you/Projects/demo", name: "demo" };
 
@@ -356,6 +356,16 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       return { analyzed: (args as { ids: number[] }).ids.map((card) => ({ card, questions: 0, notes: 1 })) } as T;
     case "reports_list":
       return reportFixture() as T;
+    case "delivery_close":
+      await new Promise((r) => setTimeout(r, (args as { finish: boolean }).finish ? 2500 : 300));
+      concludeFixture(true);
+      return reportFixture()[0] as T;
+    case "delivery_reopen":
+      concludeFixture(false);
+      return reportFixture()[0] as T;
+    case "delivery_begin":
+    case "delivery_end_round":
+      return reportFixture()[0] as T;
     case "run_shot": {
       const { run, file } = args as { run: string; file: string };
       return fakeShot(run, file) as T;

@@ -130,11 +130,15 @@ pub struct Report {
     /// Written after the report, when it is first shown (see [`Outline`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outline: Option<Outline>,
+    /// The delivery this report is the report of, attached when listed (kept in its own file:
+    /// see [`crate::delivery`]); never saved with the report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<crate::delivery::Delivery>,
 }
 
 /// One writer at a time on a report's file: its digest and its outline are written by calls
 /// that end around the same moment.
-static WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) static WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub fn dir(pitlane_home: &Path) -> PathBuf {
     pitlane_home.join("reports")
@@ -192,24 +196,39 @@ fn card_runs(sessions: &[RunMeta], id: u32) -> Vec<&RunMeta> {
     runs
 }
 
-/// Builds and saves the report of a batch that started at `since` (seconds).
-#[allow(clippy::too_many_arguments)]
-pub fn create(repo: &Repo, pitlane_home: &Path, ids: &[u32], since: u64, into: Option<String>, direct: bool, instructions: &str, finish: Option<Finish>) -> Result<Report> {
-    let sessions = all_sessions(pitlane_home, &repo.root, since);
+/// What a report says of its cards, built from the board and the runs.
+pub(crate) struct Built {
+    pub cards: Vec<CardReport>,
+    pub suggestions: Vec<Suggestion>,
+    /// The sessions on these cards: analyses, runs and judges.
+    pub sessions: usize,
+    pub cost_usd: f64,
+}
+
+/// A card a report takes: its sessions started in `from..until` count, and `keep` is what the
+/// report said of it before, used as is (it did not change, or it is no longer on the board).
+pub(crate) struct Take {
+    pub id: u32,
+    pub from: u64,
+    pub until: u64,
+    pub keep: Option<CardReport>,
+}
+
+/// Builds the report's part on the cards taken. Only their own sessions count: another batch
+/// working the repository meanwhile is not billed here.
+pub(crate) fn build(repo: &Repo, pitlane_home: &Path, takes: &[Take]) -> Built {
+    let since = takes.iter().map(|t| t.from).min().unwrap_or(0);
+    let all = all_sessions(pitlane_home, &repo.root, since);
     let mut out = Vec::new();
     let mut suggestions: Vec<Suggestion> = Vec::new();
-    for &id in ids {
-        let Ok(c) = cards::get(repo, id) else { continue };
-        let runs = card_runs(&sessions, id);
-        let summary = runs.iter().rev().find_map(|m| m.handoff.as_ref()?.get("summary")?.as_str().map(str::to_owned));
-        let verdict = runs.iter().rev().find_map(|m| m.verdict).map(|v| format!("{v:?}").to_lowercase());
-        let base = runs.first().and_then(|m| m.base_sha.as_deref());
-        let files = match &c.lane {
-            // Worked directly: what its runs added on top of where the first one started.
-            Some(l) if c.direct() => files_of(repo, l, base),
-            Some(l) => files_of(repo, l, None),
-            None => Vec::new(),
-        };
+    let (mut sessions, mut cost_usd) = (0, 0.0);
+    for t in takes {
+        let id = t.id;
+        let mine: Vec<&RunMeta> = all.iter().filter(|m| m.card == id && m.started_at >= t.from && m.started_at < t.until).collect();
+        sessions += mine.len();
+        cost_usd += mine.iter().filter_map(|m| m.cost_usd).sum::<f64>();
+        let mut runs: Vec<&RunMeta> = mine.iter().copied().filter(|m| m.kind == SessionKind::Run).collect();
+        runs.sort_by_key(|m| m.started_at);
         for m in &runs {
             let Some(list) = m.handoff.as_ref().and_then(|h| h.get("suggestions")).and_then(|v| v.as_array()) else { continue };
             for x in list {
@@ -221,6 +240,20 @@ pub fn create(repo: &Repo, pitlane_home: &Path, ids: &[u32], since: u64, into: O
                 suggestions.push(Suggestion { card: id, title, body: body.trim().to_owned(), made: None });
             }
         }
+        if let Some(k) = &t.keep {
+            out.push(k.clone());
+            continue;
+        }
+        let Ok(c) = cards::get(repo, id) else { continue };
+        let summary = runs.iter().rev().find_map(|m| m.handoff.as_ref()?.get("summary")?.as_str().map(str::to_owned));
+        let verdict = runs.iter().rev().find_map(|m| m.verdict).map(|v| format!("{v:?}").to_lowercase());
+        let base = runs.first().and_then(|m| m.base_sha.as_deref());
+        let files = match &c.lane {
+            // Worked directly: what its runs added on top of where the first one started.
+            Some(l) if c.direct() => files_of(repo, l, base),
+            Some(l) => files_of(repo, l, None),
+            None => Vec::new(),
+        };
         out.push(CardReport {
             id,
             title: c.title.clone(),
@@ -236,30 +269,14 @@ pub fn create(repo: &Repo, pitlane_home: &Path, ids: &[u32], since: u64, into: O
             shots: Some(shots_of(pitlane_home, &runs)),
         });
     }
-    // The id is the second the report was made; a second report in the same second takes the
-    // next free one instead of overwriting the first.
+    Built { cards: out, suggestions, sessions, cost_usd }
+}
+
+/// A new report's id: the second it is made, or the next free one in the same second.
+pub(crate) fn new_id(pitlane_home: &Path) -> String {
     let now = now_secs();
     let d = dir(pitlane_home);
-    let id = (now..).find(|n| !d.join(format!("{n}.json")).exists()).unwrap_or(now);
-    let r = Report {
-        id: format!("{id}"),
-        repo: repo.root.clone(),
-        repo_name: repo.name.clone(),
-        started_at: since,
-        ended_at: now,
-        into,
-        direct,
-        instructions: instructions.trim().to_owned(),
-        cards: out,
-        sessions: sessions.len(),
-        cost_usd: sessions.iter().filter_map(|m| m.cost_usd).sum(),
-        finish,
-        suggestions,
-        digest: None,
-        outline: None,
-    };
-    save(pitlane_home, &r)?;
-    Ok(r)
+    format!("{}", (now..).find(|n| !d.join(format!("{n}.json")).exists()).unwrap_or(now))
 }
 
 /// A report's file name, refusing anything that is not one of ours (ids are timestamps).
@@ -328,8 +345,10 @@ pub fn list(pitlane_home: &Path, repo: &Path) -> Vec<Report> {
     all
 }
 
-fn save(pitlane_home: &Path, r: &Report) -> Result<()> {
-    crate::fsutil::write_atomic(&dir(pitlane_home).join(file_of(&r.id)?), serde_json::to_string_pretty(r)?)
+pub(crate) fn save(pitlane_home: &Path, r: &Report) -> Result<()> {
+    let mut r = r.clone();
+    r.delivery = None;
+    crate::fsutil::write_atomic(&dir(pitlane_home).join(file_of(&r.id)?), serde_json::to_string_pretty(&r)?)
 }
 
 /// Reads report `id`.
@@ -612,7 +631,7 @@ mod tests {
         let r = Report {
             id: "1".into(), repo: "/x".into(), repo_name: "x".into(), started_at: 0, ended_at: 0, into: None, direct: false,
             instructions: String::new(), cards: vec![card(1, vec![shot("0001.png")]), card(2, vec![shot("0002.png")]), card(3, vec![])],
-            sessions: 0, cost_usd: 0.0, finish: None, suggestions: vec![], digest: None, outline: None,
+            sessions: 0, cost_usd: 0.0, finish: None, suggestions: vec![], digest: None, outline: None, delivery: None,
         };
         let out = r#"{"type":"result","is_error":false,"structured_output":{"groups":[{"name":" Siege ","summary":"s","cards":[1,9,1]},{"name":"LP","summary":"","cards":[2]},{"name":"Empty","summary":"","cards":[1]}],"shots":[{"id":"S2","title":"Lobby","summary":"after"},{"id":"S7","title":"x","summary":""}]}}"#;
         let o = read_outline(out, &r).unwrap();

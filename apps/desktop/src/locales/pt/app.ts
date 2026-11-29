@@ -61,10 +61,7 @@ export default {
   "The closing step started": "A etapa de fechamento começou",
   "Claude does what you asked for the end. Follow it in Terminal › Agents.": "O Claude faz o que você pediu para o fim. Acompanhe em Terminal › Agentes.",
   "Run all is done": "Executar tudo terminou",
-  "{n} card, {cost}. The report is ready.": "{n} card, {cost}. O relatório está pronto.",
-  "{n} cards, {cost}. The report is ready.": "{n} cards, {cost}. O relatório está pronto.",
   "Open the report": "Abrir o relatório",
-  "The report was not written": "O relatório não foi escrito",
   "Only the API key can take {cards} now": "Só a chave de API pode pegar {cards} agora",
   "#{id} did not start": "#{id} não começou",
   "Started {cards}": "Iniciados: {cards}",
@@ -138,4 +135,12 @@ export default {
   "Next image": "Próxima imagem",
   "{at} of {count}": "{at} de {count}",
   "{n} more": "mais {n}",
+  // Deliveries: the work aimed at one branch across Run alls (29 nov 2026).
+  "The delivery was not recorded": "A entrega não foi registrada",
+  "The cards are worked anyway; the report of {branch} picks them up when it is next opened. {error}": "Os cards são trabalhados mesmo assim; o relatório de {branch} os inclui na próxima vez que for aberto. {error}",
+  "This round has no delivery.": "Esta leva não tem entrega.",
+  "{n} card in this round.": "{n} card nesta leva.",
+  "{n} cards in this round.": "{n} cards nesta leva.",
+  "The delivery into {branch} has {cards}, {cost}. Add more cards to it with Run all, or conclude it from its report.": "A entrega em {branch} tem {cards}, {cost}. Coloque mais cards nela com Executar tudo, ou conclua pelo relatório.",
+  "The report was not updated": "O relatório não foi atualizado",
 } as Record<string, string>;
