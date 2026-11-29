@@ -240,33 +240,6 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
     }
   };
 
-  // A delivery is concluded from its report: first the closing step, if it has one and the
-  // person wants it, then its report stops changing and Run all offers it no more.
-  const [asking, setAsking] = createSignal<string | null>(null);
-  const [closing, setClosing] = createSignal<string | null>(null);
-  const conclude = async (r: Report, finish: boolean) => {
-    if (closing()) return;
-    setAsking(null);
-    setClosing(r.id);
-    if (finish) toast({ tone: "info", title: t("The closing step started"), body: t("Claude does what you asked for the end. Follow it in Terminal › Agents.") });
-    try {
-      const out = await api.deliveryClose(r.repo, r.id, finish);
-      props.onChanged();
-      const failed = finish && out.finish != null && !out.finish.ok;
-      toast(
-        {
-          tone: failed ? "fail" : "done",
-          title: failed ? t("Delivery concluded, the closing step did not finish") : t("Delivery concluded"),
-          body: `${r.into ?? ""} · ${plural(out.cards.length, "{n} card", "{n} cards")} · ${money(out.cost_usd)}`,
-        },
-        failed ? 0 : undefined,
-      );
-    } catch (e) {
-      toast({ tone: "fail", title: t("The delivery was not concluded"), body: msg(e) }, 0);
-    } finally {
-      setClosing(null);
-    }
-  };
   const reopen = async (r: Report) => {
     try {
       await api.deliveryReopen(r.repo, r.id);
@@ -398,14 +371,6 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
                           </Show>
                           {t("Export PDF")}
                         </button>
-                        <Show when={isOpen(r)}>
-                          <button type="button" class="btn" disabled={closing() != null} aria-busy={closing() === r.id} onClick={() => setAsking(asking() === r.id ? null : r.id)}>
-                            <Show when={closing() === r.id} fallback={<Icon name="done" small />}>
-                              <Spinner />
-                            </Show>
-                            {t("Conclude delivery")}
-                          </button>
-                        </Show>
                         <Show when={r.delivery && !isOpen(r)}>
                           <button type="button" class="btn" title={t("New cards can join it again with Run all")} onClick={() => void reopen(r)}>
                             <Icon name="undo" small /> {t("Reopen")}
@@ -417,48 +382,10 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
                       </div>
                     </header>
 
-                    <Show when={isOpen(r) && r.delivery?.shipped && asking() !== r.id && closing() !== r.id}>
+                    <Show when={isOpen(r) && r.delivery?.shipped}>
                       <p class="report-shipped">
-                        <Icon name="done" small /> {t("{branch} is in {to} already.", { branch: r.into ?? "", to: r.delivery!.shipped! })}{" "}
-                        <button type="button" class="link-btn" onClick={() => setAsking(r.id)}>
-                          {t("Conclude the delivery?")}
-                        </button>
+                        <Icon name="done" small /> {t("{branch} is in {to} already.", { branch: r.into ?? "", to: r.delivery!.shipped! })} {t("Conclude it from the Board.")}
                       </p>
-                    </Show>
-                    <Show when={closing() === r.id}>
-                      <div class="loading-line">
-                        <Spinner /> {t("Concluding the delivery")}
-                      </div>
-                    </Show>
-                    <Show when={asking() === r.id && closing() == null}>
-                      <section class="report-sec report-conclude">
-                        <h3>{t("Conclude the delivery into {branch}", { branch: r.into ?? "" })}</h3>
-                        <p class="report-meta">{t("Its report stops changing and Run all offers it no more. You can reopen it.")}</p>
-                        <Show when={r.instructions}>
-                          <p class="report-meta">{t("What you asked for when it is all done:")}</p>
-                          <p class="report-quote">{r.instructions}</p>
-                        </Show>
-                        <div class="report-conclude-actions">
-                          <Show
-                            when={r.instructions}
-                            fallback={
-                              <button type="button" class="btn btn-primary" onClick={() => void conclude(r, false)}>
-                                <Icon name="done" small /> {t("Conclude")}
-                              </button>
-                            }
-                          >
-                            <button type="button" class="btn btn-primary" onClick={() => void conclude(r, true)}>
-                              <Icon name="play" small /> {t("Do it and conclude")}
-                            </button>
-                            <button type="button" class="btn" onClick={() => void conclude(r, false)}>
-                              {t("Conclude without it")}
-                            </button>
-                          </Show>
-                          <button type="button" class="btn btn-ghost" onClick={() => setAsking(null)}>
-                            {t("Cancel")}
-                          </button>
-                        </div>
-                      </section>
                     </Show>
 
                     <section class="report-sec report-digest" aria-busy={digesting()[r.id] === "busy"}>
@@ -595,6 +522,9 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
                               <p class="report-summary" data-fail={f().ok ? undefined : ""}>
                                 {f().summary ?? (f().ok ? t("Done.") : t("It did not finish."))}
                               </p>
+                              <Show when={f().merged?.length}>
+                                <p class="report-meta">{t("Merged: {branches}", { branches: f().merged!.join(", ") })}</p>
+                              </Show>
                             </section>
                           )}
                         </Show>

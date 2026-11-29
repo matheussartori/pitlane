@@ -58,7 +58,6 @@ export default {
   "The analysis did not run": "A análise não rodou",
   "Analysis done": "Análise concluída",
   "Every card has its notes and decisions. Start development on the Board when you are ready.": "Cada card tem suas notas e decisões. Comece o desenvolvimento no Quadro quando estiver pronto.",
-  "The closing step started": "A etapa de fechamento começou",
   "Claude does what you asked for the end. Follow it in Terminal › Agents.": "O Claude faz o que você pediu para o fim. Acompanhe em Terminal › Agentes.",
   "Run all is done": "Executar tudo terminou",
   "Open the report": "Abrir o relatório",
@@ -141,6 +140,12 @@ export default {
   "This round has no delivery.": "Esta leva não tem entrega.",
   "{n} card in this round.": "{n} card nesta leva.",
   "{n} cards in this round.": "{n} cards nesta leva.",
-  "The delivery into {branch} has {cards}, {cost}. Add more cards to it with Run all, or conclude it from its report.": "A entrega em {branch} tem {cards}, {cost}. Coloque mais cards nela com Executar tudo, ou conclua pelo relatório.",
+  "The delivery into {branch} has {cards}, {cost}. Add more cards to it with Run all, or conclude it from the Board.": "A entrega em {branch} tem {cards}, {cost}. Coloque mais cards nela com Executar tudo, ou conclua pelo Board.",
   "The report was not updated": "O relatório não foi atualizado",
+  // Concluding a delivery from the Board (29 nov 2026).
+  "Concluding the delivery into {branch}": "Concluindo a entrega em {branch}",
+  "{n} branch is merged into {to} first; Claude resolves any conflict. Follow it in Terminal › Agents.": "{n} branch é mesclado em {to} antes; o Claude resolve os conflitos. Acompanhe em Terminal › Agentes.",
+  "{n} branches are merged into {to} first; Claude resolves any conflict. Follow it in Terminal › Agents.": "{n} branches são mesclados em {to} antes; o Claude resolve os conflitos. Acompanhe em Terminal › Agentes.",
+  "{n} branch merged into {to}.": "{n} branch mesclado em {to}.",
+  "{n} branches merged into {to}.": "{n} branches mesclados em {to}.",
 } as Record<string, string>;

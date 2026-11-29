@@ -166,25 +166,42 @@ pub(crate) async fn delivery_end_round(path: String, id: String, cards: Vec<u32>
     blocking(move || pit_core::delivery::end_round(&open(&path)?, &default_homes().1, &id, &cards)).await
 }
 
-/// Concludes delivery `id`; with `finish`, Claude first does what its instructions ask for the
-/// end (waits for it).
+/// What concluding delivery `id` into `target` merges: its branch when the target is another
+/// lane, then each card's lane whose work is not there yet.
 #[tauri::command]
-pub(crate) async fn delivery_close(path: String, id: String, finish: bool) -> CmdResult<pit_core::report::Report> {
+pub(crate) async fn delivery_pending(path: String, id: String, target: String) -> CmdResult<Vec<pit_core::delivery::Pending>> {
+    blocking(move || pit_core::delivery::pending(&open(&path)?, &default_homes().1, &id, &target)).await
+}
+
+/// Concludes delivery `id` (waits): with `merge`, every branch still pending is merged into
+/// `target` (its own branch when none), Claude resolving the ones that conflict there; then Claude
+/// does `instructions`, when there are any. A branch that did not get in keeps the delivery open
+/// and says so; what Claude did is on the report once it is concluded.
+#[tauri::command]
+pub(crate) async fn delivery_close(path: String, id: String, target: Option<String>, merge: bool, instructions: String) -> CmdResult<pit_core::report::Report> {
     blocking(move || {
         let repo = open(&path)?;
         let home = default_homes().1;
         let r = pit_core::report::get(&home, &id)?;
-        let done = if finish && !r.instructions.trim().is_empty() {
+        let into = target.filter(|t| !t.trim().is_empty()).or(r.into.clone()).ok_or_else(|| anyhow::anyhow!("this delivery has no branch to merge into"))?;
+        let pending: Vec<String> = if merge { pit_core::delivery::pending(&repo, &home, &id, &into)?.into_iter().map(|p| p.branch).collect() } else { Vec::new() };
+        let done = if !pending.is_empty() || !instructions.trim().is_empty() {
             let cards = pit_core::delivery::cards_of(&home, &id)?;
-            Some(match daemon().and_then(|mut d| d.finish(&repo.root, cards, r.instructions.clone(), r.into.clone())) {
-                Ok(v) => pit_core::report::Finish {
-                    run: v["run"].as_str().map(str::to_owned),
-                    ok: v["ok"].as_bool().unwrap_or(false),
-                    summary: v["summary"].as_str().map(str::to_owned),
-                    cost_usd: v["cost_usd"].as_f64(),
-                },
-                Err(e) => pit_core::report::Finish { run: None, ok: false, summary: Some(format!("{e:#}")), cost_usd: None },
-            })
+            let v = daemon()?.finish(&repo.root, cards, instructions, Some(into.clone()), pending)?;
+            let list = |k: &str| -> Vec<String> { serde_json::from_value(v[k].clone()).unwrap_or_default() };
+            let f = pit_core::report::Finish {
+                run: v["run"].as_str().map(str::to_owned),
+                ok: v["ok"].as_bool().unwrap_or(false),
+                summary: v["summary"].as_str().map(str::to_owned),
+                cost_usd: v["cost_usd"].as_f64(),
+                merged: list("merged"),
+                left: list("left"),
+            };
+            if !f.left.is_empty() {
+                let why = f.summary.as_deref().map(|s| format!("\n\n{s}")).unwrap_or_default();
+                anyhow::bail!("{} did not get into {into}, so the delivery stays open. Resolve it and conclude again.{why}", f.left.join(", "));
+            }
+            Some(f)
         } else {
             None
         };

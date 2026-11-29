@@ -356,10 +356,18 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       return { analyzed: (args as { ids: number[] }).ids.map((card) => ({ card, questions: 0, notes: 1 })) } as T;
     case "reports_list":
       return reportFixture() as T;
-    case "delivery_close":
-      await new Promise((r) => setTimeout(r, (args as { finish: boolean }).finish ? 2500 : 300));
+    case "delivery_pending":
+      await new Promise((r) => setTimeout(r, 400));
+      return [
+        { branch: "pit/12-quota-bar", card: 12, title: "Quota bar in the title bar" },
+        { branch: "pit/15-lane-colors", card: 15, title: "Lane colors follow the stage" },
+      ] as T;
+    case "delivery_close": {
+      const a = args as { merge: boolean; instructions: string };
+      await new Promise((r) => setTimeout(r, a.merge || a.instructions.trim() ? 2500 : 300));
       concludeFixture(true);
       return reportFixture()[0] as T;
+    }
     case "delivery_reopen":
       concludeFixture(false);
       return reportFixture()[0] as T;

@@ -289,4 +289,9 @@ export default {
   "Claude's questions": "Perguntas do Claude",
   "They stay on the cards, and in the Inbox": "Elas ficam nos cards e no Inbox",
   "Go back to any of them before a run: choose again, or talk it over with Claude (\u201cand if we did it like this?\u201d).": "Volte a qualquer uma antes de uma run: escolha de novo ou converse com o Claude (\u201ce se fizéssemos assim?\u201d).",
+  // Concluding a delivery from Landed (29 nov 2026).
+  "Concluding": "Concluindo",
+  "Concluding the delivery: merging what is pending, then the closing step": "Concluindo a entrega: mesclando o que está pendente, depois a etapa final",
+  "Run all is going here: conclude once it is done": "O Executar tudo está rodando aqui: conclua quando ele terminar",
+  "Merge the branches still pending into the delivery's branch (Claude resolves conflicts), run what you asked for the end, and conclude it": "Mescla os branches ainda pendentes no branch da entrega (o Claude resolve conflitos), roda o que você pediu para o fim e conclui",
 } as Record<string, string>;

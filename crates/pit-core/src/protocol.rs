@@ -55,8 +55,16 @@ pub enum Request {
     /// Talks a card's question over with Claude; without a message, the last one is answered again.
     Talk { repo: PathBuf, card: u32, question: u32, message: Option<String> },
     StopTalk { repo: PathBuf, card: u32 },
-    /// Run all's closing step: what the person asked for when everything is done.
-    Finish { repo: PathBuf, cards: Vec<u32>, instructions: String, into: Option<String> },
+    /// Run all's closing step: what the person asked for when everything is done. `merge`: the
+    /// branches merged into `into` first (a conflict is resolved by the closing session).
+    Finish {
+        repo: PathBuf,
+        cards: Vec<u32>,
+        instructions: String,
+        into: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        merge: Vec<String>,
+    },
     /// The Board's assistant: turns what the person says into cards.
     Assist { repo: PathBuf, text: String },
     /// The run's session goes on in a new run. `message`: what the person wrote to it, sent as

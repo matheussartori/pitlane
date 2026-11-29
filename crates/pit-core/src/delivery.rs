@@ -365,6 +365,56 @@ pub fn cards_of(pitlane_home: &Path, id: &str) -> Result<Vec<u32>> {
     Ok(report::get(pitlane_home, id)?.cards.iter().map(|c| c.id).collect())
 }
 
+/// A branch that concluding a delivery merges into its target: the delivery's own branch (when
+/// the target is another lane), or a card's lane whose work is not there yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pending {
+    pub branch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// What concluding delivery `id` into `target` merges, in order: its branch first when the target
+/// is another lane (that merge carries every card that landed in it), then each card's lane with
+/// commits in neither. A card worked directly in the branch has no lane of its own. The target is
+/// a lane, never a stage: those get the work when a person ships it from Lanes.
+pub fn pending(repo: &Repo, pitlane_home: &Path, id: &str, target: &str) -> Result<Vec<Pending>> {
+    if repo.flow.flow.is_trunk(target) {
+        bail!("{target} is a stage: it gets the work when you ship the lane from Lanes");
+    }
+    let local = |b: &str| repo.git.rev_parse(&format!("refs/heads/{b}")).ok().flatten().is_some();
+    if !local(target) {
+        bail!("no local branch {target}");
+    }
+    let ahead = |b: &str, of: &str| {
+        repo.git
+            .run(&["rev-list", "--count", &format!("refs/heads/{of}..refs/heads/{b}")])
+            .ok()
+            .and_then(|n| n.trim().parse::<u32>().ok())
+            .is_some_and(|n| n > 0)
+    };
+    let (_, d) = get(pitlane_home, id)?;
+    let mut out: Vec<Pending> = Vec::new();
+    let carried = d.branch != target && local(&d.branch) && ahead(&d.branch, target);
+    if carried {
+        out.push(Pending { branch: d.branch.clone(), card: None, title: None });
+    }
+    let (board, _) = cards::list(repo)?;
+    for cid in cards_of(pitlane_home, id)? {
+        let Some(c) = board.iter().find(|c| c.id == cid) else { continue };
+        let Some(lane) = c.lane.as_deref() else { continue };
+        if c.direct() || lane == target || lane == d.branch || out.iter().any(|p| p.branch == lane) || !local(lane) || repo.flow.flow.is_trunk(lane) {
+            continue;
+        }
+        if ahead(lane, target) && (!carried || ahead(lane, &d.branch)) {
+            out.push(Pending { branch: lane.to_owned(), card: Some(c.id), title: Some(c.title.clone()) });
+        }
+    }
+    Ok(out)
+}
+
 /// The person concludes the delivery, with what the closing step did if it ran.
 pub fn close(repo: &Repo, pitlane_home: &Path, id: &str, finish: Option<Finish>) -> Result<Report> {
     let _w = WRITE.lock().unwrap_or_else(|e| e.into_inner());

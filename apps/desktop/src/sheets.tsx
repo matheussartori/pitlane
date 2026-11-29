@@ -1,6 +1,7 @@
 // The three actions that change a repository. Each shows exactly what will happen first.
 import { For, Match, Show, Switch, createEffect, createResource, createSignal, on } from "solid-js";
 import { api, landedLabel, short, type CleanPlan, type Lane, type Report, type ShipPlan } from "./api";
+import type { ConcludeChoice } from "./App";
 import { Icon } from "./icons";
 import { ErrorLine, Sheet, Spinner, toast, ok } from "./ui";
 import { Dictate } from "./dictate";
@@ -654,12 +655,174 @@ export function RunAllSheet(props: {
           value={instructions()}
           onInput={(e) => setInstructions(e.currentTarget.value)}
         />
-        <span class="field-help">{t("Every agent reads this. What is for the end is done by one closing session when you conclude the delivery, from its report.")}</span>
+        <span class="field-help">{t("Every agent reads this. What is for the end is done by one closing session when you conclude the delivery, from the Board.")}</span>
       </div>
       <p class="field-help">
         {t("Cards start in board order. One that builds on another waits for it to land; two that change the same engine or schema never run together.")}
       </p>
       <p class="field-help">{t("Nothing waits on you once it starts: agents run without asking for permissions, fix what the checks find and land on their own.")}</p>
+    </Sheet>
+  );
+}
+
+// ---------------------------------------------------------------- Conclude
+
+/**
+ * Concluding a delivery, from the Board: its branches still pending are merged into the target
+ * (its own branch, or another lane; never a stage), the clean ones by themselves and the ones that
+ * conflict by Claude in the target's worktree, then one closing session does what is written for
+ * the end. Nothing is pushed. Its report stops changing and Run all offers it no more.
+ */
+export function ConcludeSheet(props: {
+  repo: string;
+  /** The repository's open deliveries, newest first. */
+  deliveries: Report[];
+  yard: Lane[];
+  stages: string[];
+  /** The lane selected in the Tower: its delivery is offered first. */
+  selected: string | null;
+  onConclude: (c: ConcludeChoice) => void;
+  onClose: () => void;
+}) {
+  const first = () => (props.deliveries.find((r) => r.into === props.selected) ?? props.deliveries[0])?.id ?? "";
+  const [id, setId] = createSignal(first());
+  const picked = () => props.deliveries.find((r) => r.id === id()) ?? null;
+  const [target, setTarget] = createSignal(picked()?.into ?? "");
+  const [merge, setMerge] = createSignal(true);
+  const [instructions, setInstructions] = createSignal(picked()?.instructions ?? "");
+  const pick = (next: string) => {
+    setId(next);
+    setTarget(picked()?.into ?? "");
+    setInstructions(picked()?.instructions ?? "");
+  };
+  // The delivery's own branch first, then the other lanes here; never a stage.
+  const targets = () => {
+    const own = picked()?.into;
+    const rest = props.yard.filter((l) => l.local && l.branch !== own && !props.stages.includes(l.branch)).map((l) => l.branch);
+    return own ? [own, ...rest] : rest;
+  };
+  const [pending] = createResource(
+    () => (merge() && id() && target() ? { id: id(), target: target() } : null),
+    (k) => api.deliveryPending(props.repo, k.id, k.target),
+  );
+  let notesRef: HTMLTextAreaElement | undefined;
+  const ready = () => !!picked() && !!target() && !(merge() && (pending.loading || pending.error));
+  const conclude = () => {
+    const r = picked();
+    if (!r || !ready()) return;
+    props.onConclude({ report: r, target: target(), merge: merge(), instructions: instructions().trim(), pending: merge() ? (pending() ?? []).length : 0 });
+  };
+  const help = () => {
+    const to = target();
+    const n = merge() ? (pending() ?? []).length : 0;
+    const what = instructions().trim();
+    if (n > 0 && what) return t("Clean merges go into {to} by themselves; Claude resolves the ones that conflict in {to}'s worktree, then does what is written above. Nothing is pushed.", { to });
+    if (n > 0) return t("Clean merges go into {to} by themselves; Claude resolves the ones that conflict in {to}'s worktree. Nothing is pushed.", { to });
+    if (what) return t("Claude does what is written above in {to}'s worktree, in one closing session.", { to });
+    return t("Nothing runs: the delivery is only concluded.");
+  };
+
+  return (
+    <Sheet
+      title={t("Conclude delivery")}
+      onClose={props.onClose}
+      dirty={() => instructions().trim() !== (picked()?.instructions ?? "").trim()}
+      foot={
+        <>
+          <button type="button" class="btn btn-ghost" onClick={props.onClose}>
+            {t("Cancel")}
+          </button>
+          <button type="button" class="btn btn-primary" disabled={!ready()} onClick={conclude}>
+            <Icon name="done" small /> {t("Conclude")}
+          </button>
+        </>
+      }
+    >
+      <div class="field">
+        <label class="field-label" for="conclude-delivery">
+          {t("Delivery")}
+        </label>
+        <select id="conclude-delivery" class="select input-mono" value={id()} onChange={(e) => pick(e.currentTarget.value)}>
+          <For each={props.deliveries}>
+            {(r) => (
+              <option value={r.id}>
+                {r.into} · {plural(r.cards.length, "{n} card", "{n} cards")}
+              </option>
+            )}
+          </For>
+        </select>
+      </div>
+      <div class="field">
+        <span class="field-label">{t("Merge")}</span>
+        <div class="seg" role="group" aria-label={t("Merge the pending branches")}>
+          <button type="button" aria-pressed={merge()} onClick={() => setMerge(true)}>
+            {t("Merge the pending branches")}
+          </button>
+          <button type="button" aria-pressed={!merge()} onClick={() => setMerge(false)}>
+            {t("Do not merge")}
+          </button>
+        </div>
+      </div>
+      <Show when={merge()}>
+        <div class="field">
+          <label class="field-label" for="conclude-into">
+            {t("Into")}
+          </label>
+          <select id="conclude-into" class="select input-mono" value={target()} onChange={(e) => setTarget(e.currentTarget.value)}>
+            <For each={targets()}>{(b) => <option value={b}>{b}</option>}</For>
+          </select>
+          <Switch>
+            <Match when={pending.loading}>
+              <span class="field-help">
+                <Spinner /> {t("Looking for what is not in {to} yet", { to: target() })}
+              </span>
+            </Match>
+            <Match when={pending.error}>
+              <ErrorLine>{msg(pending.error)}</ErrorLine>
+            </Match>
+            <Match when={(pending() ?? []).length === 0}>
+              <span class="field-help">{t("Nothing pending: all of its work is in {to}.", { to: target() })}</span>
+            </Match>
+            <Match when={pending()}>
+              {(list) => (
+                <ul class="run-all-repos">
+                  <For each={list()}>
+                    {(p) => (
+                      <li>
+                        <span class="input-mono">{p.branch}</span>
+                        <Show when={p.card != null}>
+                          <span class="field-help">
+                            #{p.card} {p.title}
+                          </span>
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              )}
+            </Match>
+          </Switch>
+        </div>
+      </Show>
+      <div class="field">
+        <span class="field-label-row">
+          <label class="field-label" for="conclude-after">
+            {t("When it is all done")}
+          </label>
+          <Dictate field={() => notesRef} value={instructions} onChange={setInstructions} />
+        </span>
+        <textarea
+          id="conclude-after"
+          ref={notesRef}
+          class="input run-all-after"
+          rows="4"
+          placeholder={t("Optional. E.g. merge into dev and build a local dev version.")}
+          value={instructions()}
+          onInput={(e) => setInstructions(e.currentTarget.value)}
+        />
+      </div>
+      <p class="field-help">{help()}</p>
+      <p class="field-help">{t("Its report stops changing and Run all offers it no more. You can reopen it from Reports.")}</p>
     </Sheet>
   );
 }

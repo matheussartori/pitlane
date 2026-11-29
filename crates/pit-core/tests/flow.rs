@@ -460,3 +460,43 @@ fn a_lane_into_a_delivery_gone_from_this_repository_lands_only_if_its_work_is_in
     let err = ship(&fx.work, &home, &ph, "feat/open", "feat/gone").err().expect("work of its own cannot land");
     assert!(format!("{err:#}").contains("feat/gone does not exist"), "{err:#}");
 }
+
+#[test]
+fn concluding_a_delivery_merges_what_is_not_in_its_target_yet() {
+    use pit_core::cards::{self, CardPatch, NewCard};
+    use pit_core::delivery::{self, Pending};
+    let fx = Fx::new();
+    let ph = fx.tmp.path().join(".pitlane");
+    let repo = fx.repo();
+    fx.sh(&["branch", "feat/x", "main"]);
+    fx.sh(&["branch", "feat/y", "main"]);
+    // #1 landed in feat/x, #2 did not, #3 was worked directly in it.
+    for (b, f) in [("pit/1", "one.txt"), ("pit/2", "two.txt")] {
+        fx.sh(&["switch", "--quiet", "-c", b, "feat/x"]);
+        fx.write(f, "x\n");
+        fx.commit(b);
+    }
+    fx.sh(&["switch", "--quiet", "feat/x"]);
+    fx.sh(&["merge", "--quiet", "--no-ff", "-m", "Merge pit/1 into feat/x", "pit/1"]);
+    fx.write("three.txt", "x\n");
+    fx.commit("#3");
+    fx.sh(&["switch", "--quiet", "main"]);
+    let mut ids = Vec::new();
+    for lane in ["pit/1", "pit/2", "feat/x"] {
+        let c = cards::add(&repo, NewCard { title: format!("card on {lane}"), ..Default::default() }).unwrap();
+        cards::update(&repo, c.id, CardPatch { lane: Some(Some(lane.into())), target: Some(Some("feat/x".into())), ..Default::default() }).unwrap();
+        ids.push(c.id);
+    }
+    let r = delivery::begin(&repo, &ph, "feat/x", false, "", &ids).unwrap();
+    delivery::end_round(&repo, &ph, &r.id, &ids).unwrap();
+
+    let into_own = delivery::pending(&repo, &ph, &r.id, "feat/x").unwrap();
+    assert_eq!(into_own, vec![Pending { branch: "pit/2".into(), card: Some(ids[1]), title: Some("card on pit/2".into()) }]);
+
+    // Into another lane: the delivery's branch first (it carries #1 and #3), then #2.
+    let other: Vec<String> = delivery::pending(&repo, &ph, &r.id, "feat/y").unwrap().into_iter().map(|p| p.branch).collect();
+    assert_eq!(other, vec!["feat/x", "pit/2"]);
+
+    let err = delivery::pending(&repo, &ph, &r.id, "dev").unwrap_err();
+    assert!(format!("{err:#}").contains("is a stage"), "{err:#}");
+}

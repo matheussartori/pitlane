@@ -185,6 +185,11 @@ export function BoardView(props: {
   onStopAll: () => void;
   /** The queue is empty but cards wait for review: close the batch now. */
   onFinish: () => void;
+  /** Open deliveries in this repository: Landed offers to conclude them. */
+  deliveries: number;
+  /** A delivery is being concluded (merging, the closing session). */
+  concluding: boolean;
+  onConclude: () => void;
   /** Where Run all is. */
   phase: "idle" | "analyzing" | "asking" | "working" | "finishing";
   /** Cards Run all still has to start. */
@@ -668,6 +673,27 @@ export function BoardView(props: {
                           <Spinner />
                         </Show>
                         <span class="col-action-label">{t("Pause")}</span>
+                      </button>
+                    </Show>
+                    <Show when={col === "landed" && props.repo && (props.deliveries > 0 || props.concluding)}>
+                      <button
+                        type="button"
+                        class="btn btn-ghost col-action"
+                        aria-busy={props.concluding}
+                        disabled={props.concluding || props.phase !== "idle"}
+                        title={
+                          props.concluding
+                            ? t("Concluding the delivery: merging what is pending, then the closing step")
+                            : props.phase !== "idle"
+                              ? t("Run all is going here: conclude once it is done")
+                              : t("Merge the branches still pending into the delivery's branch (Claude resolves conflicts), run what you asked for the end, and conclude it")
+                        }
+                        onClick={props.onConclude}
+                      >
+                        <Show when={props.concluding} fallback={<Icon name="done" small />}>
+                          <Spinner />
+                        </Show>
+                        <span class="col-action-label">{props.concluding ? t("Concluding") : t("Conclude delivery")}</span>
                       </button>
                     </Show>
                     <Show when={col === "landed" && props.repo && byColumn(col).some(({ card }) => !liveRun(card.id))}>

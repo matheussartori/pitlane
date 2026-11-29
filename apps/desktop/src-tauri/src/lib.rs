@@ -159,6 +159,7 @@ pub fn run() {
             runs::delivery_begin,
             runs::delivery_end_round,
             runs::delivery_close,
+            runs::delivery_pending,
             runs::delivery_reopen,
             runs::reports_list,
             runs::report_digest,

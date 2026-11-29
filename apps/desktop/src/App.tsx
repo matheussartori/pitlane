@@ -3,7 +3,7 @@ import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup, on
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { systemNotify } from "./notify";
-import { NEEDS_API_KEY, api, isLive, onRun, type Lane, type RepoEntry, type RunMeta, type Settings, isOpenJob } from "./api";
+import { NEEDS_API_KEY, api, isLive, onRun, type Lane, type Report, type RepoEntry, type RunMeta, type Settings, isOpenJob } from "./api";
 import { AccountsSheet } from "./accounts";
 import { LedgerView } from "./ledger";
 import { PerformanceView } from "./performance";
@@ -27,11 +27,11 @@ import { codeRoot, openInCode, resetCodeRoot } from "./store/code";
 import { SettingsScreen } from "./settings";
 import { ReportsView } from "./reports";
 import { loadPrefs, prefs } from "./prefs";
-import { CleanSheet, NewLaneSheet, ProjectSheet, RunAllSheet, ShipSheet } from "./sheets";
+import { CleanSheet, ConcludeSheet, NewLaneSheet, ProjectSheet, RunAllSheet, ShipSheet } from "./sheets";
 import { ScreenBoundary, Toasts, dismissable, installTips, toast } from "./ui";
 import { TOWER_W } from "./layout";
 import { plural, t } from "./i18n";
-import { msg, tilde } from "./format";
+import { money, msg, tilde } from "./format";
 import { cards, dropCardPoll, dropLoads, error, fetchedAt, fetching, jobs, load, loadCards, loadQueue, loadReports, loadRuns, problems, queueAll, dequeue, quota, reports, repo, runs, setCards, setError, setFetchedAt, setFetching, setJobs, setProblems, setQuota, setRepo, setReports, setRuns, setYard, yard } from "./store/repo";
 import { createRunAll, batchIds, phaseIn, agentShare } from "./runall";
 import { shortcuts } from "./shortcuts";
@@ -48,7 +48,20 @@ export type SheetState =
   /** `cards`: questions from cards analysed on their own (not Run all's). */
   | { kind: "questions"; cards?: number[] }
   | { kind: "run-all"; ids: number[] }
+  | { kind: "conclude" }
   | null;
+
+/** How a delivery is concluded, as chosen on the Board. */
+export interface ConcludeChoice {
+  report: Report;
+  /** The branch the pending ones are merged into. */
+  target: string;
+  merge: boolean;
+  /** What the closing session does once everything is in; empty: nothing. */
+  instructions: string;
+  /** How many branches were pending when the sheet closed. */
+  pending: number;
+}
 
 const TAB_KEY = "pitlane.tab";
 const isTab = (t: string | null): t is Tab => t === "inbox" || t === "board" || t === "lanes" || t === "ledger" || t === "reports" || t === "performance" || t === "code" || t === "preview" || t === "terminal" || t === "settings";
@@ -163,7 +176,8 @@ export default function App() {
     }
   }
 
-  createEffect(on([tab, repo], ([t]) => t === "reports" && void loadReports()));
+  // The Board offers to conclude the open deliveries, so it reads them too.
+  createEffect(on([tab, repo], ([t]) => (t === "reports" || t === "board") && void loadReports()));
 
   /** A file of a lane (its worktree) or of the repository, in the Code screen. */
   function codeFile(branch: string | null | undefined, file: string) {
@@ -241,6 +255,48 @@ export default function App() {
 
   // Run all: its session, its steps and the effects that keep it going live in runall.ts.
   const { plan, phase, queue, joining, analyse, analyseInto, analysed, startDev, finishBatch, stopRunAll } = createRunAll({ sheet, setSheet, setTab, switchTo, nameOf: (path) => settings().repos.find((r) => r.path === path)?.name });
+
+  // Concluding a delivery, from the Board: its pending branches are merged, the closing session
+  // runs, then it is concluded. It takes a while (Claude may resolve conflicts); the Board shows it.
+  const openDeliveries = () => (reports() ?? []).filter((r) => r.delivery && r.delivery.closed_at == null);
+  const [concluding, setConcluding] = createSignal<string | null>(null);
+  async function conclude(c: ConcludeChoice) {
+    const r = c.report;
+    if (concluding()) return;
+    setConcluding(r.id);
+    const claude = (c.merge && c.pending > 0) || !!c.instructions;
+    if (claude)
+      toast({
+        tone: "info",
+        title: t("Concluding the delivery into {branch}", { branch: r.into ?? "" }),
+        body: c.merge && c.pending > 0
+          ? plural(c.pending, "{n} branch is merged into {to} first; Claude resolves any conflict. Follow it in Terminal › Agents.", "{n} branches are merged into {to} first; Claude resolves any conflict. Follow it in Terminal › Agents.", { to: c.target })
+          : t("Claude does what you asked for the end. Follow it in Terminal › Agents."),
+      });
+    try {
+      const out = await api.deliveryClose(r.repo, r.id, c.target, c.merge, c.instructions);
+      const failed = out.finish != null && !out.finish.ok;
+      const merged = out.finish?.merged?.length ?? 0;
+      toast(
+        {
+          tone: failed ? "fail" : "done",
+          title: failed ? t("Delivery concluded, the closing step did not finish") : t("Delivery concluded"),
+          body:
+            (merged > 0 ? plural(merged, "{n} branch merged into {to}.", "{n} branches merged into {to}.", { to: c.target }) + " " : "") +
+            `${r.into ?? ""} · ${plural(out.cards.length, "{n} card", "{n} cards")} · ${money(out.cost_usd)}`,
+          action: { label: t("Open the report"), run: () => setTab("reports") },
+        },
+        failed ? 0 : undefined,
+      );
+    } catch (e) {
+      toast({ tone: "fail", title: t("The delivery was not concluded"), body: msg(e) }, 0);
+    } finally {
+      setConcluding(null);
+      void loadReports();
+      void loadCards();
+      void loadQueue();
+    }
+  }
 
   // Cards analysed on their own: their questions come up once the cards are read again, at once
   // when you are in that repository with nothing else open, else from the toast's Answer.
@@ -955,6 +1011,9 @@ export default function App() {
                     onStartDev={(ids) => (void loadReports(), setSheet({ kind: "run-all", ids }))}
                     onFinish={() => void finishBatch()}
                     onStopAll={stopRunAll}
+                    deliveries={openDeliveries().length}
+                    concluding={concluding() != null}
+                    onConclude={() => setSheet({ kind: "conclude" })}
                     phase={phase()}
                     queued={queue()}
                     share={agentShare()}
@@ -1030,12 +1089,28 @@ export default function App() {
                 production={yard()?.production ?? "main"}
                 integration={yard()?.integration ?? null}
                 selected={selected()}
-                deliveries={(reports() ?? []).filter((r) => r.delivery && r.delivery.closed_at == null)}
+                deliveries={openDeliveries()}
                 onClose={() => setSheet(null)}
                 onStart={(c) => {
                   const ids = s().ids;
                   setSheet(null);
                   void startDev(ids, c);
+                }}
+              />
+            )}
+          </Show>
+          <Show when={sheet()?.kind === "conclude" && repo()}>
+            {(path) => (
+              <ConcludeSheet
+                repo={path()}
+                deliveries={openDeliveries()}
+                yard={yard()?.lanes ?? []}
+                stages={[yard()?.production ?? "main", yard()?.integration].filter((x): x is string => !!x)}
+                selected={selected()}
+                onClose={() => setSheet(null)}
+                onConclude={(c) => {
+                  setSheet(null);
+                  void conclude(c);
                 }}
               />
             )}

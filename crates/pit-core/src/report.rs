@@ -104,6 +104,12 @@ pub struct Finish {
     pub ok: bool,
     pub summary: Option<String>,
     pub cost_usd: Option<f64>,
+    /// The branches concluding merged into the target, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merged: Vec<String>,
+    /// The ones it was asked to merge that are still not in the target.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -436,9 +442,25 @@ pub fn read_digest(stdout: &str) -> Result<Digest> {
 }
 
 /// The prompt of the closing step: what the person asked for, and what the batch did.
-pub fn finish_prompt(repo: &Repo, ids: &[u32], instructions: &str, into: Option<&str>) -> String {
-    let mut p = String::from("Every card of this batch has been worked. Now do what the person asked for when it is all done.\n\n## What they asked\n\n");
-    p.push_str(instructions.trim());
+/// The closing session's prompt. `merge`: branches that conflict with `into` and must be merged
+/// into it first, in this order, before what the person asked (which may be empty).
+pub fn finish_prompt(repo: &Repo, ids: &[u32], instructions: &str, into: Option<&str>, merge: &[String]) -> String {
+    let mut p = String::from("Every card of this batch has been worked.");
+    if let (Some(t), false) = (into, merge.is_empty()) {
+        p.push_str(&format!(
+            " Before anything else, their work must all be in {t}.\n\n## First: merge what is still pending\n\nYou are in the worktree of {t}, which is checked out here. Merge each of these branches into it, one at a time and in this order, with `git merge --no-ff --no-edit <branch>`:\n\n"
+        ));
+        for b in merge {
+            p.push_str(&format!("- {b}\n"));
+        }
+        p.push_str(&format!(
+            "\nEach one conflicts with {t}. Resolve every conflict keeping what both sides meant (the cards below say what each was for), make sure the result still builds and its tests pass the way this project checks them, then `git add` the files and `git commit --no-edit` to finish that merge before starting the next. Never push, rebase, reset, switch branches or abort a merge you can resolve. If one truly cannot be resolved, run `git merge --abort` for it, say why, and go on with the next.\n"
+        ));
+    }
+    if !instructions.trim().is_empty() {
+        p.push_str(if merge.is_empty() { " Now do what the person asked for when it is all done.\n\n## What they asked\n\n" } else { "\n## Then: what the person asked for when it is all done\n\n" });
+        p.push_str(instructions.trim());
+    }
     let ctx = cards::project_context(repo);
     if !ctx.is_empty() {
         p.push_str("\n\n## Project context\n\nWritten by the person for every session of this project (how its repositories land, what may be pushed or deployed):\n\n");
@@ -453,7 +475,7 @@ pub fn finish_prompt(repo: &Repo, ids: &[u32], instructions: &str, into: Option<
             p.push_str(&format!("- #{} {} [{}]{}\n", c.id, c.title, c.state.as_str(), c.lane.as_deref().map(|l| format!(", lane {l}")).unwrap_or_default()));
         }
     }
-    p.push_str("\nDo only what they asked. If something cannot be done, say why. End with a short summary of what you did.\n");
+    p.push_str("\nDo only what is asked here. If something cannot be done, say why. End with a short summary of what you did.\n");
     p
 }
 

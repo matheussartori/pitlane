@@ -226,6 +226,17 @@ export interface Finish {
   ok: boolean;
   summary: string | null;
   cost_usd: number | null;
+  /** The branches concluding merged into the target, in order. */
+  merged?: string[];
+  /** The ones that did not get in. */
+  left?: string[];
+}
+
+/** A branch that concluding a delivery merges into its target. */
+export interface PendingMerge {
+  branch: string;
+  card?: number;
+  title?: string;
 }
 
 export interface Report {
@@ -861,8 +872,11 @@ export const api = {
   deliveryBegin: (path: string, into: string, direct: boolean, instructions: string, cards: number[]) => invoke<Report>("delivery_begin", { path, into, direct, instructions, cards }),
   /** A Run all of delivery `id` is over: what it took joins the report. */
   deliveryEndRound: (path: string, id: string, cards: number[]) => invoke<Report>("delivery_end_round", { path, id, cards }),
-  /** Concludes delivery `id`; with `finish`, Claude first does what its instructions ask for the end (waits). */
-  deliveryClose: (path: string, id: string, finish: boolean) => invoke<Report>("delivery_close", { path, id, finish }),
+  /** What concluding delivery `id` into `target` merges. */
+  deliveryPending: (path: string, id: string, target: string) => invoke<PendingMerge[]>("delivery_pending", { path, id, target }),
+  /** Concludes delivery `id` (waits): with `merge`, its pending branches go into `target` first (Claude resolves conflicts), then Claude does `instructions`. */
+  deliveryClose: (path: string, id: string, target: string, merge: boolean, instructions: string) =>
+    invoke<Report>("delivery_close", { path, id, target, merge, instructions }),
   deliveryReopen: (path: string, id: string) => invoke<Report>("delivery_reopen", { path, id }),
   reports: (path: string) => invoke<Report[]>("reports_list", { path }),
   reportDigest: (path: string, id: string) => invoke<Report>("report_digest", { path, id }),
