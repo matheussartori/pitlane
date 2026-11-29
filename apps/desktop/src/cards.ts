@@ -1,6 +1,6 @@
 // Where a card sits on the board and why. The card file says what someone set; the lane it is
 // linked to says where the work really is. The board groups by who acts next.
-import type { BlockReason, Card, CardState, Lane, MoveTo, Plan, RunMeta, RunState, Turn, Yard } from "./api";
+import type { BlockReason, Card, CardState, Finding, Lane, MoveTo, Plan, RunMeta, RunState, Turn, Yard, Verification } from "./api";
 import type { IconName } from "./icons";
 import { group, next, type ChipState } from "./lane";
 import { plural, t } from "./i18n";
@@ -193,8 +193,36 @@ function firstLine(body: string): string | undefined {
   return line || undefined;
 }
 
-/** What the checks found on a card's latest run, in one sentence, and how loud to say it. */
-export function reviewSummary(run: RunMeta | undefined): { text: string; chip: ChipState; icon: IconName; label: string } {
+const SEVERITIES = ["blocker", "major", "minor", "nit"];
+
+/** The judge's findings counted by severity, worst first: "2 major · 3 nit". */
+export function findingCounts(findings: Finding[]): string {
+  const known = SEVERITIES.map((s) => [s, findings.filter((f) => f.severity === s).length] as const);
+  const other = findings.filter((f) => !SEVERITIES.includes(f.severity)).length;
+  return [...known, ["other", other] as const]
+    .filter(([, n]) => n > 0)
+    .map(([s, n]) => `${n} ${s === "other" ? t("other") : s}`)
+    .join(" · ");
+}
+
+/** The findings a fix round should take by default: the ones that block or matter. */
+export function weighty(f: Finding): boolean {
+  return f.severity === "blocker" || f.severity === "major";
+}
+
+/** What the checks found on a card's latest run, in one sentence, and how loud to say it. With
+ *  the judge's verdict read, it says what the judge found instead of only that it asks. */
+export function reviewSummary(run: RunMeta | undefined, verification?: Verification | null): { text: string; chip: ChipState; icon: IconName; label: string } {
+  const j = verification?.run === run?.id ? verification?.judge?.judgement : null;
+  if (run?.proofs_ok !== false && run?.verdict === "changes" && j) {
+    const weight = j.findings.filter(weighty).length;
+    return {
+      text: j.summary.trim() || t("The judge asks for changes."),
+      chip: "needs",
+      icon: "review",
+      label: weight > 0 ? t("Judge: {n} to fix", { n: weight }) : t("Judge asks changes"),
+    };
+  }
   const parts = [
     run?.proofs_ok === true ? t("checks pass") : run?.proofs_ok === false ? t("a check fails") : null,
     run?.verdict === "approve" ? t("the judge approves") : run?.verdict === "changes" ? t("the judge asks for changes") : null,

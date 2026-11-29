@@ -79,7 +79,7 @@ flowchart TB
 2. **Questions first.** *Analyse* opens one read-only session per card. It writes notes, finds dependencies between cards, and sends its questions to the Inbox. Each answer becomes a numbered project decision that every later run reads.
 3. **Run all.** Cards move to *Queued*. Pitlane starts every card it can run in parallel, holds back cards that touch the same area or wait on another card, and starts the rest as earlier work lands.
 4. **Runs.** Each card runs in its own worktree on a branch cut from a freshly fetched `origin/main`. The agent gets a briefing that lists the files to look at, built from a tree-sitter index.
-5. **Verification.** When a run finishes, your check commands run and a separate read-only Claude session judges the diff against the spec. You approve, ask for changes (the same session continues) or discard.
+5. **Verification.** When a run finishes, your check commands run and a separate read-only Claude session judges the diff against the spec. While rounds are left (`max_rounds`), what they find goes back to the same session on its own. A call the judge cannot settle from the spec and the decisions follows Presence, like a run's own questions: asked while you are here, taken with its recommendation while you are away, and never taken for you when it is costly to undo. Once the rounds are used, you approve, ask for changes or discard.
 6. **Shipping.** Approved lanes go through a merge queue into `dev`, then into `main`. Merges are done with git plumbing, so your checkouts are never touched. When the card is finished, its agent session closes.
 
 ## Tour

@@ -72,7 +72,7 @@ impl Supervisor {
                 repo,
                 id,
                 Some(m.id.clone()),
-                StartOpts { message: Some(format!("Pitlane checked your work and it needs another pass:\n\n{}\n\nFix it, commit, and end with the handoff.", fix_request(&self.dir(&m.id)))), round: m.round + 1, ..plain },
+                StartOpts { message: Some(format!("Pitlane checked your work and it needs another pass:\n\n{}\n\nFix it, commit, and end with the handoff.", fix_request(&self.dir(&m.id), Some(&card)))), round: m.round + 1, ..plain },
             ),
             // Bring the branch it lands in into the lane, in the same session.
             (BlockReason::Conflict, Some(m)) => {

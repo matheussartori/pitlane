@@ -67,6 +67,9 @@ export default {
   "Not checked; read the diff.": "Não verificado; leia o diff.",
   "Check fails": "Verificação falha",
   "Judge asks changes": "Juiz pede mudanças",
+  "Judge: {n} to fix": "Juiz: {n} a corrigir",
+  "The judge asks for changes.": "O juiz pede mudanças.",
+  "other": "outros",
   // board.tsx
   "next: {stage}": "próximo: {stage}",
   "mixed in {stage}": "misturada em {stage}",

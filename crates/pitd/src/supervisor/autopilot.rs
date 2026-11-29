@@ -100,38 +100,9 @@ impl Supervisor {
                 };
                 let proofs_failed = m.proofs_ok == Some(false);
                 let changes = m.verdict == Some(pit_core::verify::Verdict::Changes);
-                if (proofs_failed || changes) && m.round < r.flow.verify.max_rounds {
-                    let what = fix_request(&self.dir(id));
-                    let first = format!(
-                        "Pitlane checked your work and it needs another pass:\n\n{what}\n\nFix it, commit, and end with the handoff."
-                    );
-                    match self.start(
-                        m.repo.clone(),
-                        m.card,
-                        Some(m.id.clone()),
-                        StartOpts {
-                            message: Some(first),
-                            round: m.round + 1,
-                            extensions: 0,
-                            ..next
-                        },
-                    ) {
-                        Ok(n) => self.record(
-                            id,
-                            RunEvent::Note {
-                                text: format!(
-                                    "Round {} starts on its own: run {}.",
-                                    m.round + 1,
-                                    n.id
-                                ),
-                            },
-                        ),
-                        Err(e) => say(format!(
-                            "The fix round for run {} did not start: {e:#}",
-                            m.id
-                        )),
-                    }
-                    return;
+                match self.fix_round(id, &m, &r, next) {
+                    Round::Started | Round::Waits => return,
+                    Round::Spent | Round::NotNeeded => {}
                 }
                 if proofs_failed {
                     let _ = cards::update(
@@ -306,6 +277,105 @@ impl Supervisor {
             );
         }
     }
+}
+
+/// What a finished run's checks lead to.
+pub(super) enum Round {
+    /// Another round started on its own, in the same session.
+    Started,
+    /// A question of the judge's, costly to undo, waits on the person: the card is blocked on it.
+    Waits,
+    /// Something is still wrong, but every round is used.
+    Spent,
+    /// Nothing calls for another round.
+    NotNeeded,
+}
+
+impl Supervisor {
+    /// Another round on what the checks and the judge found, for any finished run in review
+    /// (Run all or not): you decide before a run, then it works until its rounds are used. The
+    /// judge's questions were settled while it judged (asked or taken for you, as Presence says);
+    /// one costly to undo, still open, blocks the card instead.
+    pub(super) fn fix_round(self: &Arc<Self>, id: &str, m: &RunMeta, r: &pit_core::Repo, next: StartOpts) -> Round {
+        let judge = read_verification(&self.dir(id)).and_then(|v| v.judge);
+        let judgement = judge.as_ref().and_then(|j| j.judgement.as_ref());
+        let proofs_failed = m.proofs_ok == Some(false);
+        if !proofs_failed && !judgement.is_some_and(|j| j.needs_round()) {
+            return Round::NotNeeded;
+        }
+        let said = judgement
+            .filter(|j| j.verdict == pit_core::verify::Verdict::Changes)
+            .map(|j| format!("The judge asks for changes ({}): {} ", counts(&j.findings), j.summary.trim()))
+            .unwrap_or_default();
+        let note = |text: String| {
+            let _ = cards::note(r, m.card, "pitlane", &text);
+        };
+        if let Some(open) = judge.as_ref().and_then(|j| j.left_open()) {
+            let _ = cards::update(
+                r,
+                m.card,
+                CardPatch {
+                    state: Some(CardState::Blocked),
+                    blocked: Some(cards::Block::new(cards::BlockReason::Checks, format!("The judge asks you: {}", open.question), Some(m.id.clone()))),
+                    ..Default::default()
+                },
+            );
+            note(format!("{said}It waits on one call costly to undo, open on this card: {}. Answer it, then Another round.", open.question));
+            return Round::Waits;
+        }
+        if m.round >= r.flow.verify.max_rounds {
+            if !m.autopilot {
+                note(format!("{said}All {} rounds are used: it waits for your review.", r.flow.verify.max_rounds));
+            }
+            return Round::Spent;
+        }
+        let first = format!(
+            "Pitlane checked your work and it needs another pass:\n\n{}\n\nFix it, commit, and end with the handoff.",
+            fix_request(&self.dir(id), cards::get(r, m.card).ok().as_ref())
+        );
+        let round = m.round + 1;
+        match self.start(m.repo.clone(), m.card, Some(m.id.clone()), StartOpts { message: Some(first), round, extensions: 0, ..next }) {
+            Ok(n) => {
+                self.record(id, RunEvent::Note { text: format!("Round {round} starts on its own: run {}.", n.id) });
+                note(format!("{said}Round {round} of {} starts on its own: run {}.", r.flow.verify.max_rounds, n.id));
+                Round::Started
+            }
+            Err(e) => {
+                note(format!("{said}The fix round for run {} did not start: {e:#}", m.id));
+                Round::Spent
+            }
+        }
+    }
+
+    /// A run you started, finished and in review: another round on what was found, like Run all
+    /// does, instead of stopping for you while rounds are left.
+    pub(super) fn after_review(self: &Arc<Self>, id: &str) {
+        let Ok(m) = self.get(id) else { return };
+        if m.autopilot || m.state != RunState::Done || m.handoff_status() == Some("blocked") {
+            return;
+        }
+        let Ok(r) = super::open_repo(&m.repo, &self.cfg.home) else { return };
+        if !cards::get(&r, m.card).is_ok_and(|c| c.state == CardState::Review) {
+            return;
+        }
+        let next = StartOpts { round: m.round, ..Default::default() };
+        let _ = self.fix_round(id, &m, &r, next);
+    }
+}
+
+/// The judge's findings counted by severity, worst first: "2 major, 1 nit".
+fn counts(findings: &[pit_core::verify::Finding]) -> String {
+    let n: Vec<String> = ["blocker", "major", "minor", "nit"]
+        .iter()
+        .map(|s| (s, findings.iter().filter(|f| f.severity == *s).count()))
+        .filter(|(_, n)| *n > 0)
+        .map(|(s, n)| format!("{n} {s}"))
+        .collect();
+    if n.is_empty() { "no findings listed".into() } else { n.join(", ") }
+}
+
+fn read_verification(dir: &Path) -> Option<pit_core::verify::Verification> {
+    serde_json::from_str(&std::fs::read_to_string(dir.join("verify.json")).ok()?).ok()
 }
 
 /// A Run all run that ended well but handed off as partial: the card still has work left.

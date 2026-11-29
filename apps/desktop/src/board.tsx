@@ -1,6 +1,6 @@
 // Board: cards grouped by who acts next. A card linked to a lane carries that lane's track.
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
-import { api, isLive, type Card, type Plan, type RunMeta, type Yard } from "./api";
+import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js";
+import { api, isLive, type Card, type Plan, type RunMeta, type Verification, type Yard } from "./api";
 import { columnEmpty, columnIcon, columnTitle, columns, holdNote, latestRun, movesFor, onItsWay, place, planNote, reviewSummary, unblockActions, type Column, type Move } from "./cards";
 import { Icon } from "./icons";
 import { Dictate } from "./dictate";
@@ -210,6 +210,15 @@ export function BoardView(props: {
   // Each card with where it sits and what it says. A recompute (a poll, the yard, Run all moving
   // on) hands back the same entry for a card that reads the same, so its tile keeps its DOM, its
   // focus and its hover instead of being rebuilt every few seconds while an agent works.
+  // What the judge found on cards in review whose judge asks for changes: the tile says that,
+  // not only that it asks. Read again only when that set of runs changes.
+  const judged = createMemo(
+    () => (props.cards ?? []).filter((c) => c.state === "review").map((c) => latestRun(props.runs, c.id)).filter((r): r is RunMeta => r?.verdict === "changes").map((r) => r.id).join(" "),
+  );
+  const [verdicts] = createResource(judged, async (ids) => {
+    const found = await Promise.all(ids.split(" ").map((id) => api.runVerification(id).catch(() => null)));
+    return new Map(found.filter((v): v is Verification => !!v).map((v) => [v.run, v]));
+  });
   type Placed = { card: Card; p: ReturnType<typeof place> };
   const placed = createMemo<Placed[]>((prev) => {
     const before = new Map(prev.map((x) => [x.card.id, x]));
@@ -222,7 +231,8 @@ export function BoardView(props: {
     return sorted().map((c) => {
       const asking = props.runs.find((r) => r.card === c.id && isLive(r.state) && r.waiting.length > 0);
       if (c.state === "review" && !asking) {
-        const r = reviewSummary(latestRun(props.runs, c.id));
+        const last = latestRun(props.runs, c.id);
+        const r = reviewSummary(last, last ? verdicts.latest?.get(last.id) : null);
         return same({ card: c, p: { ...place(c, props.yard), chip: r.chip, icon: r.icon, label: r.label, why: r.text } });
       }
       const p = asking

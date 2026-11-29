@@ -125,6 +125,10 @@ impl Supervisor {
                     },
                 );
             }
+            let mut judge = judge;
+            if let Some(j) = judge.judgement.clone().filter(|j| j.verdict == pit_core::verify::Verdict::Changes) {
+                judge.decisions = self.judge_calls(id, &j).await;
+            }
             v.judge = Some(judge);
         }
         v.ended_at = Some(now_secs());
@@ -132,6 +136,49 @@ impl Supervisor {
             self.dir(id).join("verify.json"),
             serde_json::to_string_pretty(&v).unwrap_or_default(),
         );
+    }
+
+    /// The judge's questions, put to you as the run's own are (Presence): asked while you are
+    /// here, taken with its recommendation while you are away or when no answer comes in time,
+    /// and left open when costly to undo. The run is still live (verifying) meanwhile.
+    async fn judge_calls(&self, id: &str, j: &pit_core::verify::Judgement) -> Vec<pit_core::verify::JudgeDecision> {
+        use super::consult::Settled;
+        let mut out = Vec::new();
+        for f in j.findings.iter().filter(|f| f.asks()) {
+            if self.stop_requested(id) {
+                break;
+            }
+            let question = f.question.as_deref().unwrap_or_default().trim().to_owned();
+            let at = match (&f.file, f.line) {
+                (Some(file), Some(l)) => format!(" ({file}:{l})"),
+                (Some(file), None) => format!(" ({file})"),
+                _ => String::new(),
+            };
+            let q = cards::NewQuestion {
+                text: question.clone(),
+                options: f.options.clone(),
+                recommended: f.recommended,
+                context: Some(format!("The judge, on the diff{at}: {}", f.text.trim())),
+            };
+            let (answer, auto) = match self.settle_call(id, q.clone(), f.costly).await.1 {
+                Settled::Answered(a) => (Some(a), false),
+                Settled::Taken(a) => (Some(a), true),
+                Settled::Open => {
+                    // Asked away, it never reached the card (a run's agent would put it in its
+                    // handoff): it waits there for you.
+                    if let Ok(m) = self.get(id)
+                        && let Ok(r) = self.repo(&m.repo)
+                        && !cards::get(&r, m.card).is_ok_and(|c| c.questions.iter().any(|x| x.is_open() && x.run.as_deref() == Some(id) && x.text.trim() == question))
+                    {
+                        let _ = cards::ask_live(&r, m.card, q, id);
+                    }
+                    (None, false)
+                }
+                Settled::Not => break,
+            };
+            out.push(pit_core::verify::JudgeDecision { question, answer, auto });
+        }
+        out
     }
 
     /// The judge: a fresh Claude Code session, read-only, on the same account as the run. It gets
@@ -228,8 +275,9 @@ impl Supervisor {
     }
 }
 
-/// What a fix round is asked to fix: the failing proofs' tails and the judge's findings.
-pub(super) fn fix_request(dir: &Path) -> String {
+/// What a fix round is asked to fix: the failing proofs' tails and the judge's findings, each of
+/// the judge's questions with how it was decided (on the card, when you answered it afterwards).
+pub(super) fn fix_request(dir: &Path, card: Option<&cards::Card>) -> String {
     let Ok(v) = fs::read_to_string(dir.join("verify.json"))
         .map_err(anyhow::Error::from)
         .and_then(|t| Ok(serde_json::from_str::<pit_core::verify::Verification>(&t)?))
@@ -248,6 +296,7 @@ pub(super) fn fix_request(dir: &Path) -> String {
         if !j.findings.is_empty() || j.verdict == pit_core::verify::Verdict::Changes {
             out.push_str(&format!("The reviewer says: {}\n", j.summary.trim()));
         }
+        let decisions = v.judge.as_ref().map(|j| j.decisions.as_slice()).unwrap_or_default();
         for f in &j.findings {
             let at = match (&f.file, f.line) {
                 (Some(file), Some(l)) => format!(" ({file}:{l})"),
@@ -255,6 +304,17 @@ pub(super) fn fix_request(dir: &Path) -> String {
                 _ => String::new(),
             };
             out.push_str(&format!("- [{}]{at} {}\n", f.severity, f.text.trim()));
+            if !f.asks() {
+                continue;
+            }
+            let question = f.question.as_deref().unwrap_or_default().trim();
+            let d = decisions.iter().find(|d| d.question == question);
+            let on_card = || card?.questions.iter().rev().find(|q| q.text.trim() == question).and_then(|q| q.answer.clone());
+            match d.and_then(|d| d.answer.clone().map(|a| (a, d.auto))).or_else(|| on_card().map(|a| (a, false))) {
+                Some((a, false)) => out.push_str(&format!("  Asked \"{question}\": the person chose \"{a}\". Do that.\n")),
+                Some((a, true)) => out.push_str(&format!("  Asked \"{question}\": taken for the person with the recommendation, \"{a}\" (written on the card). Do that.\n")),
+                None => out.push_str(&format!("  Asked \"{question}\": not decided yet; leave this point as it is.\n")),
+            }
         }
     }
     if out.is_empty() {

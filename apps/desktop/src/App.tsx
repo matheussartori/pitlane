@@ -374,7 +374,11 @@ export default function App() {
         await fresh;
         if ((runs() ?? []).some((r) => r.id !== m.id && isLive(r.state))) return;
         const done = doneAway.splice(0);
-        if (done.length === 1) void systemNotify(t("#{card} {title} is ready for review", { card: m.card, title: m.card_title }), t("The agent finished. Its checks and the review are waiting in Pitlane."));
+        if (done.length === 1)
+          void systemNotify(
+            t("#{card} {title} is ready for review", { card: m.card, title: m.card_title }),
+            m.verdict === "changes" ? t("The judge still asks for changes. Its findings and what to do next are on the review.") : t("The agent finished. Its checks and the review are waiting in Pitlane."),
+          );
         else void systemNotify(t("All {n} lanes finished", { n: done.length }), done.map((d) => `#${d.card} ${d.card_title}`).join(" · "));
       },
     ).then((off) => {

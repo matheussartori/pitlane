@@ -82,6 +82,7 @@ export default {
   "All {n} lanes finished": "As {n} lanes terminaram",
   "#{card} {title} stopped": "#{card} {title} parou",
   "The agent finished. Its checks and the review are waiting in Pitlane.": "O agente terminou. As verificações e a revisão estão esperando no Pitlane.",
+  "The judge still asks for changes. Its findings and what to do next are on the review.": "O juiz ainda pede mudanças. Os achados e o próximo passo estão na revisão.",
   "The run failed. Open it in Pitlane to see why.": "A execução falhou. Abra no Pitlane para ver o motivo.",
   "Switch repository ({path})": "Trocar de repositório ({path})",
   "Add a repository": "Adicionar um repositório",

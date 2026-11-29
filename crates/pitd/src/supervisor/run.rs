@@ -365,6 +365,8 @@ impl Supervisor {
         card_result?;
         if self.get(&id).is_ok_and(|m| m.autopilot) {
             self.autopilot(&id).await;
+        } else {
+            self.after_review(&id);
         }
         Ok(())
     }

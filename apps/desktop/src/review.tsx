@@ -2,7 +2,7 @@
 // primary action follows the evidence (changes when something fails, approve when all passes).
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onMount } from "solid-js";
 import { api, type Card, type Finding, type LaneDiff, type RunMeta, type Verification } from "./api";
-import { reviewSummary } from "./cards";
+import { findingCounts, reviewSummary, weighty } from "./cards";
 import { Icon } from "./icons";
 import { plural, t } from "./i18n";
 import { ErrorLine, Spinner, toast, ok, okLatest } from "./ui";
@@ -339,6 +339,13 @@ export function ReviewScreen(props: {
   const findings = () => judgement()?.findings ?? [];
   const placed = createMemo(() => anchors(parsePatch(okLatest(diff)?.patch ?? ""), findings()));
   const [picked, setPicked] = createSignal<Set<number>>(new Set());
+  // When the judge asks for changes, what blocks or matters goes along by default: asking for
+  // changes then sends the judge's own list, and you only untick what you disagree with.
+  createEffect(
+    on(judgement, (j) => {
+      if (j?.verdict === "changes") setPicked(new Set(j.findings.flatMap((f, i) => (weighty(f) ? [i] : []))));
+    }),
+  );
   const [note, setNote] = createSignal("");
   // Comments on lines, kept per card until they are sent (leaving the screen does not lose them).
   // By repository too: card numbers start at 1 in each one.
@@ -368,7 +375,7 @@ export function ReviewScreen(props: {
   };
   const [asking, setAsking] = createSignal(false);
   const [busy, setBusy] = createSignal<string | null>(null);
-  const summary = () => reviewSummary(props.run);
+  const summary = () => reviewSummary(props.run, ok(verification));
   const needsChanges = () => props.run?.proofs_ok === false || props.run?.verdict === "changes";
   const maxRounds = () => ok(verification)?.max_rounds ?? 3;
   const roundsLeft = () => maxRounds() - round();
@@ -476,8 +483,18 @@ export function ReviewScreen(props: {
           </header>
           <p class="review-verdict" data-tone={summary().chip}>
             <Icon name={summary().icon} small />
-            {summary().text}
+            <span class="selectable">{summary().text}</span>
           </p>
+          <Show when={judgement()?.verdict === "changes" && c().state === "review" ? judgement() : null}>
+            {(j) => (
+              <p class="review-why">
+                {t("The judge found {counts}.", { counts: findingCounts(j().findings) || t("nothing specific") })}{" "}
+                {roundsLeft() > 0
+                  ? t("Ask for changes sends what is ticked on the right; untick what you disagree with.")
+                  : t("All {n} rounds of changes are used: approve it as it is, or discard it.", { n: maxRounds() })}
+              </p>
+            )}
+          </Show>
           <p class="run-where">
             <span class="branch selectable">{c().lane}</span>
             <Show when={props.run}>
@@ -607,6 +624,20 @@ export function ReviewScreen(props: {
                                       >
                                         {f.file}:{f.line}
                                       </button>
+                                    </Show>
+                                    <Show when={f.kind === "decide" && f.question ? f.question : null}>
+                                      {(q) => {
+                                        const d = () => vv().judge?.decisions?.find((x) => x.question === q().trim());
+                                        return (
+                                          <span class="finding-call selectable">
+                                            {d()?.answer
+                                              ? d()!.auto
+                                                ? t("Asked “{q}”: taken for you, “{a}”; you can change it on the card.", { q: q(), a: d()!.answer! })
+                                                : t("Asked “{q}”: you chose “{a}”.", { q: q(), a: d()!.answer! })
+                                              : t("Asks you: “{q}” It waits on your answer, in the Inbox.", { q: q() })}
+                                          </span>
+                                        );
+                                      }}
                                     </Show>
                                   </li>
                                 )}

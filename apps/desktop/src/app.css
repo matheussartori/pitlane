@@ -520,6 +520,8 @@ html, body { overflow: hidden; overscroll-behavior: none; }
 .review-verdict { display: flex; align-items: center; gap: var(--space-xs); font-size: var(--text-md); color: var(--color-ink); }
 .review-verdict .icon { color: var(--color-accent-text); }
 .review-verdict[data-tone="failed"] .icon { color: var(--color-fail); }
+.finding-call { grid-column: 1 / -1; color: var(--color-ink-2); font-size: var(--text-sm); }
+.review-why { color: var(--color-ink-2); font-size: var(--text-sm); max-width: 72ch; }
 .review-main > .seg { justify-self: start; }
 /* The back control hangs in the gutter, so the title lines up with everything under it. */
 .link-btn { border: 0; padding: 0; background: none; color: var(--color-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-rule-strong); text-underline-offset: 0.2em; }

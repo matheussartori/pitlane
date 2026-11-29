@@ -190,8 +190,11 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
             findings: [
               { file: "README.md", line: 1, severity: "major", text: "The first line is no longer a top-level heading; keep `# demo` and put the sentence under it." },
               { file: "README.md", line: 1, severity: "nit", text: "End the sentence without the trailing space." },
+              { file: "src/kart/drift.ts", line: 15, severity: "minor", text: "Tier 3 drifts 20% further, but the spec does not say whether tier 4 should too.", kind: "decide",
+                question: "Should tier 4 drift further than tier 3?", options: ["Same as tier 3", "10% more than tier 3"], recommended: 0 },
             ],
           },
+          decisions: [{ question: "Should tier 4 drift further than tier 3?", answer: "Same as tier 3", auto: true }],
         },
       } as T;
     case "lane_diff":

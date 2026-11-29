@@ -16,23 +16,42 @@ use crate::presence::Mode;
 const COSTLY: &str = "Do not take this call yourself: finish everything that does not depend on it, then end with \
 status \"blocked\".";
 
+/// How a call put to the person was settled.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Settled {
+    /// They answered it.
+    Answered(String),
+    /// Taken for them: the recommendation (they were away, or did not answer in time).
+    Taken(String),
+    /// It waits on them: costly to undo, and nobody answered.
+    Open,
+    /// Not asked: the run is gone or stopping, or the question could not be put.
+    Not,
+}
+
 impl Supervisor {
     /// What the run's `ask` tool answers: the person's answer, or what to do without one.
-    pub async fn consult(&self, run: &str, mut q: NewQuestion, costly: bool) -> String {
+    pub async fn consult(&self, run: &str, q: NewQuestion, costly: bool) -> String {
+        self.settle_call(run, q, costly).await.0
+    }
+
+    /// Puts a call to the person under Presence, for a live run: what to tell the agent, and how
+    /// it was settled. The run's own questions and the judge's go through here alike.
+    pub(super) async fn settle_call(&self, run: &str, mut q: NewQuestion, costly: bool) -> (String, Settled) {
         let (root, card) = {
             let live = self.live();
             match live.get(run) {
                 Some(l) => (l.meta.repo.clone(), l.meta.card),
-                None => return "This run is not live any more.".into(),
+                None => return ("This run is not live any more.".into(), Settled::Not),
             }
         };
         let repo = match self.repo(&root) {
             Ok(r) => r,
-            Err(e) => return format!("Pitlane could not open the repository: {e:#}. Go with your recommendation and note it."),
+            Err(e) => return (format!("Pitlane could not open the repository: {e:#}. Go with your recommendation and note it."), Settled::Not),
         };
         q.options.retain(|o| !o.trim().is_empty());
         if q.options.len() < 2 {
-            return "Give two to four options and the one you recommend.".into();
+            return ("Give two to four options and the one you recommend.".into(), Settled::Not);
         }
         let rec = q.recommended.filter(|r| *r < q.options.len()).unwrap_or(0);
         q.recommended = Some(rec);
@@ -47,18 +66,19 @@ impl Supervisor {
             let why = if here { format!("You already asked the person {asked} times in this run") } else { "The person is away".into() };
             if costly {
                 self.emit(run, RunEvent::Note { text: format!("Left for you: {} ({})", q.text.trim(), why.to_lowercase()) });
-                return format!("{why}. {COSTLY} Put this question in the handoff, with its options and your recommendation.");
+                return (format!("{why}. {COSTLY} Put this question in the handoff, with its options and your recommendation."), Settled::Open);
             }
-            return match self.take_for_you(&repo, card, q, run, &recommended) {
+            let said = match self.take_for_you(&repo, card, q, run, &recommended) {
                 Ok(()) => format!("{why}: go with your recommendation, \"{recommended}\". It is written on the card as taken for them; no note needed."),
                 Err(e) => format!("{why}: go with your recommendation, \"{recommended}\", and note it (Pitlane could not write it: {e:#})."),
             };
+            return (said, Settled::Taken(recommended));
         }
 
         let text = q.text.trim().to_owned();
         let qid = match cards::ask_live(&repo, card, q, run) {
             Ok(id) => id,
-            Err(e) => return format!("Pitlane could not ask: {e:#}. Go with your recommendation, \"{recommended}\", and note it."),
+            Err(e) => return (format!("Pitlane could not ask: {e:#}. Go with your recommendation, \"{recommended}\", and note it."), Settled::Taken(recommended)),
         };
         self.update(run, |m| m.asking.push(qid));
         // Dropped when the asker hangs up: the run stops saying it waits on this question (the
@@ -71,30 +91,30 @@ impl Supervisor {
             let answered = cards::get(&repo, card).ok().and_then(|c| c.questions.into_iter().find(|x| x.id == qid)).and_then(|x| x.answer.map(|a| (a, x.auto)));
             if let Some((a, auto)) = answered {
                 if auto {
-                    break format!("Nobody answered: go with your recommendation, \"{a}\".");
+                    break (format!("Nobody answered: go with your recommendation, \"{a}\"."), Settled::Taken(a));
                 }
                 self.emit(run, RunEvent::Note { text: format!("You answered: {a}") });
-                break format!("The person answered: \"{a}\". Go on with that.");
+                break (format!("The person answered: \"{a}\". Go on with that."), Settled::Answered(a));
             }
             if !self.live().contains_key(run) || self.stop_requested(run) {
-                break "The run is stopping.".into();
+                break ("The run is stopping.".into(), Settled::Not);
             }
             let gone = self.presence.effective(self.perf.config().away_minutes) == Mode::Away;
             if gone || Instant::now() >= deadline {
                 let why = if gone { "The person went away" } else { "No answer in time" };
                 if costly {
                     self.emit(run, RunEvent::Note { text: format!("{why}; the question stays open for you: {text}") });
-                    break format!("{why}. {COSTLY} The question stays open on the card for the person; do not repeat it in the handoff.");
+                    break (format!("{why}. {COSTLY} The question stays open on the card for the person; do not repeat it in the handoff."), Settled::Open);
                 }
                 match cards::answer_as(&repo, card, qid, &recommended, true) {
                     Ok(_) => {
                         self.emit(run, RunEvent::Note { text: format!("{why}; went with the recommendation: {recommended}") });
-                        break format!("{why}: go with your recommendation, \"{recommended}\". It is written on the card as taken for them; no note needed.");
+                        break (format!("{why}: go with your recommendation, \"{recommended}\". It is written on the card as taken for them; no note needed."), Settled::Taken(recommended));
                     }
                     // Answered meanwhile: the next look, after the pause, reads it. When the card
                     // is gone, the recommendation stands.
                     Err(_) if cards::get(&repo, card).is_err() => {
-                        break format!("{why}: go with your recommendation, \"{recommended}\".");
+                        break (format!("{why}: go with your recommendation, \"{recommended}\"."), Settled::Taken(recommended));
                     }
                     Err(_) => {}
                 }

@@ -281,6 +281,19 @@ export interface Finding {
   line?: number | null;
   severity: "blocker" | "major" | "minor" | "nit" | string;
   text: string;
+  /** fix: settled already, the next round fixes it. decide: a call for you, asked as Presence says. */
+  kind?: "fix" | "decide";
+  question?: string | null;
+  options?: string[];
+  recommended?: number | null;
+  costly?: boolean;
+}
+
+/** How one of the judge's calls was settled: answered, taken for you (auto), or still open (null). */
+export interface JudgeDecision {
+  question: string;
+  answer: string | null;
+  auto?: boolean;
 }
 
 export interface Verification {
@@ -294,6 +307,7 @@ export interface Verification {
     error: string | null;
     cost_usd: number | null;
     duration_ms: number | null;
+    decisions?: JudgeDecision[];
   } | null;
   started_at: number;
   ended_at: number | null;

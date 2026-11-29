@@ -29,9 +29,14 @@ if [[ " $* " == *" --fork-session "* ]]; then
   echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":10,"total_cost_usd":0.01,"usage":{},"result":"On stage 2 of 3."}'
   exit 0
 fi
-# The judge, a side session: one prompt line on stdin, one result. FAKE_VERDICT picks the verdict.
+# The judge, a side session: one prompt line on stdin, one result. FAKE_VERDICT picks the verdict;
+# FAKE_JUDGE, when set, is the whole verdict (JSON).
 if [[ " $* " == *" --permission-prompts none "* ]]; then
   IFS= read -r line; echo "$line" > "$PWD/.judge-prompt"
+  if [ -n "$FAKE_JUDGE" ]; then
+    echo "{\"type\":\"result\",\"subtype\":\"success\",\"num_turns\":1,\"usage\":{},\"is_error\":false,\"total_cost_usd\":0.01,\"duration_ms\":40,\"structured_output\":$FAKE_JUDGE}"
+    exit 0
+  fi
   echo "{\"type\":\"result\",\"subtype\":\"success\",\"num_turns\":1,\"usage\":{},\"is_error\":false,\"total_cost_usd\":0.01,\"duration_ms\":40,\"structured_output\":{\"verdict\":\"${FAKE_VERDICT:-changes}\",\"summary\":\"Needs the SVG case.\",\"findings\":[{\"file\":\"a.ts\",\"line\":3,\"severity\":\"major\",\"text\":\"SVG is not refused.\"}]}}"
   exit 0
 fi
@@ -203,6 +208,102 @@ async fn wait_end(s: &Arc<Supervisor>, id: &str) -> pit_core::runs::RunMeta {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("run {id} never ended");
+}
+
+/// A card with a lane to judge, and a daemon whose judge answers `judge` (its JSON verdict).
+fn judged(judge: &str, max_rounds: u32) -> (Fx, Arc<Supervisor>, u32) {
+    let fx = fx();
+    let origin = fx.home.parent().unwrap().join("origin.git");
+    git(fx.home.parent().unwrap(), &["init", "-q", "--bare", "-b", "main", origin.to_str().unwrap()]);
+    git(&fx.repo, &["remote", "add", "origin", origin.to_str().unwrap()]);
+    git(&fx.repo, &["push", "-q", "origin", "main"]);
+    git(&fx.repo, &["fetch", "-q", "origin"]);
+    let flow = fs::read_to_string(fx.repo.join(".pitlane/flow.toml"))
+        .unwrap()
+        .replace("[verify]\njudge = false\n", &format!("[verify]\njudge = true\nmax_rounds = {max_rounds}\n"));
+    fs::write(fx.repo.join(".pitlane/flow.toml"), flow).unwrap();
+    let id = card(&fx, "Tune the bots");
+    git(&fx.repo, &["switch", "-q", "feat/x"]);
+    fs::write(fx.repo.join("bots.ts"), "export const tiers = 6;\n").unwrap();
+    git(&fx.repo, &["add", "bots.ts"]);
+    git(&fx.repo, &["commit", "-qm", "tiers"]);
+    git(&fx.repo, &["switch", "-q", "main"]);
+    let wrapper = fx.home.join("judge.sh");
+    fs::write(&wrapper, format!("#!/bin/bash\nexport FAKE_JUDGE='{judge}'\nexec {} \"$@\"\n", fx.fake.display())).unwrap();
+    Command::new("chmod").arg("+x").arg(&wrapper).status().unwrap();
+    let s = Supervisor::new(Config { home: fx.home.clone(), claude_bin: wrapper.to_string_lossy().into_owned(), pit_bin: None });
+    (fx, s, id)
+}
+
+/// Waits until the card has a note that contains `text`.
+async fn wait_note(fx: &Fx, id: u32, text: &str) {
+    let r = Repo::open(&fx.repo, fx.home.parent().unwrap(), &fx.home).unwrap();
+    for _ in 0..200 {
+        if cards::get(&r, id).unwrap().notes.iter().any(|n| n.text.contains(text)) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("no note on #{id} with {text:?}: {:#?}", cards::get(&r, id).unwrap().notes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_judges_question_is_taken_for_you_while_you_are_away() {
+    let (fx, s, id) = judged(
+        r#"{"verdict":"changes","summary":"Two points.","findings":[{"severity":"major","text":"Breaks the build.","kind":"fix"},{"severity":"minor","text":"Gaps stay open.","kind":"decide","question":"Accept the gaps?","options":["Accept them","Build more"],"recommended":0}]}"#,
+        1,
+    );
+    s.presence.set(&serde_json::json!({ "mode": "away" })).unwrap();
+    let run = s.start(fx.repo.clone(), id, None, Default::default()).unwrap().id;
+    assert_eq!(wait_end(&s, &run).await.state, RunState::Done);
+    // Nobody is here: the judge's call goes with its recommendation, written on the card, and the
+    // round starts on its own with the fix and that call.
+    let next = wait_round(&s, &run).await;
+    let next_end = wait_end(&s, &next).await;
+    let seen = fs::read_to_string(next_end.worktree.join(".briefing-seen")).unwrap();
+    assert!(seen.contains("Breaks the build.") && seen.contains("taken for the person") && seen.contains("Accept them"), "{seen}");
+    let r = Repo::open(&fx.repo, fx.home.parent().unwrap(), &fx.home).unwrap();
+    let q = cards::get(&r, id).unwrap().questions.into_iter().find(|q| q.text == "Accept the gaps?").expect("asked on the card");
+    assert_eq!(q.answer.as_deref(), Some("Accept them"));
+    assert!(q.auto);
+    wait_note(&fx, id, "All 1 rounds are used").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_costly_call_of_the_judges_waits_for_you() {
+    let (fx, s, id) = judged(
+        r#"{"verdict":"changes","summary":"One call.","findings":[{"severity":"major","text":"Publishes the build.","kind":"decide","question":"Publish to dev?","options":["Publish","Keep it local"],"recommended":1,"costly":true}]}"#,
+        2,
+    );
+    s.presence.set(&serde_json::json!({ "mode": "away" })).unwrap();
+    let run = s.start(fx.repo.clone(), id, None, Default::default()).unwrap().id;
+    assert_eq!(wait_end(&s, &run).await.state, RunState::Done);
+    // Costly to undo: never taken for you, even away. The card waits on it, and says so.
+    wait_note(&fx, id, "costly to undo").await;
+    let r = Repo::open(&fx.repo, fx.home.parent().unwrap(), &fx.home).unwrap();
+    let c = cards::get(&r, id).unwrap();
+    assert_eq!(c.state, CardState::Blocked);
+    assert_eq!(c.blocked.as_ref().unwrap().reason, cards::BlockReason::Checks);
+    let q = c.questions.iter().find(|q| q.text == "Publish to dev?").expect("open on the card");
+    assert!(q.answer.is_none());
+    assert!(s.list(None).unwrap().iter().all(|m| m.resumed_from.as_deref() != Some(run.as_str())), "no round without you");
+    // You answer, then Another round: it goes on with your call.
+    cards::answer(&r, id, q.id, "Keep it local").unwrap();
+    let next = s.unblock(fx.repo.clone(), id, cards::Unblock::Retry, false).unwrap().expect("a round");
+    let next_end = wait_end(&s, &next.id).await;
+    let seen = fs::read_to_string(next_end.worktree.join(".briefing-seen")).unwrap();
+    assert!(seen.contains("the person chose") && seen.contains("Keep it local"), "{seen}");
+}
+
+/// The run that picks `id`'s session up, once it has started.
+async fn wait_round(s: &Arc<Supervisor>, id: &str) -> String {
+    for _ in 0..200 {
+        if let Some(m) = s.list(None).unwrap().into_iter().find(|m| m.resumed_from.as_deref() == Some(id)) {
+            return m.id;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("no round started after {id}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1180,26 +1281,29 @@ async fn proofs_and_a_judge_then_your_review() {
             .all(|m| m.kind == pit_core::runs::SessionKind::Run)
     );
 
-    // Ask for changes: the same session continues with the comments, one round allowed.
-    let again = s
-        .review(
-            fx.repo.clone(),
-            id,
-            ReviewAction::Changes,
-            Some("Also refuse SVG.".into()),
-        )
-        .await
-        .unwrap();
-    let next = again["run"]["id"].as_str().unwrap().to_owned();
+    // A run you started gets its rounds too: the next one starts on its own, in the same
+    // session, on what the checks and the judge found, instead of stopping for you.
+    let next = wait_round(&s, &run).await;
     let next_end = wait_end(&s, &next).await;
     assert_eq!(next_end.round, 1);
     assert_eq!(next_end.resumed_from.as_deref(), Some(run.as_str()));
     assert!(
         fs::read_to_string(next_end.worktree.join(".briefing-seen"))
             .unwrap()
-            .contains("Also refuse SVG.")
+            .contains("two failing")
     );
+    // Its one round is used: now it waits for your review, and the card says why.
     assert_eq!(card_state(&fx, id).0, CardState::Review);
+    let r0 = Repo::open(&fx.repo, fx.home.parent().unwrap(), &fx.home).unwrap();
+    let mut said = false;
+    for _ in 0..100 {
+        if cards::get(&r0, id).unwrap().notes.iter().any(|n| n.text.contains("All 1 rounds are used")) {
+            said = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(said, "the card says its rounds are used");
     let over = s
         .review(
             fx.repo.clone(),

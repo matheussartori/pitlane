@@ -30,6 +30,18 @@ pub enum Verdict {
     Changes,
 }
 
+/// What a finding asks of the next round.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FindingKind {
+    /// What is right is already settled (the spec, the decisions, the code): the agent fixes it.
+    #[default]
+    Fix,
+    /// What is right depends on a choice nothing settles yet: a question for the person, asked
+    /// or taken for them by Presence, like a run's own question.
+    Decide,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Finding {
     #[serde(default)]
@@ -39,6 +51,25 @@ pub struct Finding {
     /// blocker, major, minor or nit.
     pub severity: String,
     pub text: String,
+    #[serde(default)]
+    pub kind: FindingKind,
+    /// A `decide` finding's question, its options and the one the judge recommends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommended: Option<usize>,
+    /// Costly to undo: never taken for the person; the card waits on it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub costly: bool,
+}
+
+impl Finding {
+    /// A choice to put to the person: a `decide` finding with a question and two options at least.
+    pub fn asks(&self) -> bool {
+        self.kind == FindingKind::Decide && self.question.as_deref().is_some_and(|q| !q.trim().is_empty()) && self.options.iter().filter(|o| !o.trim().is_empty()).count() >= 2
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -49,6 +80,25 @@ pub struct Judgement {
     pub findings: Vec<Finding>,
 }
 
+impl Judgement {
+    /// Whether the judge's findings are worth another round: changes asked for something more
+    /// than nits (a verdict of changes with nothing listed counts, it said the work is not done).
+    pub fn needs_round(&self) -> bool {
+        self.verdict == Verdict::Changes && (self.findings.is_empty() || self.findings.iter().any(|f| f.severity != "nit"))
+    }
+}
+
+/// How one of the judge's questions was settled.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JudgeDecision {
+    pub question: String,
+    /// None: left open for the person (costly, or they were away).
+    pub answer: Option<String>,
+    /// Taken for the person, with the judge's recommendation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct JudgeRun {
     pub model: Option<String>,
@@ -56,6 +106,16 @@ pub struct JudgeRun {
     pub error: Option<String>,
     pub cost_usd: Option<f64>,
     pub duration_ms: Option<u64>,
+    /// The judge's questions and how each was settled, in the order of its findings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decisions: Vec<JudgeDecision>,
+}
+
+impl JudgeRun {
+    /// A question of the judge's still waits on the person.
+    pub fn left_open(&self) -> Option<&JudgeDecision> {
+        self.decisions.iter().find(|d| d.answer.is_none())
+    }
 }
 
 /// What `verify.json` in a run's folder holds.
@@ -285,8 +345,14 @@ pub fn verdict_schema() -> Value {
                 "file": { "type": "string" },
                 "line": { "type": "integer" },
                 "severity": { "type": "string", "enum": ["blocker", "major", "minor", "nit"] },
-                "text": { "type": "string", "description": "What is wrong and why, in one or two sentences." } },
-                "required": ["severity", "text"] } }
+                "text": { "type": "string", "description": "What is wrong and why, in one or two sentences." },
+                "kind": { "type": "string", "enum": ["fix", "decide"],
+                    "description": "fix: the spec, the decisions or the code already say what is right. decide: what is right depends on a choice none of them settles." },
+                "question": { "type": "string", "description": "decide only: the choice, as one question the person can answer without reading the diff." },
+                "options": { "type": "array", "items": { "type": "string" }, "description": "decide only: two to four answers, each a complete course of action." },
+                "recommended": { "type": "integer", "description": "decide only: the index in options of the answer you recommend." },
+                "costly": { "type": "boolean", "description": "decide only: true when going the wrong way would be costly to undo (data, money, a public release); then it is never taken without the person." } },
+                "required": ["severity", "text", "kind"] } }
         },
         "required": ["verdict", "summary", "findings"]
     })
@@ -296,7 +362,12 @@ pub fn verdict_schema() -> Value {
 pub const JUDGE_RULES: &str = "You are the reviewer in Pitlane. Another agent made the change below. You did not write it and \
 you do not fix it: you read the spec, the decisions and the diff, open files to check context when you need to, and give a \
 verdict. Judge only against the spec and the decisions: does the change do what was asked, completely, without breaking or \
-adding anything it should not? Ignore style the project does not ask for. Every finding names the file and line when it can.";
+adding anything it should not? Ignore style the project does not ask for. Every finding names the file and line when it can. \
+Your findings go back to the agent as its next round, without a person in between, so sort each one: `fix` when the spec, \
+the decisions or the code already settle what is right (a bug, a broken build, a step of the spec left undone), even when \
+it is big; `decide` only when the right change depends on a choice nothing settles yet (accept a gap or build more, which \
+of two behaviours), with the question, its options and the one you recommend. Read the decisions first: a point they \
+settle is a fix, never a question. Approve when only nits are left.";
 
 /// The judge's prompt: the spec, the decisions and the diff. Nothing the working agent said.
 pub fn judge_prompt(card: &Card, project_decisions: &str, diff: &LaneDiff, proofs: &[Proof]) -> String {
@@ -347,8 +418,25 @@ mod tests {
         let (j, cost, _) = read_judge(&out.replace('\n', " ")).unwrap();
         assert_eq!(j.verdict, Verdict::Changes);
         assert_eq!(j.findings[0].line, Some(3));
+        // An older verdict, before findings had a kind: each is a fix.
+        assert_eq!(j.findings[0].kind, FindingKind::Fix);
+        assert!(!j.findings[0].asks());
+        assert!(j.needs_round());
         assert_eq!(cost, Some(0.04));
         assert!(read_judge(r#"{"type":"result","is_error":true,"result":"boom"}"#).is_err());
+    }
+
+    #[test]
+    fn sorts_what_the_judge_asks() {
+        let j: Judgement = serde_json::from_value(json!({"verdict":"changes","summary":"s","findings":[
+            {"severity":"minor","text":"gaps","kind":"decide","question":"Accept the gaps?","options":["Accept","Build more"],"recommended":0},
+            {"severity":"major","text":"no options","kind":"decide","question":"Which?","options":["Only one"]}]})).unwrap();
+        assert!(j.findings[0].asks());
+        assert!(!j.findings[1].asks(), "one option is not a choice");
+        let nits: Judgement = serde_json::from_value(json!({"verdict":"changes","summary":"s","findings":[{"severity":"nit","text":"a comment","kind":"fix"}]})).unwrap();
+        assert!(!nits.needs_round(), "nits alone are not worth a round");
+        let approved: Judgement = serde_json::from_value(json!({"verdict":"approve","summary":"s","findings":[{"severity":"major","text":"x","kind":"fix"}]})).unwrap();
+        assert!(!approved.needs_round());
     }
 
     #[test]
