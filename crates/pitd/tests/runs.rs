@@ -295,6 +295,22 @@ async fn a_costly_call_of_the_judges_waits_for_you() {
     assert!(seen.contains("the person chose") && seen.contains("Keep it local"), "{seen}");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_worked_over_several_runs_takes_the_rounds_you_chose() {
+    let (fx, s, id) = judged(r#"{"verdict":"changes","summary":"Breaks the build.","findings":[{"severity":"major","text":"Breaks the build.","kind":"fix"}]}"#, 1);
+    let r = Repo::open(&fx.repo, fx.home.parent().unwrap(), &fx.home).unwrap();
+    let c = cards::ask_rounds(&r, id, cards::NewQuestion { text: "How many rounds?".into(), options: vec!["1".into(), "2".into()], recommended: Some(1), context: None }).unwrap();
+    cards::answer(&r, id, c.questions.last().unwrap().id, "2").unwrap();
+    let run = s.start(fx.repo.clone(), id, None, Default::default()).unwrap().id;
+    wait_end(&s, &run).await;
+    // The repository allows one round; this card asked for two, and gets them.
+    let first = wait_round(&s, &run).await;
+    wait_end(&s, &first).await;
+    let second = wait_round(&s, &first).await;
+    assert_eq!(wait_end(&s, &second).await.round, 2);
+    wait_note(&fx, id, "All 2 rounds are used").await;
+}
+
 /// The run that picks `id`'s session up, once it has started.
 async fn wait_round(s: &Arc<Supervisor>, id: &str) -> String {
     for _ in 0..200 {

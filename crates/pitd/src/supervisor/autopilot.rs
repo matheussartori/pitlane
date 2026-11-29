@@ -223,7 +223,7 @@ impl Supervisor {
         if !last.autopilot {
             return;
         }
-        if last.round >= r.flow.verify.max_rounds {
+        if last.round >= rounds(&r, card) {
             let _ = cards::note(
                 &r,
                 card,
@@ -323,9 +323,10 @@ impl Supervisor {
             note(format!("{said}It waits on one call costly to undo, open on this card: {}. Answer it, then Another round.", open.question));
             return Round::Waits;
         }
-        if m.round >= r.flow.verify.max_rounds {
+        let max = rounds(r, m.card);
+        if m.round >= max {
             if !m.autopilot {
-                note(format!("{said}All {} rounds are used: it waits for your review.", r.flow.verify.max_rounds));
+                note(format!("{said}All {max} rounds are used: it waits for your review."));
             }
             return Round::Spent;
         }
@@ -337,7 +338,7 @@ impl Supervisor {
         match self.start(m.repo.clone(), m.card, Some(m.id.clone()), StartOpts { message: Some(first), round, extensions: 0, ..next }) {
             Ok(n) => {
                 self.record(id, RunEvent::Note { text: format!("Round {round} starts on its own: run {}.", n.id) });
-                note(format!("{said}Round {round} of {} starts on its own: run {}.", r.flow.verify.max_rounds, n.id));
+                note(format!("{said}Round {round} of {max} starts on its own: run {}.", n.id));
                 Round::Started
             }
             Err(e) => {
@@ -372,6 +373,12 @@ fn counts(findings: &[pit_core::verify::Finding]) -> String {
         .map(|(s, n)| format!("{n} {s}"))
         .collect();
     if n.is_empty() { "no findings listed".into() } else { n.join(", ") }
+}
+
+/// The rounds of fixes each run of `card` may take: its own, when you set them, else the repository's.
+pub(super) fn rounds(r: &pit_core::Repo, card: u32) -> u32 {
+    let default = r.flow.verify.max_rounds;
+    cards::get(r, card).map_or(default, |c| c.max_rounds(default))
 }
 
 fn read_verification(dir: &Path) -> Option<pit_core::verify::Verification> {

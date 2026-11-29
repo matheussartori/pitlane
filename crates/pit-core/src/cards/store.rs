@@ -301,6 +301,20 @@ pub fn ask(repo: &Repo, id: u32, questions: Vec<NewQuestion>) -> Result<Card> {
     Ok(card)
 }
 
+/// Asks how many rounds of fixes each run of the card may take: a question like any other, whose
+/// answer also sets the card's rounds (`Card::max_rounds`).
+pub fn ask_rounds(repo: &Repo, id: u32, question: NewQuestion) -> Result<Card> {
+    let _lock = Lock::take(repo)?;
+    let mut card = get(repo, id)?;
+    push_questions(&mut card, vec![question])?;
+    if let Some(q) = card.questions.last_mut() {
+        q.sets = Some("rounds".into());
+    }
+    card.updated = timestamp(now_secs());
+    write(&card)?;
+    Ok(card)
+}
+
 /// Adds a turn to a question's conversation. Claude's turn, when it brings options, becomes the
 /// question's options, recommendation and context: the next answer chooses among them.
 pub fn say(repo: &Repo, id: u32, question: u32, by: &str, text: &str, offer: Option<NewQuestion>) -> Result<Card> {
@@ -423,6 +437,7 @@ pub(super) fn push_questions(card: &mut Card, new: Vec<NewQuestion>) -> Result<(
             run: None,
             asked_at: None,
             auto: false,
+            sets: None,
             talk: Vec::new(),
         });
     }

@@ -456,3 +456,33 @@ fn decisions_survive_odd_files() {
     assert!(cards::answer(&r, c.id, 2, "1").is_err());
     assert_eq!(fs::read(&path).unwrap(), vec![0xff, 0xfe, b'x']);
 }
+
+#[test]
+fn a_card_worked_over_several_runs_sets_its_own_rounds() {
+    let (_t, r) = repo();
+    let c = cards::add(&r, NewCard { title: "Mapa grande [várias runs]".into(), ..Default::default() }).unwrap();
+    assert_eq!(c.max_rounds(3), 3, "the repository's default until it is asked");
+    let rounds = || NewQuestion {
+        text: "Quantas rodadas de correção por run?".into(),
+        options: vec!["3 (padrão do repo)".into(), "5".into(), "8".into()],
+        recommended: Some(1),
+        context: Some("Cada rodada retoma a sessão inteira.".into()),
+    };
+    let a = pit_core::analyze::Analysis { rounds: Some(rounds()), ..Default::default() };
+    let c = pit_core::analyze::record(&r, c.id, a).unwrap();
+    let q = c.questions.iter().find(|q| q.sets.as_deref() == Some("rounds")).expect("asked as the rounds question");
+    assert_eq!(c.max_rounds(3), 3, "unanswered, the default stands");
+    let qid = q.id;
+    // Analysed again: asked once, never twice.
+    let c = pit_core::analyze::record(&r, c.id, pit_core::analyze::Analysis { rounds: Some(rounds()), ..Default::default() }).unwrap();
+    assert_eq!(c.questions.iter().filter(|q| q.sets.is_some()).count(), 1);
+    cards::answer(&r, c.id, qid, "5").unwrap();
+    assert_eq!(cards::get(&r, c.id).unwrap().max_rounds(3), 5);
+    // Answered again from the card, in words: the number it starts with counts, capped.
+    cards::reanswer(&r, c.id, qid, "uns 99, é um card enorme").unwrap();
+    assert_eq!(cards::get(&r, c.id).unwrap().max_rounds(3), cards::MAX_ROUNDS_CAP);
+    // A card that did not ask for several runs is never asked.
+    let plain = cards::add(&r, NewCard { title: "Copiar link".into(), ..Default::default() }).unwrap();
+    let plain = pit_core::analyze::record(&r, plain.id, pit_core::analyze::Analysis::default()).unwrap();
+    assert!(plain.questions.is_empty());
+}

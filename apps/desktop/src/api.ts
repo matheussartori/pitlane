@@ -153,6 +153,8 @@ interface Question {
   asked_at?: string;
   /** Answered with the agent's recommendation because nobody was there (Presence: Away, or no answer in time). */
   auto?: boolean;
+  /** What the answer also sets on the card: "rounds", the rounds of fixes each of its runs may take. */
+  sets?: string;
   /** Talking it over with Claude; Claude's turns carry the options it offers from then on. */
   talk?: Turn[];
 }

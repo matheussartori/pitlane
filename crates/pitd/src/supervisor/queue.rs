@@ -47,11 +47,9 @@ impl Supervisor {
                     .context("say what to change")?;
                 let prev = last.context("this card has no run to continue")?;
                 let round = prev.round + 1;
-                if round > r.flow.verify.max_rounds {
-                    bail!(
-                        "card #{card} already went through {} rounds of changes; take it from here yourself or discard it",
-                        r.flow.verify.max_rounds
-                    );
+                let max = c.max_rounds(r.flow.verify.max_rounds);
+                if round > max {
+                    bail!("card #{card} already went through {max} rounds of changes; take it from here yourself or discard it");
                 }
                 let first = format!(
                     "A person reviewed your work and asks for changes:\n\n{}\n\nMake them, commit, and end with the handoff.",

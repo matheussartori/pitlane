@@ -84,6 +84,10 @@ pub struct Question {
     /// Away, or no answer in time). It can be answered again from the card.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto: bool,
+    /// What the answer sets on the card besides a decision: `rounds`, the rounds of fixes each
+    /// of its runs may take (the number its answer starts with).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sets: Option<String>,
     /// Talking it over with Claude: what the person asked or proposed, and what Claude answered
     /// (with the options as they stand after it). Last, so the TOML tables come after the values.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -341,7 +345,25 @@ pub struct Card {
     pub path: PathBuf,
 }
 
+/// The most rounds of fixes a card may set for each run.
+pub const MAX_ROUNDS_CAP: u32 = 20;
+
 impl Card {
+    /// The rounds of fixes each run of this card may take: what you answered when the analysis
+    /// asked (cards you want worked over several runs), else the repository's `default`.
+    pub fn max_rounds(&self, default: u32) -> u32 {
+        self.questions
+            .iter()
+            .rev()
+            .filter(|q| q.sets.as_deref() == Some("rounds"))
+            .find_map(|q| {
+                let a = q.answer.as_deref()?;
+                let digits: String = a.trim_start().chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect();
+                digits.parse::<u32>().ok()
+            })
+            .map_or(default, |n| n.min(MAX_ROUNDS_CAP))
+    }
+
     /// Where the card sits on the board: its rank, or its id for cards never moved.
     pub fn order(&self) -> (i64, u32) {
         (self.rank.unwrap_or(self.id as i64), self.id)

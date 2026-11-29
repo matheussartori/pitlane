@@ -28,7 +28,12 @@ it changes that other cards may also change (an engine, a shared schema, a core 
 lowercase names; cards with an area in common never run at the same time. Leave both empty when the card is \
 independent. Never list a card in `after` without a concrete reason in a note. When the code this card changes lives \
 (also) in a sibling repository next to this one, name its folder in `repos`: Pitlane then gives the runs a worktree \
-there on the same branch. Never ask where the changes should be made.";
+there on the same branch. Never ask where the changes should be made. \
+Only when the person asks in the spec or the title for this card to be worked over several runs (in so many words: \
+several runs, in stages, várias runs), also return `rounds`: one question, written like your others, on how many \
+rounds of fixes each of its runs may take after the checks and the judge before it waits for them. Each option starts \
+with its number, the repository's default among them; recommend one for the size of the work, and say in the context \
+that each round resumes the whole session, so a long run makes each round costly. Never return `rounds` for any other card.";
 
 /// What the analyst returns.
 pub fn schema() -> Value {
@@ -44,7 +49,14 @@ pub fn schema() -> Value {
             "notes": { "type": "array", "items": { "type": "string" }, "description": "Findings in markdown, one per item." },
             "after": { "type": "array", "items": { "type": "integer" }, "description": "Ids of cards in this batch that must land first." },
             "areas": { "type": "array", "items": { "type": "string" }, "description": "Shared parts of the code this card changes, short lowercase names." },
-            "repos": { "type": "array", "items": { "type": "string" }, "description": "Folder names of sibling git repositories (next to this one, e.g. amity-games) that hold code this card changes. Empty when it is all in this repository." }
+            "repos": { "type": "array", "items": { "type": "string" }, "description": "Folder names of sibling git repositories (next to this one, e.g. amity-games) that hold code this card changes. Empty when it is all in this repository." },
+            "rounds": { "type": "object", "description": "Only for a card the person asks to be worked over several runs: how many rounds of fixes each run may take. Each option starts with its number.",
+                "properties": {
+                    "text": { "type": "string" },
+                    "options": { "type": "array", "items": { "type": "string" } },
+                    "recommended": { "type": "integer", "description": "0-based index into options." },
+                    "context": { "type": "string" }
+                }, "required": ["text", "options", "context"] }
         },
         "required": ["questions", "notes"]
     })
@@ -63,6 +75,9 @@ pub struct Analysis {
     /// Sibling repositories (folder names next to this one) the card's code also lives in.
     #[serde(default)]
     pub repos: Vec<String>,
+    /// For a card you want worked over several runs: how many rounds of fixes each run may take.
+    #[serde(default)]
+    pub rounds: Option<NewQuestion>,
 }
 
 /// The card as the analyst sees it: spec, decisions so far, notes and the project's decisions.
@@ -77,6 +92,10 @@ pub fn prompt(repo: &Repo, card: &Card, batch: &[Card]) -> String {
             p.push_str(&format!("- #{} {}: {}\n", c.id, c.title, first.replace('\n', " ").trim()));
         }
     }
+    p.push_str(&format!(
+        "\n\nThis repository lets each run take {} rounds of fixes by default.",
+        repo.flow.verify.max_rounds
+    ));
     p.push_str("\n\nAnalyse this card for the session that will work it. Return questions, notes, after and areas.\n");
     p
 }
@@ -236,6 +255,12 @@ pub fn record(repo: &Repo, id: u32, a: Analysis) -> Result<Card> {
     let qs: Vec<NewQuestion> = a.questions.into_iter().filter(|q| !q.text.trim().is_empty()).map(NewQuestion::sound).collect();
     if !qs.is_empty() {
         cards::ask(repo, id, qs)?;
+    }
+    // Asked once: a card analysed again keeps the answer it has.
+    if let Some(q) = a.rounds.map(NewQuestion::sound).filter(|q| !q.text.trim().is_empty() && q.options.iter().filter(|o| !o.trim().is_empty()).count() >= 2)
+        && !cards::get(repo, id)?.questions.iter().any(|x| x.sets.as_deref() == Some("rounds"))
+    {
+        cards::ask_rounds(repo, id, q)?;
     }
     cards::mark_analyzed(repo, id, a.after, a.areas)
 }

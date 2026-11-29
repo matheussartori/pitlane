@@ -90,6 +90,7 @@ mod tests {
                 run: None,
                 asked_at: None,
                 auto: false,
+                sets: None,
                 talk: Vec::new(),
             }],
             rank: Some(3),

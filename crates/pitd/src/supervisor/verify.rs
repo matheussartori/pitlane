@@ -48,7 +48,7 @@ impl Supervisor {
             run: id.to_owned(),
             started_at: now_secs(),
             no_commands: cfg.commands.is_empty(),
-            max_rounds: cfg.max_rounds,
+            max_rounds: super::autopilot::rounds(&r, card),
             ..Default::default()
         };
 
