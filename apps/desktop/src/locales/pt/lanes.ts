@@ -222,4 +222,11 @@ export default {
   "Claude does what is written above in {to}'s worktree, in one closing session.": "O Claude faz o que está escrito acima no worktree de {to}, em uma sessão final.",
   "Nothing runs: the delivery is only concluded.": "Nada roda: a entrega só é concluída.",
   "Its report stops changing and Run all offers it no more. You can reopen it from Reports.": "O relatório para de mudar e o Executar tudo não a oferece mais. Dá para reabrir em Relatórios.",
+  "Lanes still pending join {branch} first; Claude resolves what conflicts there (with {to} too) and does what is written above, on what will ship. Then {branch} goes to {to} through the merge queue, merged and pushed.": "As lanes pendentes entram em {branch} antes; o Claude resolve os conflitos ali (com {to} também) e faz o que está escrito acima, sobre o que vai ser enviado. Depois {branch} vai para {to} pela fila de merge, mesclado e com push.",
+  "Lanes still pending join {branch} first; Claude resolves what conflicts there (with {to} too). Then {branch} goes to {to} through the merge queue, merged and pushed.": "As lanes pendentes entram em {branch} antes; o Claude resolve os conflitos ali (com {to} também). Depois {branch} vai para {to} pela fila de merge, mesclado e com push.",
+  "Conclude and ship to {to}": "Concluir e enviar para {to}",
+  "{branch} (only the cards' lanes)": "{branch} (só as lanes dos cards)",
+  "{branch} is all in {to} already: nothing to merge.": "{branch} já está todo em {to}: nada para mesclar.",
+  "Main": "Principais",
+  "Others": "Outros",
 } as Record<string, string>;

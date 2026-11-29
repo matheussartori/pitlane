@@ -64,6 +64,9 @@ pub enum Request {
         into: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         merge: Vec<String>,
+        /// A stage `into` ships to through the merge queue once the session is over.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ship: Option<String>,
     },
     /// The Board's assistant: turns what the person says into cards.
     Assist { repo: PathBuf, text: String },

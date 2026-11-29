@@ -110,6 +110,9 @@ pub struct Finish {
     /// The ones it was asked to merge that are still not in the target.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<String>,
+    /// The stage the delivery's branch was shipped to, once it landed there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shipped: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -443,8 +446,9 @@ pub fn read_digest(stdout: &str) -> Result<Digest> {
 
 /// The prompt of the closing step: what the person asked for, and what the batch did.
 /// The closing session's prompt. `merge`: branches that conflict with `into` and must be merged
-/// into it first, in this order, before what the person asked (which may be empty).
-pub fn finish_prompt(repo: &Repo, ids: &[u32], instructions: &str, into: Option<&str>, merge: &[String]) -> String {
+/// into it first, in this order, before what the person asked (which may be empty). `ship`: the
+/// stage `into` goes to once the session is over, which it can hold back.
+pub fn finish_prompt(repo: &Repo, ids: &[u32], instructions: &str, into: Option<&str>, merge: &[String], ship: Option<&str>) -> String {
     let mut p = String::from("Every card of this batch has been worked.");
     if let (Some(t), false) = (into, merge.is_empty()) {
         p.push_str(&format!(
@@ -476,8 +480,16 @@ pub fn finish_prompt(repo: &Repo, ids: &[u32], instructions: &str, into: Option<
         }
     }
     p.push_str("\nDo only what is asked here. If something cannot be done, say why. End with a short summary of what you did.\n");
+    if let (Some(t), Some(s)) = (into, ship) {
+        p.push_str(&format!(
+            "\nOnce you end, Pitlane ships {t} to {s} through its merge queue (merged and pushed). Do not merge into {s} or push yourself. If anything shows {t} is not ready for that (a merge you could not resolve, a build, test or gate that fails), make the last line of your answer exactly `{NOT_READY}`.\n"
+        ));
+    }
     p
 }
+
+/// The closing session's last line when what it saw says the branch must not ship.
+pub const NOT_READY: &str = "DO NOT SHIP";
 
 /// The outline is sorting and captioning: the cheapest model does it.
 pub const OUTLINE_MODEL: &str = "haiku";

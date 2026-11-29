@@ -255,4 +255,5 @@ export default {
   "Conclude": "Concluir",
   "Conclude it from the Board.": "Conclua pelo Board.",
   "Merged: {branches}": "Mesclados: {branches}",
+  "Shipped to {to}.": "Enviado para {to}.",
 } as Record<string, string>;

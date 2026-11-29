@@ -522,6 +522,9 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
                               <p class="report-summary" data-fail={f().ok ? undefined : ""}>
                                 {f().summary ?? (f().ok ? t("Done.") : t("It did not finish."))}
                               </p>
+                              <Show when={f().shipped}>
+                                <p class="report-meta">{t("Shipped to {to}.", { to: f().shipped! })}</p>
+                              </Show>
                               <Show when={f().merged?.length}>
                                 <p class="report-meta">{t("Merged: {branches}", { branches: f().merged!.join(", ") })}</p>
                               </Show>

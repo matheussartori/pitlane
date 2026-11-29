@@ -686,25 +686,25 @@ export function BoardView(props: {
                             ? t("Concluding the delivery: merging what is pending, then the closing step")
                             : props.phase !== "idle"
                               ? t("Run all is going here: conclude once it is done")
-                              : t("Merge the branches still pending into the delivery's branch (Claude resolves conflicts), run what you asked for the end, and conclude it")
+                              : t("Take the delivery's work where you choose, dev or main included (Claude resolves conflicts), run what you asked for the end, and conclude it")
                         }
                         onClick={props.onConclude}
                       >
                         <Show when={props.concluding} fallback={<Icon name="done" small />}>
                           <Spinner />
                         </Show>
-                        <span class="col-action-label">{props.concluding ? t("Concluding") : t("Conclude delivery")}</span>
+                        <span class="col-action-label">{props.concluding ? t("Concluding") : t("Conclude")}</span>
                       </button>
                     </Show>
                     <Show when={col === "landed" && props.repo && byColumn(col).some(({ card }) => !liveRun(card.id))}>
                       <button
                         type="button"
-                        class="btn btn-ghost col-action"
+                        class="btn btn-ghost btn-icon col-action col-forget"
+                        aria-label={t("Clear all")}
                         title={t("Delete every card in Landed (you can undo)")}
                         onClick={() => void deleteCards(props.repo!, byColumn(col).map((x) => x.card).filter((c) => !liveRun(c.id)), props.onChanged)}
                       >
                         <Icon name="trash" small />
-                        <span class="col-action-label">{t("Clear all")}</span>
                       </button>
                     </Show>
                   </h2>

@@ -376,39 +376,48 @@ pub struct Pending {
     pub title: Option<String>,
 }
 
-/// What concluding delivery `id` into `target` merges, in order: its branch first when the target
-/// is another lane (that merge carries every card that landed in it), then each card's lane with
-/// commits in neither. A card worked directly in the branch has no lane of its own. The target is
-/// a lane, never a stage: those get the work when a person ships it from Lanes.
+/// What concluding delivery `id` into `target` takes, in order: its branch first when it is not
+/// all in the target yet (that merge carries every card that landed in it), then each card's lane
+/// with commits in neither. A card worked directly in the branch has no lane of its own.
+///
+/// The target is a lane, or a stage (dev, main): a stage gets the delivery's branch through the
+/// merge queue, as shipping it from Lanes does, once the lanes listed were merged into it.
 pub fn pending(repo: &Repo, pitlane_home: &Path, id: &str, target: &str) -> Result<Vec<Pending>> {
-    if repo.flow.flow.is_trunk(target) {
-        bail!("{target} is a stage: it gets the work when you ship the lane from Lanes");
-    }
+    let flow = &repo.flow.flow;
+    let (_, d) = get(pitlane_home, id)?;
     let local = |b: &str| repo.git.rev_parse(&format!("refs/heads/{b}")).ok().flatten().is_some();
-    if !local(target) {
-        bail!("no local branch {target}");
-    }
+    let tref = if flow.is_trunk(target) {
+        if flow.forbids(&d.branch, target) {
+            bail!("{} forbids merging {} into {target}", crate::flow::FLOW_PATH, d.branch);
+        }
+        Target::resolve(repo, target)?.ok_or_else(|| anyhow::anyhow!("{target} not found"))?.refname
+    } else {
+        if !local(target) {
+            bail!("no local branch {target}");
+        }
+        format!("refs/heads/{target}")
+    };
     let ahead = |b: &str, of: &str| {
         repo.git
-            .run(&["rev-list", "--count", &format!("refs/heads/{of}..refs/heads/{b}")])
+            .run(&["rev-list", "--count", &format!("{of}..refs/heads/{b}")])
             .ok()
             .and_then(|n| n.trim().parse::<u32>().ok())
             .is_some_and(|n| n > 0)
     };
-    let (_, d) = get(pitlane_home, id)?;
     let mut out: Vec<Pending> = Vec::new();
-    let carried = d.branch != target && local(&d.branch) && ahead(&d.branch, target);
+    let carried = d.branch != target && local(&d.branch) && ahead(&d.branch, &tref);
     if carried {
         out.push(Pending { branch: d.branch.clone(), card: None, title: None });
     }
+    let own = format!("refs/heads/{}", d.branch);
     let (board, _) = cards::list(repo)?;
     for cid in cards_of(pitlane_home, id)? {
         let Some(c) = board.iter().find(|c| c.id == cid) else { continue };
         let Some(lane) = c.lane.as_deref() else { continue };
-        if c.direct() || lane == target || lane == d.branch || out.iter().any(|p| p.branch == lane) || !local(lane) || repo.flow.flow.is_trunk(lane) {
+        if c.direct() || lane == target || lane == d.branch || out.iter().any(|p| p.branch == lane) || !local(lane) || flow.is_trunk(lane) {
             continue;
         }
-        if ahead(lane, target) && (!carried || ahead(lane, &d.branch)) {
+        if ahead(lane, &tref) && (!local(&d.branch) || ahead(lane, &own)) {
             out.push(Pending { branch: lane.to_owned(), card: Some(c.id), title: Some(c.title.clone()) });
         }
     }

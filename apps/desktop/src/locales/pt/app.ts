@@ -148,4 +148,6 @@ export default {
   "{n} branches are merged into {to} first; Claude resolves any conflict. Follow it in Terminal › Agents.": "{n} branches são mesclados em {to} antes; o Claude resolve os conflitos. Acompanhe em Terminal › Agentes.",
   "{n} branch merged into {to}.": "{n} branch mesclado em {to}.",
   "{n} branches merged into {to}.": "{n} branches mesclados em {to}.",
+  "What is pending joins {branch}, Claude resolves any conflict, then {branch} goes to {to}. Follow it in Terminal › Agents and Lanes.": "O que está pendente entra em {branch}, o Claude resolve os conflitos e depois {branch} vai para {to}. Acompanhe em Terminal › Agentes e em Lanes.",
+  "Delivery concluded: {branch} is in {to}": "Entrega concluída: {branch} está em {to}",
 } as Record<string, string>;

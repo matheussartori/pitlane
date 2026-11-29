@@ -293,5 +293,5 @@ export default {
   "Concluding": "Concluindo",
   "Concluding the delivery: merging what is pending, then the closing step": "Concluindo a entrega: mesclando o que está pendente, depois a etapa final",
   "Run all is going here: conclude once it is done": "O Executar tudo está rodando aqui: conclua quando ele terminar",
-  "Merge the branches still pending into the delivery's branch (Claude resolves conflicts), run what you asked for the end, and conclude it": "Mescla os branches ainda pendentes no branch da entrega (o Claude resolve conflitos), roda o que você pediu para o fim e conclui",
+  "Take the delivery's work where you choose, dev or main included (Claude resolves conflicts), run what you asked for the end, and conclude it": "Leva o trabalho da entrega para onde você escolher, dev ou main inclusive (o Claude resolve conflitos), roda o que você pediu para o fim e conclui",
 } as Record<string, string>;

@@ -667,18 +667,24 @@ export function RunAllSheet(props: {
 
 // ---------------------------------------------------------------- Conclude
 
+/** Branch names that are almost always a repository's main line, listed first as targets. */
+const MAIN_BRANCHES = ["main", "master", "dev", "develop", "development", "staging", "production", "release", "trunk"];
+
 /**
- * Concluding a delivery, from the Board: its branches still pending are merged into the target
- * (its own branch, or another lane; never a stage), the clean ones by themselves and the ones that
- * conflict by Claude in the target's worktree, then one closing session does what is written for
- * the end. Nothing is pushed. Its report stops changing and Run all offers it no more.
+ * Concluding a delivery, from the Board. Into a stage (dev, main): the cards' lanes still pending
+ * join the delivery's branch, Claude resolves what conflicts there (with the stage too) and does
+ * what is written for the end, then the branch ships through the merge queue, pushed. Into its own
+ * branch: only the lanes are merged, on this machine. Its report stops changing and Run all offers
+ * it no more.
  */
 export function ConcludeSheet(props: {
   repo: string;
   /** The repository's open deliveries, newest first. */
   deliveries: Report[];
-  yard: Lane[];
+  /** The flow's stages, integration first: they ship through the merge queue. */
   stages: string[];
+  /** The repository's branches: every local one can be a target. */
+  yard: Lane[];
   /** The lane selected in the Tower: its delivery is offered first. */
   selected: string | null;
   onConclude: (c: ConcludeChoice) => void;
@@ -687,20 +693,22 @@ export function ConcludeSheet(props: {
   const first = () => (props.deliveries.find((r) => r.into === props.selected) ?? props.deliveries[0])?.id ?? "";
   const [id, setId] = createSignal(first());
   const picked = () => props.deliveries.find((r) => r.id === id()) ?? null;
-  const [target, setTarget] = createSignal(picked()?.into ?? "");
+  // The work is in the delivery's branch already: where it goes next is a stage, dev first.
+  const [target, setTarget] = createSignal(props.stages[0] ?? picked()?.into ?? "");
   const [merge, setMerge] = createSignal(true);
   const [instructions, setInstructions] = createSignal(picked()?.instructions ?? "");
   const pick = (next: string) => {
     setId(next);
-    setTarget(picked()?.into ?? "");
+    setTarget(props.stages[0] ?? picked()?.into ?? "");
     setInstructions(picked()?.instructions ?? "");
   };
-  // The delivery's own branch first, then the other lanes here; never a stage.
-  const targets = () => {
-    const own = picked()?.into;
-    const rest = props.yard.filter((l) => l.local && l.branch !== own && !props.stages.includes(l.branch)).map((l) => l.branch);
-    return own ? [own, ...rest] : rest;
-  };
+  // Every local branch: the main ones first (the flow's stages, then names like master or
+  // develop), then the others, the delivery's own branch at their head.
+  const own = () => picked()?.into ?? "";
+  const branches = () => props.yard.filter((l) => l.local).map((l) => l.branch);
+  const mains = () => [...new Set([...props.stages, ...branches().filter((b) => MAIN_BRANCHES.includes(b))])];
+  const others = () => [...new Set([...(own() ? [own()] : []), ...branches()])].filter((b) => !mains().includes(b)).sort((a, b) => (a === own() ? -1 : b === own() ? 1 : a.localeCompare(b)));
+  const isStage = () => props.stages.includes(target());
   const [pending] = createResource(
     () => (merge() && id() && target() ? { id: id(), target: target() } : null),
     (k) => api.deliveryPending(props.repo, k.id, k.target),
@@ -710,12 +718,16 @@ export function ConcludeSheet(props: {
   const conclude = () => {
     const r = picked();
     if (!r || !ready()) return;
-    props.onConclude({ report: r, target: target(), merge: merge(), instructions: instructions().trim(), pending: merge() ? (pending() ?? []).length : 0 });
+    props.onConclude({ report: r, target: target(), merge: merge(), ship: merge() && isStage(), instructions: instructions().trim(), pending: merge() ? (pending() ?? []).length : 0 });
   };
   const help = () => {
     const to = target();
     const n = merge() ? (pending() ?? []).length : 0;
     const what = instructions().trim();
+    if (merge() && isStage())
+      return what
+        ? t("Lanes still pending join {branch} first; Claude resolves what conflicts there (with {to} too) and does what is written above, on what will ship. Then {branch} goes to {to} through the merge queue, merged and pushed.", { branch: own(), to })
+        : t("Lanes still pending join {branch} first; Claude resolves what conflicts there (with {to} too). Then {branch} goes to {to} through the merge queue, merged and pushed.", { branch: own(), to });
     if (n > 0 && what) return t("Clean merges go into {to} by themselves; Claude resolves the ones that conflict in {to}'s worktree, then does what is written above. Nothing is pushed.", { to });
     if (n > 0) return t("Clean merges go into {to} by themselves; Claude resolves the ones that conflict in {to}'s worktree. Nothing is pushed.", { to });
     if (what) return t("Claude does what is written above in {to}'s worktree, in one closing session.", { to });
@@ -733,7 +745,7 @@ export function ConcludeSheet(props: {
             {t("Cancel")}
           </button>
           <button type="button" class="btn btn-primary" disabled={!ready()} onClick={conclude}>
-            <Icon name="done" small /> {t("Conclude")}
+            <Icon name={merge() && isStage() ? "play" : "done"} small /> {merge() && isStage() ? t("Conclude and ship to {to}", { to: target() }) : t("Conclude")}
           </button>
         </>
       }
@@ -769,7 +781,12 @@ export function ConcludeSheet(props: {
             {t("Into")}
           </label>
           <select id="conclude-into" class="select input-mono" value={target()} onChange={(e) => setTarget(e.currentTarget.value)}>
-            <For each={targets()}>{(b) => <option value={b}>{b}</option>}</For>
+            <optgroup label={t("Main")}>
+              <For each={mains()}>{(b) => <option value={b}>{b}</option>}</For>
+            </optgroup>
+            <optgroup label={t("Others")}>
+              <For each={others()}>{(b) => <option value={b}>{b === own() ? t("{branch} (only the cards' lanes)", { branch: b }) : b}</option>}</For>
+            </optgroup>
           </select>
           <Switch>
             <Match when={pending.loading}>
@@ -781,7 +798,7 @@ export function ConcludeSheet(props: {
               <ErrorLine>{msg(pending.error)}</ErrorLine>
             </Match>
             <Match when={(pending() ?? []).length === 0}>
-              <span class="field-help">{t("Nothing pending: all of its work is in {to}.", { to: target() })}</span>
+              <span class="field-help">{isStage() ? t("{branch} is all in {to} already: nothing to merge.", { branch: own(), to: target() }) : t("Nothing pending: all of its work is in {to}.", { to: target() })}</span>
             </Match>
             <Match when={pending()}>
               {(list) => (
@@ -789,7 +806,7 @@ export function ConcludeSheet(props: {
                   <For each={list()}>
                     {(p) => (
                       <li>
-                        <span class="input-mono">{p.branch}</span>
+                        <span class="input-mono">{p.branch === own() ? `${p.branch} → ${target()}` : p.branch}</span>
                         <Show when={p.card != null}>
                           <span class="field-help">
                             #{p.card} {p.title}

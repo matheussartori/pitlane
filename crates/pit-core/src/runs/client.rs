@@ -181,8 +181,9 @@ impl Client {
 
     /// Run all's closing step. The answer is that step's own (`run`, `ok`, `summary`, `cost_usd`).
     /// `merge`: branches merged into `into` first; the answer then also lists `merged` and `left`.
-    pub fn finish(&mut self, repo: &Path, cards: Vec<u32>, instructions: String, into: Option<String>, merge: Vec<String>) -> Result<Value> {
-        self.request(&Request::Finish { repo: repo.to_owned(), cards, instructions, into, merge })
+    /// `ship`: a stage `into` then ships to; the answer says how in `shipped`.
+    pub fn finish(&mut self, repo: &Path, cards: Vec<u32>, instructions: String, into: Option<String>, merge: Vec<String>, ship: Option<String>) -> Result<Value> {
+        self.request(&Request::Finish { repo: repo.to_owned(), cards, instructions, into, merge, ship })
     }
 
     /// The Board's assistant: turns `text` into cards, in the background.

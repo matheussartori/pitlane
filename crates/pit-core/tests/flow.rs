@@ -497,6 +497,7 @@ fn concluding_a_delivery_merges_what_is_not_in_its_target_yet() {
     let other: Vec<String> = delivery::pending(&repo, &ph, &r.id, "feat/y").unwrap().into_iter().map(|p| p.branch).collect();
     assert_eq!(other, vec!["feat/x", "pit/2"]);
 
-    let err = delivery::pending(&repo, &ph, &r.id, "dev").unwrap_err();
-    assert!(format!("{err:#}").contains("is a stage"), "{err:#}");
+    // Into a stage: the delivery's branch goes there by the queue, once #2 joined it.
+    let stage: Vec<String> = delivery::pending(&repo, &ph, &r.id, "dev").unwrap().into_iter().map(|p| p.branch).collect();
+    assert_eq!(stage, vec!["feat/x", "pit/2"]);
 }

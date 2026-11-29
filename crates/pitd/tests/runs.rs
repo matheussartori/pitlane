@@ -2397,3 +2397,36 @@ async fn a_summary_asked_for_is_written_on_the_card_without_making_anyone_wait()
     assert_eq!(summary(first).as_deref(), Some("Does the thing."));
     assert_eq!(summary(second).as_deref(), Some("Does the thing."));
 }
+
+/// Concluding into a stage with nothing in conflict and nothing asked: no session at all. The
+/// card's lane joins the delivery's branch on this machine, and the branch ships to dev.
+#[tokio::test(flavor = "multi_thread")]
+async fn concluding_into_a_stage_merges_the_lanes_then_ships_by_the_queue() {
+    let fx = fx();
+    let origin = fx.home.parent().unwrap().join("origin.git");
+    git(fx.home.parent().unwrap(), &["init", "-q", "--bare", "-b", "main", origin.to_str().unwrap()]);
+    git(&fx.repo, &["remote", "add", "origin", origin.to_str().unwrap()]);
+    git(&fx.repo, &["push", "-q", "origin", "main"]);
+    git(&fx.repo, &["push", "-q", "origin", "main:dev"]);
+    git(&fx.repo, &["fetch", "-q", "origin"]);
+    let id = card(&fx, "Refuse SVG avatars");
+    aim(&fx, id, "deliv");
+    git(&fx.repo, &["switch", "-q", "feat/x"]);
+    fs::write(fx.repo.join("validate.ts"), "export const refuseSvg = true;\n").unwrap();
+    git(&fx.repo, &["add", "validate.ts"]);
+    git(&fx.repo, &["commit", "-qm", "refuse svg"]);
+    git(&fx.repo, &["switch", "-q", "main"]);
+    let s = sup(&fx);
+    s.start_queue();
+
+    let v = s
+        .finish(fx.repo.clone(), vec![id], String::new(), Some("deliv".into()), vec!["feat/x".into()], Some("dev".into()))
+        .await
+        .unwrap();
+    assert_eq!(v["merged"], serde_json::json!(["feat/x"]), "{v}");
+    assert_eq!(v["shipped"]["ok"], serde_json::json!(true), "{v}");
+    assert!(v["run"].is_null(), "no session was needed: {v}");
+    let shown = Command::new("git").arg("-C").arg(&origin).args(["show", "dev:validate.ts"]).output().unwrap();
+    assert!(shown.status.success(), "the card's work is in origin/dev");
+    assert_eq!(card_state(&fx, id).0, CardState::Done);
+}

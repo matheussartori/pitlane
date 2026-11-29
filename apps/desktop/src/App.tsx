@@ -54,9 +54,11 @@ export type SheetState =
 /** How a delivery is concluded, as chosen on the Board. */
 export interface ConcludeChoice {
   report: Report;
-  /** The branch the pending ones are merged into. */
+  /** Where the work goes: a stage (dev, main) or the delivery's own branch. */
   target: string;
   merge: boolean;
+  /** The target is a stage: the delivery's branch ships there through the merge queue. */
+  ship: boolean;
   /** What the closing session does once everything is in; empty: nothing. */
   instructions: string;
   /** How many branches were pending when the sheet closed. */
@@ -264,14 +266,16 @@ export default function App() {
     const r = c.report;
     if (concluding()) return;
     setConcluding(r.id);
-    const claude = (c.merge && c.pending > 0) || !!c.instructions;
-    if (claude)
+    const branch = r.into ?? "";
+    if (c.ship || (c.merge && c.pending > 0) || c.instructions)
       toast({
         tone: "info",
-        title: t("Concluding the delivery into {branch}", { branch: r.into ?? "" }),
-        body: c.merge && c.pending > 0
-          ? plural(c.pending, "{n} branch is merged into {to} first; Claude resolves any conflict. Follow it in Terminal › Agents.", "{n} branches are merged into {to} first; Claude resolves any conflict. Follow it in Terminal › Agents.", { to: c.target })
-          : t("Claude does what you asked for the end. Follow it in Terminal › Agents."),
+        title: t("Concluding the delivery into {branch}", { branch }),
+        body: c.ship
+          ? t("What is pending joins {branch}, Claude resolves any conflict, then {branch} goes to {to}. Follow it in Terminal › Agents and Lanes.", { branch, to: c.target })
+          : c.merge && c.pending > 0
+            ? plural(c.pending, "{n} branch is merged into {to} first; Claude resolves any conflict. Follow it in Terminal › Agents.", "{n} branches are merged into {to} first; Claude resolves any conflict. Follow it in Terminal › Agents.", { to: c.target })
+            : t("Claude does what you asked for the end. Follow it in Terminal › Agents."),
       });
     try {
       const out = await api.deliveryClose(r.repo, r.id, c.target, c.merge, c.instructions);
@@ -280,10 +284,14 @@ export default function App() {
       toast(
         {
           tone: failed ? "fail" : "done",
-          title: failed ? t("Delivery concluded, the closing step did not finish") : t("Delivery concluded"),
+          title: failed
+            ? t("Delivery concluded, the closing step did not finish")
+            : out.finish?.shipped
+              ? t("Delivery concluded: {branch} is in {to}", { branch, to: out.finish.shipped })
+              : t("Delivery concluded"),
           body:
-            (merged > 0 ? plural(merged, "{n} branch merged into {to}.", "{n} branches merged into {to}.", { to: c.target }) + " " : "") +
-            `${r.into ?? ""} · ${plural(out.cards.length, "{n} card", "{n} cards")} · ${money(out.cost_usd)}`,
+            (merged > 0 ? plural(merged, "{n} branch merged into {to}.", "{n} branches merged into {to}.", { to: c.ship ? branch : c.target }) + " " : "") +
+            `${branch} · ${plural(out.cards.length, "{n} card", "{n} cards")} · ${money(out.cost_usd)}`,
           action: { label: t("Open the report"), run: () => setTab("reports") },
         },
         failed ? 0 : undefined,
@@ -1104,8 +1112,8 @@ export default function App() {
               <ConcludeSheet
                 repo={path()}
                 deliveries={openDeliveries()}
+                stages={[yard()?.integration, yard()?.production ?? "main"].filter((x): x is string => !!x)}
                 yard={yard()?.lanes ?? []}
-                stages={[yard()?.production ?? "main", yard()?.integration].filter((x): x is string => !!x)}
                 selected={selected()}
                 onClose={() => setSheet(null)}
                 onConclude={(c) => {

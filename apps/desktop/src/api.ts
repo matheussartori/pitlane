@@ -230,6 +230,8 @@ export interface Finish {
   merged?: string[];
   /** The ones that did not get in. */
   left?: string[];
+  /** The stage the delivery's branch shipped to. */
+  shipped?: string | null;
 }
 
 /** A branch that concluding a delivery merges into its target. */
