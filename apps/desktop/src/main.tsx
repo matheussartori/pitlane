@@ -10,4 +10,14 @@ import "../../../design/components.css";
 import "./app.css";
 import App from "./App";
 
+// The window takes file drops itself (dragDropEnabled is off), so a file let go
+// outside a drop zone must not open in the webview in place of the app.
+for (const type of ["dragover", "drop"] as const) {
+  window.addEventListener(type, (e) => {
+    if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "none";
+  });
+}
+
 render(() => <App />, document.getElementById("root")!);

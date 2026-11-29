@@ -853,6 +853,7 @@ export function NewCardSheet(props: { repo: string; onDone: (id: number) => void
   const [error, setError] = createSignal<string | null>(null);
   // Images wait here until the card exists, then go on it.
   const [pending, setPending] = createSignal<File[]>([]);
+  const [over, setOver] = createSignal(false);
   const take = (files: File[]) => files.length && setPending((p) => [...p, ...files]);
 
   async function create(e: Event) {
@@ -894,14 +895,23 @@ export function NewCardSheet(props: { repo: string; onDone: (id: number) => void
     >
       <form
         id="new-card"
-        class="sheet-form"
+        class="sheet-form img-zone"
+        data-over={over() ? "" : undefined}
         onSubmit={create}
         onPaste={(e) => {
           const files = imagesIn(e.clipboardData);
           if (files.length) (e.preventDefault(), take(files));
         }}
-        onDragOver={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()}
+        onDragOver={(e) => {
+          if (!e.dataTransfer?.types.includes("Files")) return;
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+        }}
         onDrop={(e) => {
+          setOver(false);
           const files = imagesIn(e.dataTransfer);
           if (files.length) (e.preventDefault(), take(files));
         }}
