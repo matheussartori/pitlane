@@ -259,6 +259,13 @@ export interface Report {
   suggestions?: { card: number; title: string; body: string; made: number | null }[];
   /** Claude's short reading (Sonnet): a headline, a few points, one line per suggestion. */
   digest?: { headline: string; points: string[]; suggestions: string[] };
+  /** Claude's map (Haiku): the cards by application, and a title and line for each screenshot. */
+  outline?: ReportOutline;
+}
+
+export interface ReportOutline {
+  groups: { name: string; summary: string; cards: number[] }[];
+  shots: { run: string; file: string; title: string; summary: string }[];
 }
 
 interface CardList {
@@ -841,10 +848,10 @@ export const api = {
     invoke<Report>("report_create", { path, cards, since, into, direct, instructions, finish }),
   reports: (path: string) => invoke<Report[]>("reports_list", { path }),
   reportDigest: (path: string, id: string) => invoke<Report>("report_digest", { path, id }),
+  reportOutline: (path: string, id: string) => invoke<Report>("report_outline", { path, id }),
   reportDelete: (id: string) => invoke<void>("report_delete", { id }),
   reportSuggestCard: (path: string, id: string, index: number) => invoke<Card>("report_suggest_card", { path, id, index }),
   reportRestore: (id: string) => invoke<void>("report_restore", { id }),
-  printPage: () => invoke<void>("print_page"),
   /** The image viewer's Download: the save panel, then the file. False when cancelled. */
   saveImage: (data: string, name: string) => invoke<boolean>("save_image", { data, name }),
   /** The image viewer's Copy when the webview's clipboard refuses an image (a PNG data URL). */

@@ -112,6 +112,7 @@ impl Supervisor {
             .one_shot(
                 &r.root,
                 choice.as_ref(),
+                pit_core::describe::MODEL,
                 &system,
                 &pit_core::describe::schema(title).to_string(),
                 format!(
@@ -145,6 +146,7 @@ impl Supervisor {
             .one_shot(
                 &r.root,
                 choice.as_ref(),
+                pit_core::describe::MODEL,
                 &system,
                 &pit_core::report::digest_schema().to_string(),
                 format!("{}{}", pit_core::report::digest_prompt(&report), pit_core::language::reminder(&language)),
@@ -153,6 +155,30 @@ impl Supervisor {
             .await?;
         let d = pit_core::report::read_digest(&String::from_utf8_lossy(&out.stdout))?;
         let report = pit_core::report::set_digest(&self.cfg.home, &id, d)?;
+        Ok(serde_json::to_value(report)?)
+    }
+
+    /// Claude's outline of report `id` (Haiku, no tools, under a cent): its cards grouped by
+    /// application and a title for each screenshot, saved on the report.
+    pub async fn report_outline(self: &Arc<Self>, repo: PathBuf, id: String) -> Result<Value> {
+        let r = self.repo(&repo)?;
+        let report = pit_core::report::get(&self.cfg.home, &id)?;
+        let choice = self.side_choice(&r.root)?;
+        let language = pit_core::language::agent_language(&self.cfg.home);
+        let system = format!("{}{}", pit_core::report::OUTLINE_RULES, pit_core::language::rule(&language));
+        let out = self
+            .one_shot(
+                &r.root,
+                choice.as_ref(),
+                pit_core::report::OUTLINE_MODEL,
+                &system,
+                &pit_core::report::outline_schema().to_string(),
+                format!("{}{}", pit_core::report::outline_prompt(&self.cfg.home, &report), pit_core::language::reminder(&language)),
+                "the outline",
+            )
+            .await?;
+        let o = pit_core::report::read_outline(&String::from_utf8_lossy(&out.stdout), &report)?;
+        let report = pit_core::report::set_outline(&self.cfg.home, &id, o)?;
         Ok(serde_json::to_value(report)?)
     }
 

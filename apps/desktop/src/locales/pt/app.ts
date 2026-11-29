@@ -134,4 +134,8 @@ export default {
   "{repos} starts no new card until it is down to its share; its agents at work finish what they do.": "{repos} não começa card novo até descer à sua parte; os agentes que já trabalham terminam o que fazem.",
   "A repository with nothing ready lends its share to the others.": "Um repositório sem nada pronto empresta sua parte aos outros.",
   "This screen hit an error: {error}": "Esta tela deu erro: {error}",
+  "Previous image": "Imagem anterior",
+  "Next image": "Próxima imagem",
+  "{at} of {count}": "{at} de {count}",
+  "{n} more": "mais {n}",
 } as Record<string, string>;

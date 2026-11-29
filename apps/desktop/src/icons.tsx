@@ -34,6 +34,9 @@ const paths: Record<string, () => JSX.Element> = {
   zoom: () => <path d="M14 4h6v6M10 20H4v-6M20 4l-6 6M4 20l6-6" />,
   unzoom: () => <path d="M20 10h-6V4M4 14h6v6M14 10l6-6M10 14l-6 6" />,
   up: () => <path d="M7 14l5-5 5 5" />,
+  "chevron-left": () => <path d="M14 7l-5 5 5 5" />,
+  "chevron-right": () => <path d="M10 7l5 5-5 5" />,
+  layers: () => <path d="M12 4l8 4.5-8 4.5-8-4.5zM4 12.5l8 4.5 8-4.5M4 16.5l8 4.5 8-4.5" />,
   "tabs-top": () => (<><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18" /></>),
   "tabs-side": () => (<><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></>),
   // The side list folding away and coming back (a panel with its edge and an arrow).

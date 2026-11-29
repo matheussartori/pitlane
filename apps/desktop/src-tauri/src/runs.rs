@@ -199,6 +199,16 @@ pub(crate) async fn report_digest(path: String, id: String) -> CmdResult<pit_cor
     .await
 }
 
+/// Claude's outline of a report (cards by application, screenshots titled); returns the report.
+#[tauri::command]
+pub(crate) async fn report_outline(path: String, id: String) -> CmdResult<pit_core::report::Report> {
+    blocking(move || {
+        let root = open(&path)?.root;
+        daemon()?.report_outline(&root, &id)
+    })
+    .await
+}
+
 #[tauri::command]
 pub(crate) async fn report_delete(id: String) -> CmdResult<()> {
     blocking(move || pit_core::report::delete(&default_homes().1, &id)).await

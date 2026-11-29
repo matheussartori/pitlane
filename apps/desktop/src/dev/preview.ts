@@ -5,6 +5,7 @@ import cards from "./cards.json";
 import runMeta from "./run-meta.json";
 import runTimeline from "./run-timeline.json";
 import yard from "./yard.json";
+import { fakeShot, reportFixture } from "./report";
 
 const repo = { path: "/Users/you/Projects/demo", name: "demo" };
 
@@ -353,6 +354,24 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
     case "cards_analyze":
       await new Promise((r) => setTimeout(r, 1200));
       return { analyzed: (args as { ids: number[] }).ids.map((card) => ({ card, questions: 0, notes: 1 })) } as T;
+    case "reports_list":
+      return reportFixture() as T;
+    case "run_shot": {
+      const { run, file } = args as { run: string; file: string };
+      return fakeShot(run, file) as T;
+    }
+    case "report_digest":
+    case "report_outline":
+      await new Promise((r) => setTimeout(r, 1500));
+      return reportFixture()[0] as T;
+    case "save_image": {
+      // The PDF opens in a tab instead of the save panel.
+      const { data } = args as { data: string };
+      const w = window.open();
+      w?.document.write(`<iframe src="${data}" style="border:0;position:fixed;inset:0;width:100%;height:100%"></iframe>`);
+      (window as unknown as { __lastPdf?: string }).__lastPdf = data;
+      return true as T;
+    }
     default:
       throw `Preview mode: "${cmd}" runs only in the desktop app.`;
   }

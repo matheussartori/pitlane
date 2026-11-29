@@ -637,7 +637,13 @@ dialog.sheet-wide { width: min(720px, calc(100% - 48px)); }
 .caption { color: var(--color-muted); font-size: var(--text-sm); }
 
 /* ---------- Toasts ---------- */
-.toasts { position: fixed; right: var(--space-md); bottom: var(--space-md); display: grid; gap: var(--space-xs); z-index: 500; }
+.toasts { position: fixed; right: var(--space-md); bottom: var(--space-md); display: grid; justify-items: end; gap: var(--space-xs); z-index: 500; }
+.toasts-more { display: flex; align-items: center; gap: var(--space-sm); padding-inline: var(--space-xs); font-size: var(--text-xs); color: var(--color-muted); }
+.toasts-more .link-btn { font-size: var(--text-xs); }
+.toast { width: 380px; animation: toast-in 220ms var(--ease-out); }
+.toast-count { margin-left: var(--space-2xs); font: var(--weight-regular) var(--text-xs)/1 var(--font-mono); color: var(--color-muted); font-variant-numeric: tabular-nums; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 .toast .icon { margin-top: var(--space-3xs); }
 .toast[data-tone="done"] > .icon { color: var(--color-done); }
 .toast[data-tone="fail"] > .icon { color: var(--color-fail); }
@@ -1197,10 +1203,14 @@ dialog.card-sheet[open] { display: flex; flex-direction: column; }
 .reports-item:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
 .reports-item-title { font-weight: var(--weight-strong); }
 .reports-item-meta { font-size: var(--text-xs); color: var(--color-muted); }
-.report-doc { display: grid; gap: var(--space-md); max-width: 860px; min-width: 0; user-select: text; }
-.report-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-md); }
+.report-doc { display: grid; gap: var(--space-lg); min-width: 0; user-select: text; }
+/* The page takes the whole width; running text keeps a readable measure. */
+.report-headline, .report-points, .report-summary, .report-quote, .report-app-summary { max-width: 78ch; }
+.report-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-md); }
 .report-head-text { display: grid; gap: var(--space-2xs); min-width: 0; }
-.report-actions { display: flex; flex: none; gap: var(--space-xs); }
+.report-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-xs); }
+.report-outlining { display: inline-flex; align-items: center; gap: var(--space-2xs); }
+.report-count { margin-left: var(--space-3xs); font: var(--weight-regular) var(--text-xs)/1 var(--font-mono); color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .report-title { font: var(--weight-display) var(--text-xl)/1.25 var(--font-display); letter-spacing: var(--tracking-display); }
 .report-meta, .report-card-meta { color: var(--color-muted); font-size: var(--text-sm); }
 .report-sec { display: grid; gap: var(--space-sm); }
@@ -1227,13 +1237,21 @@ dialog.card-sheet[open] { display: flex; flex-direction: column; }
 .report-points { display: grid; gap: var(--space-2xs); margin: 0; padding: 0; list-style: none; }
 .report-points li { position: relative; padding-left: var(--space-md); color: var(--color-ink-2); text-wrap: pretty; }
 .report-points li::before { content: ""; position: absolute; left: 4px; top: 0.6em; width: 6px; height: 6px; border-radius: 50%; background: var(--color-done); }
-.report-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-sm); }
+/* Screens read by card: its name over a row of titled tiles. */
+.report-screens { display: grid; gap: var(--space-md); }
+.report-screens-card { display: grid; gap: var(--space-xs); min-width: 0; }
+.report-screens-head { display: flex; align-items: baseline; gap: var(--space-xs); min-width: 0; font-size: var(--text-sm); }
+.report-screens-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-2); }
+.report-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-sm); }
+.report-shot-wait { display: block; width: 100%; height: 100%; background: var(--color-paper-3); }
 .report-shot { display: grid; gap: var(--space-2xs); margin: 0; min-width: 0; break-inside: avoid; }
 .report-shot-thumb { display: block; padding: 0; border: 1px solid var(--color-rule); border-radius: var(--radius-sm); background: var(--color-paper-2); overflow: hidden; cursor: zoom-in; aspect-ratio: 16 / 10; }
 .report-shot-thumb:hover { border-color: var(--color-rule-strong); }
 .report-shot-thumb:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .report-shot-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
-.report-shot figcaption { font-size: var(--text-xs); color: var(--color-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.report-shot figcaption { display: grid; gap: 1px; min-width: 0; }
+.report-shot-title { font-size: var(--text-sm); font-weight: var(--weight-strong); color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.report-shot-line { font-size: var(--text-xs); color: var(--color-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-wrap: pretty; }
 .report-ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-sm); }
 .report-idea { display: grid; grid-template-rows: auto 1fr auto; gap: var(--space-2xs); padding: var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-paper-2); color: var(--color-ink); font: inherit; text-align: left; cursor: pointer; break-inside: avoid; }
 .report-idea:hover:not(:disabled) { border-color: var(--color-rule-strong); background: var(--color-paper-3); }
@@ -1246,25 +1264,23 @@ dialog.card-sheet[open] { display: flex; flex-direction: column; }
 .report-idea:hover:not(:disabled) .report-idea-foot { color: var(--color-ink); }
 .report-idea[data-made] .report-idea-foot { color: var(--color-done); }
 .report-more { border-top: 1px solid var(--color-rule); padding-top: var(--space-sm); }
+/* By application: one block per application, a hairline above, its name in display type. */
+.report-apps { display: flex; flex-wrap: wrap; gap: var(--space-2xs); padding-top: var(--space-xs); }
+.report-app-chip { display: inline-flex; align-items: center; gap: var(--space-2xs); height: 24px; padding-inline: var(--space-xs); border-radius: var(--radius-pill); background: var(--color-paper-3); color: var(--color-ink-2); font-size: var(--text-sm); text-decoration: none; }
+.report-app-chip:hover { color: var(--color-ink); background: color-mix(in oklch, var(--color-ink) 12%, var(--color-paper-2)); }
+.report-app-chip:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.report-app-chip-n { font: var(--weight-regular) var(--text-xs)/1 var(--font-mono); color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.report-app { display: grid; gap: var(--space-md); padding-top: var(--space-md); border-top: 1px solid var(--color-rule); scroll-margin-top: var(--space-md); }
+.report-app-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs) var(--space-sm); }
+.report-app-name { font: var(--weight-display) var(--text-lg)/1.25 var(--font-display); letter-spacing: var(--tracking-display); color: var(--color-ink); }
+.report-app-summary { color: var(--color-ink-2); text-wrap: pretty; margin-top: calc(-1 * var(--space-xs)); }
+.report-sub { font-size: var(--text-sm); font-weight: var(--weight-strong); color: var(--color-ink-2); }
+.report-app-cards { border-top: 0; padding-top: 0; }
 .report-more > summary { cursor: pointer; font-size: var(--text-sm); font-weight: var(--weight-strong); color: var(--color-ink-2); }
 .report-more > summary:hover { color: var(--color-ink); }
 .report-more-body { display: grid; gap: var(--space-md); padding-top: var(--space-sm); }
 @media (max-width: 720px) { .reports-body { grid-template-columns: 1fr; } .reports-list { position: static; } }
 
-/* The PDF: only the report, on white. */
-@media print {
-  body * { visibility: hidden !important; }
-  .report-doc, .report-doc * { visibility: visible !important; }
-  .report-doc { position: absolute; inset: 0 auto auto 0; width: 100%; max-width: none; padding: 0; color: #111; background: #fff; }
-  .report-actions, .report-card-head .btn, .report-idea-foot { display: none; }
-  .report-digest, .report-idea { background: none !important; border-color: #ddd !important; }
-  .report-headline, .report-idea-title { color: #111 !important; }
-  .report-meta, .report-card-meta, .report-sec h3, .report-state, .report-path { color: #555 !important; }
-  .report-summary, .report-card-title, .report-title { color: #111 !important; }
-  .report-add { color: #186a3b !important; }
-  .report-del, .report-summary[data-fail] { color: #a61b1b !important; }
-  .report-card { border-color: #ddd; }
-}
 
 /* ---------------------------------------------------------------- agent sessions, as Claude Code draws them */
 .cc-msg, .cc-call { display: grid; grid-template-columns: 1.4em minmax(0, 1fr); align-items: start; }
@@ -1714,6 +1730,12 @@ dialog.viewer:focus { outline: none; }
 .viewer-stage[data-pan] img { cursor: grab; }
 .viewer-stage[data-dragging], .viewer-stage[data-dragging] img { cursor: grabbing; }
 .viewer-hint { position: absolute; left: 50%; bottom: var(--space-md); margin: 0; transform: translateX(-50%); padding: var(--space-2xs) var(--space-sm); border-radius: var(--radius-md); background: color-mix(in oklch, var(--color-paper) 86%, transparent); color: var(--color-muted); font-size: var(--text-xs); white-space: nowrap; pointer-events: none; animation: viewer-hint 3.2s var(--ease-out) forwards; }
+.viewer-count { min-width: 56px; color: var(--color-ink-2); font: var(--weight-regular) var(--text-sm)/1 var(--font-mono); font-variant-numeric: tabular-nums; text-align: center; }
+/* A titled image (a report's screen): its title and line on a soft plate at the bottom. */
+.viewer-caption { position: absolute; left: 50%; bottom: var(--space-md); display: grid; gap: 2px; width: max-content; max-width: min(720px, calc(100% - 2 * var(--space-lg))); transform: translateX(-50%); padding: var(--space-xs) var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-md); background: color-mix(in oklch, var(--color-paper) 92%, transparent); backdrop-filter: blur(8px); text-align: center; cursor: default; }
+.viewer-caption-note { font-size: var(--text-xs); color: var(--color-muted); }
+.viewer-caption-title { font-weight: var(--weight-strong); color: var(--color-ink); }
+.viewer-caption-body { font-size: var(--text-sm); color: var(--color-ink-2); text-wrap: pretty; }
 @keyframes viewer-hint { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes viewer-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .viewer-hint, .viewer-note { animation: none; } }

@@ -143,6 +143,11 @@ impl Client {
         self.request_as(&Request::ReportDigest { repo: repo.to_owned(), id: id.into() })
     }
 
+    /// Claude's outline of a report (cards by application, screenshots titled); the report as it is now.
+    pub fn report_outline(&mut self, repo: &Path, id: &str) -> Result<crate::report::Report> {
+        self.request_as(&Request::ReportOutline { repo: repo.to_owned(), id: id.into() })
+    }
+
     /// Asks for Claude's summary of a card, and its title when `title`. The daemon answers at
     /// once and writes them on the card when they are ready.
     pub fn describe(&mut self, repo: &Path, card: u32, title: bool) -> Result<()> {

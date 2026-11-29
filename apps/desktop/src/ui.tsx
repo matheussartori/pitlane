@@ -1,7 +1,7 @@
 // Small building blocks: modal sheet, toasts, spinner.
-import { ErrorBoundary, For, Show, createEffect, createSignal, on, onCleanup, onMount, type JSX, type Resource } from "solid-js";
+import { ErrorBoundary, For, Show, createEffect, createRoot, createSignal, on, onCleanup, onMount, type JSX, type Resource } from "solid-js";
 import { Icon } from "./icons";
-import { t } from "./i18n";
+import { plural, t } from "./i18n";
 
 /** One choice among a few, as buttons side by side. Labels are English keys. */
 export function Seg<T extends string>(props: { value: T; options: { v: T; label: string }[]; label: string; onChange: (v: T) => void }) {
@@ -258,43 +258,127 @@ export interface Toast {
   title: string;
   body?: string;
   action?: { label: string; run: () => void };
+  /** How many times the same notice came while it was on screen. */
+  count?: number;
+}
+
+/** Toasts on screen at once; the rest wait their turn, their clocks stopped. */
+const TOAST_ROOM = 3;
+
+/** How long a notice stays: long enough to read it (about 240 words a minute), at least 4 s, a
+ *  failure at least 8 s, one with an action 4 s more, never past 15 s (Material, Sonner, WCAG 2.2.1). */
+function readTime(m: Omit<Toast, "id">): number {
+  const words = `${m.title} ${m.body ?? ""}`.trim().split(/\s+/).length;
+  const floor = m.tone === "fail" ? 8000 : 4000;
+  return Math.min(Math.max(floor, 1500 + words * 250) + (m.action ? 4000 : 0), 15000);
 }
 
 const [toasts, setToasts] = createSignal<Toast[]>([]);
 let nextId = 1;
-/** Escape closes what is enlarged over the screen (a screenshot) and nothing else: the key is
- *  taken before the screen under it sees it, so a run's own Escape does not also leave the run. */
 /** The toasts that stay until answered. */
 const sticky = new Set<number>();
+/** Each passing toast's clock: what is left of its time, and the timer while it runs. */
+const clocks = new Map<number, { left: number; since: number; timer: number }>();
+/** Clocks stop while the pointer or focus is on the toasts, and while the window is hidden. */
+const [held, setHeld] = createSignal(false);
+const [hidden, setHidden] = createSignal(typeof document !== "undefined" && document.hidden);
+if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => setHidden(document.hidden));
 
-export function toast(msg: Omit<Toast, "id">, ms = 7000) {
+/** The toasts shown: every one that waits on a decision, then the newest passing ones. */
+function onScreen(all: Toast[]): Toast[] {
+  const stay = all.filter((x) => sticky.has(x.id));
+  const passing = all.filter((x) => !sticky.has(x.id));
+  const shown = new Set([...stay, ...passing.slice(-Math.max(1, TOAST_ROOM - stay.length))].map((x) => x.id));
+  return all.filter((x) => shown.has(x.id));
+}
+
+/**
+ * Shows a notice at the bottom right. `ms` is how long it stays (by default as long as it takes to
+ * read); 0 keeps it until it is answered or dismissed, for anything that waits on a decision.
+ * Those are never hidden by newer ones (some carry the only way to an action, such as resuming
+ * the merge queue). The same notice again while it shows counts up instead of stacking.
+ */
+export function toast(msg: Omit<Toast, "id">, ms?: number) {
+  const same = toasts().find((x) => !sticky.has(x.id) && x.tone === msg.tone && x.title === msg.title && x.body === msg.body && !x.action && !msg.action);
+  if (same) {
+    const c = clocks.get(same.id);
+    if (c) c.left = Math.max(c.left, ms ?? readTime(msg));
+    setToasts((all) => [...all.filter((x) => x.id !== same.id), { ...same, count: (same.count ?? 1) + 1 }]);
+    return;
+  }
   const id = nextId++;
-  // 0 keeps it until it is answered or dismissed: for anything that waits on a decision. Those
-  // are never pushed out by newer ones (some carry the only way to an action, such as resuming
-  // the merge queue): only passing notices give way, the oldest first.
-  if (ms === 0) sticky.add(id);
-  setToasts((all) => {
-    const passing = all.filter((x) => !sticky.has(x.id));
-    const out = new Set(passing.slice(0, Math.max(0, passing.length - 3)).map((x) => x.id));
-    return [...all.filter((x) => !out.has(x.id)), { ...msg, id }];
-  });
-  if (ms > 0) setTimeout(() => dismiss(id), ms);
+  const time = ms ?? readTime(msg);
+  if (time === 0) sticky.add(id);
+  else clocks.set(id, { left: time, since: 0, timer: 0 });
+  setToasts((all) => [...all, { ...msg, id }]);
 }
 
 function dismiss(id: number) {
   sticky.delete(id);
+  const c = clocks.get(id);
+  if (c) window.clearTimeout(c.timer);
+  clocks.delete(id);
   setToasts((all) => all.filter((x) => x.id !== id));
 }
 
+/** Runs the clocks of the toasts on screen, and stops the others'. */
+createRoot(() =>
+  createEffect(() => {
+    const run = !held() && !hidden();
+    const shown = new Set(onScreen(toasts()).map((x) => x.id));
+    const now = Date.now();
+    for (const [id, c] of clocks) {
+      const go = run && shown.has(id);
+      if (go && !c.timer) {
+        c.since = now;
+        c.timer = window.setTimeout(() => dismiss(id), c.left);
+      } else if (!go && c.timer) {
+        window.clearTimeout(c.timer);
+        c.timer = 0;
+        c.left = Math.max(1500, c.left - (now - c.since));
+      }
+    }
+  }),
+);
+
 export function Toasts() {
+  const shown = () => onScreen(toasts());
+  const waiting = () => toasts().length - shown().length;
+  const clear = () => {
+    for (const x of toasts()) if (!sticky.has(x.id)) dismiss(x.id);
+  };
   return (
-    <div class="toasts" aria-live="polite">
-      <For each={toasts()}>
+    <section
+      class="toasts"
+      aria-label={t("Notifications")}
+      onPointerEnter={() => setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+      onFocusIn={() => setHeld(true)}
+      onFocusOut={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(false);
+      }}
+    >
+      <Show when={waiting() > 0 || shown().filter((x) => !sticky.has(x.id)).length > 1}>
+        <div class="toasts-more">
+          <Show when={waiting() > 0}>
+            <span>{plural(waiting(), "{n} more", "{n} more")}</span>
+          </Show>
+          <button type="button" class="link-btn" onClick={clear}>
+            {t("Clear all")}
+          </button>
+        </div>
+      </Show>
+      <For each={shown()}>
         {(m) => (
-          <div class="toast" data-tone={m.tone}>
+          <div class="toast" data-tone={m.tone} role={m.tone === "fail" ? "alert" : "status"}>
             <Icon name={m.tone === "fail" ? "fail" : m.tone === "done" ? "done" : "needs"} />
             <div>
-              <div class="toast-title">{m.title}</div>
+              <div class="toast-title">
+                {m.title}
+                <Show when={(m.count ?? 1) > 1}>
+                  <span class="toast-count">×{m.count}</span>
+                </Show>
+              </div>
               <Show when={m.body}>
                 <div class="toast-body">{m.body}</div>
               </Show>
@@ -321,6 +405,6 @@ export function Toasts() {
           </div>
         )}
       </For>
-    </div>
+    </section>
   );
 }

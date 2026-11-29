@@ -42,6 +42,8 @@ pub enum Request {
     },
     /// Claude's short reading of a report, written on it.
     ReportDigest { repo: PathBuf, id: String },
+    /// Claude's outline of a report (its cards by application, its screenshots titled), written on it.
+    ReportOutline { repo: PathBuf, id: String },
     /// Asks for Claude's summary of a card, and its title when `title`. Answered at once: the
     /// summary is written on the card when it is ready, one card at a time.
     Describe {
@@ -199,6 +201,7 @@ impl Request {
             Self::Unblock { .. } => "unblock",
             Self::Move { .. } => "move",
             Self::ReportDigest { .. } => "report_digest",
+            Self::ReportOutline { .. } => "report_outline",
             Self::Describe { .. } => "describe",
             Self::Talk { .. } => "talk",
             Self::StopTalk { .. } => "stop_talk",
@@ -261,6 +264,7 @@ impl Request {
             | Self::Unblock { .. }
             | Self::Move { .. }
             | Self::ReportDigest { .. }
+            | Self::ReportOutline { .. }
             | Self::Talk { .. }
             | Self::StopTalk { .. }
             | Self::Finish { .. }
@@ -292,7 +296,7 @@ impl Request {
 // ---------------------------------------------------------------- replies
 //
 // The ops whose answer the daemon builds itself have one of these. The others (`analyze`,
-// `describe`, `talk`, `finish`, `review`, `report_digest`, `perf`, `perf_set`, `presence`, `presence_set`, `consult`) answer with what
+// `describe`, `talk`, `finish`, `review`, `report_digest`, `report_outline`, `perf`, `perf_set`, `presence`, `presence_set`, `consult`) answer with what
 // the step that did the work returned, and stay JSON.
 
 /// `ok`: done. The answer of `say`, `tune`, `stop`, `assist`, `shutdown`, `hold`, `queue_resume`

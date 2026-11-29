@@ -57,6 +57,35 @@ pub struct Digest {
     pub suggestions: Vec<String>,
 }
 
+/// Claude's map of a report (Haiku, no tools): the cards grouped by the application they touch,
+/// and a title and a line for each screenshot, read from what the agent said around it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Outline {
+    #[serde(default)]
+    pub groups: Vec<Group>,
+    #[serde(default)]
+    pub shots: Vec<ShotNote>,
+}
+
+/// An application (or product, or part) of the repository the batch worked on, and its cards.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Group {
+    pub name: String,
+    #[serde(default)]
+    pub summary: String,
+    pub cards: Vec<u32>,
+}
+
+/// What a screenshot shows: `runs/<run>/shots/<file>`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShotNote {
+    pub run: String,
+    pub file: String,
+    pub title: String,
+    #[serde(default)]
+    pub summary: String,
+}
+
 /// Work a run noticed outside its card's spec. The person turns it into a card from the report.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Suggestion {
@@ -98,7 +127,14 @@ pub struct Report {
     /// Written after the report, when it is first shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub digest: Option<Digest>,
+    /// Written after the report, when it is first shown (see [`Outline`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline: Option<Outline>,
 }
+
+/// One writer at a time on a report's file: its digest and its outline are written by calls
+/// that end around the same moment.
+static WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub fn dir(pitlane_home: &Path) -> PathBuf {
     pitlane_home.join("reports")
@@ -220,6 +256,7 @@ pub fn create(repo: &Repo, pitlane_home: &Path, ids: &[u32], since: u64, into: O
         finish,
         suggestions,
         digest: None,
+        outline: None,
     };
     save(pitlane_home, &r)?;
     Ok(r)
@@ -236,6 +273,7 @@ fn file_of(id: &str) -> Result<String> {
 /// Turns suggestion `index` of report `id` into a card in the backlog of `repo`, and records it.
 pub fn suggest_card(repo: &Repo, pitlane_home: &Path, id: &str, index: usize) -> Result<cards::Card> {
     let path = dir(pitlane_home).join(file_of(id)?);
+    let _w = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let mut r: Report = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
     let s = r.suggestions.get(index).ok_or_else(|| anyhow::anyhow!("report {id} has no suggestion {index}"))?;
     if let Some(made) = s.made {
@@ -301,8 +339,18 @@ pub fn get(pitlane_home: &Path, id: &str) -> Result<Report> {
 
 /// Writes Claude's digest on report `id`.
 pub fn set_digest(pitlane_home: &Path, id: &str, d: Digest) -> Result<Report> {
+    let _w = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let mut r = get(pitlane_home, id)?;
     r.digest = Some(d);
+    save(pitlane_home, &r)?;
+    Ok(r)
+}
+
+/// Writes Claude's outline on report `id`.
+pub fn set_outline(pitlane_home: &Path, id: &str, o: Outline) -> Result<Report> {
+    let _w = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut r = get(pitlane_home, id)?;
+    r.outline = Some(o);
     save(pitlane_home, &r)?;
     Ok(r)
 }
@@ -390,6 +438,159 @@ pub fn finish_prompt(repo: &Repo, ids: &[u32], instructions: &str, into: Option<
     p
 }
 
+/// The outline is sorting and captioning: the cheapest model does it.
+pub const OUTLINE_MODEL: &str = "haiku";
+
+/// The rules of the outline: the applications a batch touched, and what each screenshot shows.
+pub const OUTLINE_RULES: &str = "You map the report of a batch of coding cards an agent worked through. You do not \
+read files or run anything. groups: the applications or products the cards worked on (a game, a landing page, a \
+desktop app, a shared engine, the build tooling), named the way the person names them in the card titles and paths, \
+at most three words each, in title case for product names (for example Siege Protocol, Landing page, Desktop app). \
+Every card goes in exactly one group: the application it changes for the person. Two to eight groups; only one when \
+every card touches the same application; never one group per card unless they truly differ. Order the groups by how \
+much of the batch they hold. summary: one plain line (at most 120 characters) on what the batch did in that \
+application. shots: one entry for every screenshot given, with its id. title: what the picture shows, two to six \
+words (for example Lobby after the redesign). summary: one plain line (at most 110 characters) saying what it shows \
+or proves, taken from the agent's words around it and the card; never invent details the words do not give. No \
+markdown, no file paths, no costs.";
+
+pub fn outline_schema() -> serde_json::Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "groups": { "type": "array", "items": { "type": "object", "properties": {
+                "name": { "type": "string" },
+                "summary": { "type": "string" },
+                "cards": { "type": "array", "items": { "type": "integer" } }
+            }, "required": ["name", "summary", "cards"] } },
+            "shots": { "type": "array", "items": { "type": "object", "properties": {
+                "id": { "type": "string" },
+                "title": { "type": "string" },
+                "summary": { "type": "string" }
+            }, "required": ["id", "title", "summary"] } }
+        },
+        "required": ["groups", "shots"]
+    })
+}
+
+/// Every screenshot of a report, in the order the report shows them, with its card.
+fn shots_in(r: &Report) -> Vec<(u32, &ShotRef)> {
+    r.cards.iter().flat_map(|c| c.shots.iter().flatten().map(move |s| (c.id, s))).collect()
+}
+
+/// What the agent was doing when a screenshot was taken: the tool that took it, its last words
+/// before and its first words after (from the run's timeline).
+fn shot_context(pitlane_home: &Path, s: &ShotRef) -> (String, String, String) {
+    let path = runs::runs_dir(pitlane_home).join(&s.run).join("timeline.jsonl");
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let (mut tools, mut before, mut tool) = (std::collections::HashMap::new(), String::new(), String::new());
+    let mut seen = false;
+    for v in text.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()) {
+        let get = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_owned();
+        match v.get("kind").and_then(|k| k.as_str()) {
+            Some("text") if seen => return (tool, before, get("text")),
+            Some("text") => before = get("text"),
+            Some("tool") if !seen => {
+                tools.insert(get("id"), format!("{} {}", get("name"), get("detail")));
+            }
+            Some("shot") if !seen && get("file") == s.file => {
+                tool = tools.get(&get("tool")).cloned().unwrap_or_default();
+                seen = true;
+            }
+            _ => {}
+        }
+    }
+    (tool, before, String::new())
+}
+
+/// What the outline reads: each card with the parts of the repository it touched, and each
+/// screenshot with its card and the agent's words around it.
+pub fn outline_prompt(pitlane_home: &Path, r: &Report) -> String {
+    let clip = |s: &str, n: usize| s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(n).collect::<String>();
+    let mut p = format!("## Repository\n\n{}\n\n## Cards\n\n", r.repo_name);
+    for c in &r.cards {
+        let mut parts: Vec<String> = Vec::new();
+        for f in &c.files {
+            let part = f.path.split('/').take(2).collect::<Vec<_>>().join("/");
+            if !parts.contains(&part) && parts.len() < 6 {
+                parts.push(part);
+            }
+        }
+        p.push_str(&format!("- #{} {} [{}]", c.id, c.title, c.state));
+        if let Some(l) = &c.lane {
+            p.push_str(&format!(" lane {l}"));
+        }
+        if !parts.is_empty() {
+            p.push_str(&format!(" touches {}", parts.join(", ")));
+        }
+        if let Some(s) = &c.summary {
+            p.push_str(&format!("\n  {}", clip(s, 280)));
+        }
+        p.push('\n');
+    }
+    let shots = shots_in(r);
+    p.push_str(&format!("\n## Screenshots ({})\n\n", shots.len()));
+    for (i, (card, s)) in shots.iter().enumerate() {
+        let (tool, before, after) = shot_context(pitlane_home, s);
+        p.push_str(&format!("S{} (card #{card}, taken by {})\n", i + 1, clip(&tool, 160)));
+        if !before.is_empty() {
+            p.push_str(&format!("  before: {}\n", clip(&before, 360)));
+        }
+        if !after.is_empty() {
+            p.push_str(&format!("  after: {}\n", clip(&after, 360)));
+        }
+    }
+    p
+}
+
+#[derive(Deserialize)]
+struct RawOutline {
+    #[serde(default)]
+    groups: Vec<Group>,
+    #[serde(default)]
+    shots: Vec<RawShot>,
+}
+
+#[derive(Deserialize)]
+struct RawShot {
+    id: String,
+    title: String,
+    #[serde(default)]
+    summary: String,
+}
+
+/// Reads `claude -p --output-format json` for the outline of `r`: groups keep only the report's
+/// cards, each once (the app puts any left out under Other); shots are matched back by id.
+pub fn read_outline(stdout: &str, r: &Report) -> Result<Outline> {
+    let raw: RawOutline = crate::runs::answer::structured(stdout, "outline")?.output;
+    let tidy = |s: &str, n: usize| s.trim().trim_start_matches(['-', '•', '*', ' ']).chars().take(n).collect::<String>();
+    let mut placed = std::collections::HashSet::new();
+    let groups: Vec<Group> = raw
+        .groups
+        .into_iter()
+        .filter_map(|g| {
+            let cards: Vec<u32> = g.cards.into_iter().filter(|id| r.cards.iter().any(|c| c.id == *id) && placed.insert(*id)).collect();
+            let name = tidy(&g.name, 60);
+            (!cards.is_empty() && !name.is_empty()).then(|| Group { name, summary: tidy(&g.summary, 200), cards })
+        })
+        .collect();
+    let all = shots_in(r);
+    let shots = raw
+        .shots
+        .into_iter()
+        .filter_map(|s| {
+            let n: usize = s.id.trim().trim_start_matches(['S', 's']).parse().ok()?;
+            let (_, at) = all.get(n.checked_sub(1)?)?;
+            let title = tidy(&s.title, 80);
+            (!title.is_empty()).then(|| ShotNote { run: at.run.clone(), file: at.file.clone(), title, summary: tidy(&s.summary, 200) })
+        })
+        .collect();
+    if groups.is_empty() {
+        anyhow::bail!("the outline has no groups");
+    }
+    Ok(Outline { groups, shots })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -402,5 +603,23 @@ mod tests {
         assert_eq!(d.points, vec!["Tela de login refeita"]);
         assert_eq!(d.suggestions.len(), 1);
         assert!(read_digest(r#"{"is_error":true,"result":"x"}"#).is_err());
+    }
+
+    #[test]
+    fn reads_an_outline() {
+        let card = |id: u32, shots: Vec<ShotRef>| CardReport { id, title: format!("c{id}"), state: "done".into(), lane: None, target: None, summary: None, verdict: None, runs: 1, cost_usd: 0.0, duration_ms: 0, files: vec![], shots: Some(shots) };
+        let shot = |f: &str| ShotRef { run: "r1".into(), file: f.into() };
+        let r = Report {
+            id: "1".into(), repo: "/x".into(), repo_name: "x".into(), started_at: 0, ended_at: 0, into: None, direct: false,
+            instructions: String::new(), cards: vec![card(1, vec![shot("0001.png")]), card(2, vec![shot("0002.png")]), card(3, vec![])],
+            sessions: 0, cost_usd: 0.0, finish: None, suggestions: vec![], digest: None, outline: None,
+        };
+        let out = r#"{"type":"result","is_error":false,"structured_output":{"groups":[{"name":" Siege ","summary":"s","cards":[1,9,1]},{"name":"LP","summary":"","cards":[2]},{"name":"Empty","summary":"","cards":[1]}],"shots":[{"id":"S2","title":"Lobby","summary":"after"},{"id":"S7","title":"x","summary":""}]}}"#;
+        let o = read_outline(out, &r).unwrap();
+        assert_eq!(o.groups.len(), 2);
+        assert_eq!(o.groups[0].name, "Siege");
+        assert_eq!(o.groups[0].cards, vec![1]);
+        assert_eq!(o.shots.len(), 1);
+        assert_eq!(o.shots[0].file, "0002.png");
     }
 }

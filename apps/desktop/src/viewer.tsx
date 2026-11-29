@@ -33,7 +33,20 @@ function fileName(src: string, name?: string): string {
   return `${name || "image"}.${ext}`;
 }
 
-export function ImageViewer(props: { open: boolean; src: string; alt: string; label: string; name?: string; onClose: () => void }) {
+/** Stepping through a set of images in one viewer (a report's screens): where it is and how to move. */
+export type ViewerNav = { at: number; count: number; go: (index: number) => void };
+
+export function ImageViewer(props: {
+  open: boolean;
+  src: string;
+  alt: string;
+  label: string;
+  name?: string;
+  /** A title and a line under the image. */
+  caption?: { title: string; body?: string; note?: string };
+  nav?: ViewerNav;
+  onClose: () => void;
+}) {
   let dialog: HTMLDialogElement | undefined;
   let stage: HTMLDivElement | undefined;
   const [natural, setNatural] = createSignal({ w: 0, h: 0 });
@@ -178,6 +191,13 @@ export function ImageViewer(props: { open: boolean; src: string; alt: string; la
     }
   };
 
+  /** The previous or next image of the set, wrapping around. */
+  const step = (by: number) => {
+    const n = props.nav;
+    if (!n || n.count < 2) return;
+    n.go((n.at + by + n.count) % n.count);
+  };
+
   // Its keys are its own while it is open; nothing behind it hears them.
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") return; // the dialog's cancel, which closes it
@@ -189,6 +209,8 @@ export function ImageViewer(props: { open: boolean; src: string; alt: string; la
     else if (k === "-" || k === "_") (take(), zoomTo(scale() / 1.25));
     else if (k === "0") (take(), toFit());
     else if (k === "1") (take(), zoomTo(1));
+    else if (props.nav && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !pannable()) (take(), step(e.key === "ArrowLeft" ? -1 : 1));
+    else if (props.nav && (k === "[" || k === "]")) (take(), step(k === "[" ? -1 : 1));
     else if (e.key.startsWith("Arrow") && pannable()) {
       take();
       const d = e.shiftKey ? 200 : 60;
@@ -228,6 +250,16 @@ export function ImageViewer(props: { open: boolean; src: string; alt: string; la
             )}
           </Show>
           <div class="viewer-tools" role="toolbar" aria-label={t("Image")}>
+            <Show when={props.nav && props.nav.count > 1}>
+              <button type="button" class="pane-btn" aria-label={t("Previous image")} data-tip={`${t("Previous image")}  ←`} onClick={() => step(-1)}>
+                <Icon name="chevron-left" small />
+              </button>
+              <span class="viewer-count">{t("{at} of {count}", { at: props.nav!.at + 1, count: props.nav!.count })}</span>
+              <button type="button" class="pane-btn" aria-label={t("Next image")} data-tip={`${t("Next image")}  →`} onClick={() => step(1)}>
+                <Icon name="chevron-right" small />
+              </button>
+              <span class="viewer-sep" />
+            </Show>
             <button type="button" class="pane-btn" aria-label={t("Zoom out")} data-tip={`${t("Zoom out")}  −`} onClick={() => zoomTo(scale() / 1.25)}>
               <Icon name="zoom-out" small />
             </button>
@@ -284,7 +316,22 @@ export function ImageViewer(props: { open: boolean; src: string; alt: string; la
               toFit();
             }}
           />
-          <p class="viewer-hint">{t("Scroll to zoom · drag to move · double-click to fit")}</p>
+          <Show
+            when={props.caption}
+            fallback={<p class="viewer-hint">{t("Scroll to zoom · drag to move · double-click to fit")}</p>}
+          >
+            {(c) => (
+              <div class="viewer-caption" onPointerDown={(e) => e.stopPropagation()}>
+                <Show when={c().note}>
+                  <span class="viewer-caption-note">{c().note}</span>
+                </Show>
+                <strong class="viewer-caption-title">{c().title}</strong>
+                <Show when={c().body}>
+                  <span class="viewer-caption-body">{c().body}</span>
+                </Show>
+              </div>
+            )}
+          </Show>
         </div>
       </Show>
     </dialog>

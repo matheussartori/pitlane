@@ -25,12 +25,14 @@ const ONE_SHOT_MAX_TURNS: &str = "2";
 const ONE_SHOT_LIMIT: Duration = Duration::from_secs(120);
 
 impl Supervisor {
-    /// A one-shot Claude Code call with no tools (a card's description, a report's digest): Sonnet,
-    /// JSON out, in `cwd` on the account's directory. `what` names it in errors.
+    /// A one-shot Claude Code call with no tools (a card's description, a report's digest and
+    /// outline) on `model`, JSON out, in `cwd` on the account's directory. `what` names it in errors.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn one_shot(
         &self,
         cwd: &Path,
         choice: Option<&Choice>,
+        model: &str,
         system: &str,
         schema: &str,
         prompt: String,
@@ -38,7 +40,7 @@ impl Supervisor {
     ) -> Result<Output> {
         self.still_open()?;
         let mut cmd = Command::new(&self.cfg.claude_bin);
-        cmd.args(["-p", "--output-format", "json", "--model", pit_core::describe::MODEL])
+        cmd.args(["-p", "--output-format", "json", "--model", model])
             .args(["--setting-sources", "project,local", "--tools", "", "--max-turns", ONE_SHOT_MAX_TURNS])
             .args(["--append-system-prompt", system])
             .args(["--json-schema", schema])
