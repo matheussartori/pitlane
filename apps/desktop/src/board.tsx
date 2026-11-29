@@ -28,12 +28,59 @@ function BoardAsk(props: { repo: string }) {
     field.style.height = "auto";
     field.style.height = `${Math.min(field.scrollHeight, 220)}px`;
   };
+  // ↑ and ↓ walk what you asked before on this repository, newest first, as in a shell; past
+  // the newest, ↓ gives back what you were typing. On a long text they move the caret first:
+  // ↑ walks only from the first line, ↓ only from the last.
+  const key = () => `pitlane.boardAsk.history:${props.repo}`;
+  const past = (): string[] => {
+    try {
+      return JSON.parse(localStorage.getItem(key()) ?? "[]") as string[];
+    } catch {
+      return [];
+    }
+  };
+  const remember = (said: string) => {
+    try {
+      localStorage.setItem(key(), JSON.stringify([...past().filter((x) => x !== said), said].slice(-50)));
+    } catch {
+      /* private window: no history */
+    }
+  };
+  let recall: number | null = null;
+  let draft = "";
+  const walk = (step: -1 | 1): boolean => {
+    const all = past();
+    if (!field || all.length === 0) return false;
+    const v = field.value;
+    if (step === -1 ? v.slice(0, field.selectionStart).includes("\n") : v.slice(field.selectionEnd).includes("\n")) return false;
+    if (recall === null) {
+      if (step === 1) return false;
+      draft = text();
+      recall = all.length;
+    }
+    const next = recall + step;
+    if (next < 0) return true;
+    if (next >= all.length) {
+      recall = null;
+      setText(draft);
+    } else {
+      recall = next;
+      setText(all[next]!);
+    }
+    requestAnimationFrame(() => {
+      fit();
+      field?.setSelectionRange(field.value.length, field.value.length);
+    });
+    return true;
+  };
   const send = async () => {
     const msgText = text().trim();
     if (!msgText || busy()) return;
     setBusy(true);
     try {
       await api.boardAssist(props.repo, msgText);
+      remember(msgText);
+      recall = null;
       setText("");
       requestAnimationFrame(fit);
       // The session appears in the dock as soon as the daemon starts it.
@@ -55,10 +102,13 @@ function BoardAsk(props: { repo: string }) {
         aria-label={t("Ask Claude to write or change cards")}
         placeholder={t("Ask Claude to write cards: paste a list or say what you need")}
         value={text()}
-        onInput={(e) => (setText(e.currentTarget.value), fit())}
+        onInput={(e) => ((recall = null), setText(e.currentTarget.value), fit())}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Enter" && !e.shiftKey && !e.isComposing) (e.preventDefault(), void send());
+          else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.isComposing && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+            if (walk(e.key === "ArrowUp" ? -1 : 1)) e.preventDefault();
+          }
         }}
         disabled={busy()}
       />
@@ -66,7 +116,7 @@ function BoardAsk(props: { repo: string }) {
       <span class="board-ask-keys" aria-hidden="true">
         <span class="kbd">↵</span> {t("sends")} <span class="kbd">⇧↵</span> {t("new line")}
       </span>
-      <Dictate field={() => field} value={text} onChange={(v) => (setText(v), requestAnimationFrame(fit))} />
+      <Dictate field={() => field} value={text} onChange={(v) => ((recall = null), setText(v), requestAnimationFrame(fit))} />
       <button type="button" class="btn btn-ghost" disabled={busy() || !text().trim()} aria-busy={busy()} onClick={() => void send()}>
         <Show when={busy()} fallback={<Icon name="spark" small />}>
           <Spinner />

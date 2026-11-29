@@ -140,7 +140,10 @@ export async function refreshAgents() {
   try {
     const all = await api.sessions(path);
     if (g !== gen || path !== repo()) return;
-    setSessions(all.slice(0, 200));
+    // The newest 200, plus older ones still in play: a Board assistant picked back up keeps its
+    // first start, so hundreds of newer runs would push it out while it works.
+    const at = Date.now();
+    setSessions(all.filter((m, i) => i < 200 || live(m) || kept().includes(m.id) || at - endedMs(m) < LINGER_MS));
     // One you closed that came back (an assistant you wrote to again) is open again.
     const back = closed().filter((id) => all.some((m) => m.id === id && live(m)));
     if (back.length) setClosed(closed().filter((id) => !back.includes(id)));
