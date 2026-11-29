@@ -444,3 +444,19 @@ fn prune_drops_expired_entries_and_keeps_lines_it_cannot_read() {
     assert!(text.contains("by a newer pit"));
     assert!(fx.sh(&["for-each-ref", &old.keep_refs[0]]).trim().is_empty());
 }
+
+#[test]
+fn a_lane_into_a_delivery_gone_from_this_repository_lands_only_if_its_work_is_in_a_stage() {
+    use pit_core::queue::{Outcome, ship};
+    let fx = Fx::new();
+    let (home, ph) = (fx.tmp.path().to_path_buf(), fx.tmp.path().join(".pitlane"));
+    // feat/gone was concluded and cleaned up here; feat/in is already in main.
+    fx.lane("feat/in", &["i.txt"]);
+    fx.merge("feat/in", "main");
+    let out = ship(&fx.work, &home, &ph, "feat/in", "feat/gone").unwrap();
+    assert!(matches!(out, Outcome::Shipped { merge_sha: None }));
+
+    fx.lane("feat/open", &["o.txt"]);
+    let err = ship(&fx.work, &home, &ph, "feat/open", "feat/gone").err().expect("work of its own cannot land");
+    assert!(format!("{err:#}").contains("feat/gone does not exist"), "{err:#}");
+}

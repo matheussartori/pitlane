@@ -65,6 +65,18 @@ pub fn ship(repo_path: &Path, home: &Path, pitlane_home: &Path, branch: &str, ta
     let repo = Repo::open(repo_path, home, pitlane_home)?;
     // Into a lane (Run all into a feature branch): a local merge in its worktree, no push.
     if !repo.flow.flow.is_trunk(target) {
+        if repo.git.rev_parse(&format!("refs/heads/{target}"))?.is_none() {
+            // The Into lane is gone here (a delivery concluded and cleaned up): a lane whose work is
+            // already in a stage has nothing left to land, and its card moves on.
+            if in_a_stage(&repo, branch)? {
+                return Ok(Outcome::Shipped { merge_sha: None });
+            }
+            anyhow::bail!(
+                "{target} does not exist in {} any more, and {branch} has work that is not in {}: give the card another Into branch, or ship {branch} from Lanes",
+                repo.name,
+                repo.flow.flow.production
+            );
+        }
         return Ok(match actions::land_local(&repo, branch, target)? {
             Ok(sha) => Outcome::Shipped { merge_sha: Some(sha) },
             Err(files) => Outcome::Conflict { files },
@@ -86,6 +98,19 @@ pub fn ship(repo_path: &Path, home: &Path, pitlane_home: &Path, branch: &str, ta
             Err(e) => return Err(e),
         }
     }
+}
+
+/// Whether all of `branch` is already in production or integration (locally known refs).
+fn in_a_stage(repo: &Repo, branch: &str) -> Result<bool> {
+    let Some(sha) = repo.git.rev_parse(&format!("refs/heads/{branch}"))? else { anyhow::bail!("no local branch {branch}") };
+    let flow = &repo.flow.flow;
+    for stage in std::iter::once(flow.production.as_str()).chain(flow.integration()) {
+        let Some(t) = crate::lanes::Target::resolve(repo, stage)? else { continue };
+        if crate::lanes::landed(&repo.git, branch, &sha, &t, None)?.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The card on this lane follows it: into integration → in-dev, into production → done.

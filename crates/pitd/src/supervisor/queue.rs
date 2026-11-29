@@ -327,6 +327,15 @@ impl Supervisor {
         tokio::spawn(async move { me.run_queue().await });
     }
 
+    /// A landing that failed says why on its card, which stays where it is: approving again
+    /// retries once the cause is dealt with.
+    fn note_failed_landing(&self, job: &pit_core::queue::ShipJob, card: u32, e: &anyhow::Error) {
+        let board = job.card_repo.clone().unwrap_or_else(|| job.repo.clone());
+        let Ok(r) = self.repo(&board) else { return };
+        let place = job.repo.file_name().map(|n| format!(" in {}", n.to_string_lossy())).unwrap_or_default();
+        let _ = cards::note(&r, card, "pitlane", &format!("{} did not land in {}{place}: {e:#}", job.branch, job.target));
+    }
+
     /// Ships queued jobs one at a time, oldest first, forever.
     async fn run_queue(self: Arc<Self>) {
         use pit_core::queue::{JobState, Outcome};
@@ -374,6 +383,9 @@ impl Supervisor {
             }
             if let Ok((Outcome::Shipped { .. }, Some(card))) = &result {
                 self.reopen_unfinished(&job.repo, *card);
+            }
+            if let (Err(e), Some(card)) = (&result, job.card) {
+                self.note_failed_landing(&job, card, e);
             }
             let mut q = self.queue.lock().unwrap();
             if let Some(j) = q.iter_mut().find(|j| j.id == job.id) {
