@@ -1,5 +1,6 @@
-// The Board's open deliveries as tracks: each delivery's branch, then the stages it goes into
-// (dev, main), one row per repository of the project, and the move that comes next.
+// The open deliveries on the Lanes screen, one line each: the delivery's branch, then the stages it
+// goes into (dev, main). Each stop carries one square per repository of the project and a tally, so
+// where it stands everywhere reads in one glance; the move that comes next sits at the end.
 import { For, Show, createResource } from "solid-js";
 import { api, type DeliveryTrack, type Report, type RepoTrack } from "./api";
 import { Icon } from "./icons";
@@ -38,6 +39,56 @@ function stops(r: RepoTrack, tr: DeliveryTrack, move: DeliveryMove): Stop[] {
   return [own, ...rest];
 }
 
+/** How a square reads, the same words as the graph's. */
+const CELL: Record<Stop["state"], string> = { on: "done", next: "next", count: "work", off: "none" };
+
+/** The stops of one delivery: per stop, a square per repository and what it adds up to. */
+function Stops(props: { tr: DeliveryTrack }) {
+  const move = () => nextMove(props.tr);
+  const per = () => props.tr.repos.map((r) => ({ r, stops: stops(r, props.tr, move()) }));
+  const names = () => [props.tr.branch, ...props.tr.stages];
+  const figure = (k: number) => {
+    const here = per().filter((p) => p.r.exists);
+    if (!here.length) return "—";
+    if (k === 0) {
+      const lanes = here.reduce((n, p) => n + p.r.lanes, 0);
+      if (lanes > 0) return plural(lanes, "{n} lane", "{n} lanes");
+      const ahead = here.reduce((n, p) => n + p.r.ahead, 0);
+      return ahead > 0 ? `+${ahead}` : t("no changes");
+    }
+    const done = here.filter((p) => p.stops[k]!.state === "on").length;
+    return done === here.length ? "✓" : `${done}/${here.length}`;
+  };
+  const cell = (p: { r: RepoTrack; stops: Stop[] }, k: number) => {
+    const s = p.stops[k]!;
+    return k === 0 && s.state === "on" && p.r.ahead === 0 ? "empty" : CELL[s.state];
+  };
+  return (
+    <span class="dtrack-stops">
+      <For each={names()}>
+        {(name, k) => {
+          const title = () => `${name}\n` + per().map((p) => `${p.r.name}: ${p.stops[k()]!.title}`).join("\n");
+          const next = () => per().some((p) => p.stops[k()]!.state === "next");
+          return (
+            <>
+              <Show when={k() > 0}>
+                <span class="dtrack-arrow" aria-hidden="true" />
+              </Show>
+              <span class="dtrack-stop" data-next={next() ? "" : undefined} title={title()} role="img" aria-label={title().replace(/\n/g, ", ")}>
+                <span class="dtrack-stage">{k() === 0 ? t("branch") : name}</span>
+                <span class="dtrack-cells" aria-hidden="true">
+                  <For each={per()}>{(p) => <i data-s={cell(p, k())} />}</For>
+                </span>
+                <span class="dtrack-fig">{figure(k())}</span>
+              </span>
+            </>
+          );
+        }}
+      </For>
+    </span>
+  );
+}
+
 export function DeliveryTracks(props: {
   repo: string;
   deliveries: Report[];
@@ -70,13 +121,16 @@ function DeliveryRow(props: { repo: string; report: Report; concluding: string |
   };
   return (
     <div class="dtrack">
-      <div class="dtrack-head">
+      <div class="dtrack-line">
         <Icon name="branch" small />
         <span class="dtrack-branch">{props.report.into}</span>
         <span class="dtrack-meta">
           {plural(props.report.cards.length, "{n} card", "{n} cards")}
           <Show when={track() && sentNote(track()!)}>{(n) => <> · {n()}</>}</Show>
         </span>
+        <Show when={track()} fallback={<Show when={track.loading}><span class="dtrack-stops dtrack-loading" aria-hidden="true" /></Show>}>
+          {(tr) => <Stops tr={tr()} />}
+        </Show>
         <span class="spacer" />
         <Show when={track()}>
           {(tr) => {
@@ -124,34 +178,6 @@ function DeliveryRow(props: { repo: string; report: Report; concluding: string |
       </div>
       <Show when={track.error}>
         <ErrorLine>{msg(track.error)}</ErrorLine>
-      </Show>
-      <Show when={track()} fallback={<Show when={track.loading}><div class="dtrack-grid dtrack-loading" aria-hidden="true" /></Show>}>
-        {(tr) => (
-          <div class="dtrack-grid" style={{ "--stops": tr().stages.length + 1 }}>
-            <span />
-            <span class="rail rail-head dtrack-rail">
-              <span>{t("branch")}</span>
-              <For each={tr().stages}>{(s) => <span>{s}</span>}</For>
-            </span>
-            <For each={tr().repos}>
-              {(r) => (
-                <>
-                  <span class="dtrack-repo">{r.name}</span>
-                  <span class="rail dtrack-rail" role="img" aria-label={stops(r, tr(), nextMove(tr())).map((s) => `${s.stage}: ${s.title}`).join(", ")}>
-                    <For each={stops(r, tr(), nextMove(tr()))}>
-                      {(s) => (
-                        <span class="node" data-state={s.state} title={`${s.stage}: ${s.title}`}>
-                          <span class="dot" aria-hidden="true" />
-                          <span class="fig">{s.fig}</span>
-                        </span>
-                      )}
-                    </For>
-                  </span>
-                </>
-              )}
-            </For>
-          </div>
-        )}
       </Show>
     </div>
   );

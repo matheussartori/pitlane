@@ -1746,18 +1746,29 @@ dialog.viewer:focus { outline: none; }
 .field-help[data-tone="fail"] { color: var(--color-fail); }
 
 /* Board: the open deliveries as tracks, one row per repository of the project. */
-.dtracks { display: grid; gap: var(--space-xs); }
-.dtrack { display: grid; gap: var(--space-2xs); padding: var(--space-xs) var(--space-sm); background: var(--color-paper-2); border-radius: var(--radius-lg); }
-.dtrack-head { display: flex; align-items: center; gap: var(--space-xs); min-height: var(--control-h); color: var(--color-ink-2); }
-.dtrack-branch { font: var(--weight-regular) var(--text-md)/1.3 var(--font-mono); color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Open deliveries on Lanes: one line each, the branch then its stages; a square per repository at every stop. */
+.dtracks { display: grid; gap: var(--space-3xs); }
+.dtrack { display: grid; gap: var(--space-2xs); padding: var(--space-2xs) var(--space-sm); background: var(--color-paper-2); border-radius: var(--radius-lg); }
+.dtrack-line { display: flex; align-items: center; flex-wrap: wrap; column-gap: var(--space-sm); row-gap: var(--space-2xs); min-height: var(--control-h); color: var(--color-ink-2); }
+.dtrack-branch { font: var(--weight-regular) var(--text-md)/1.3 var(--font-mono); color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .dtrack-meta { font-size: var(--text-xs); color: var(--color-muted); white-space: nowrap; }
 .dtrack-busy { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); color: var(--color-muted); }
 .dtrack-act[data-next] .icon { color: var(--color-accent); }
 .dtrack-act[data-next] { color: var(--color-ink); }
-.dtrack-grid { display: grid; grid-template-columns: minmax(96px, max-content) minmax(0, calc(var(--stops) * 120px)); column-gap: var(--space-md); row-gap: var(--space-3xs); align-items: start; }
-.dtrack-loading { min-height: 48px; }
-.dtrack-repo { font: var(--weight-regular) var(--text-xs)/1 var(--font-mono); padding-top: 5px; color: var(--color-ink-2); white-space: nowrap; }
-.dtrack-rail.rail-head > span { font-size: var(--text-xs); color: var(--color-muted); font-family: var(--font-mono); }
+.dtrack-stops { display: inline-flex; align-items: center; gap: var(--space-2xs); margin-inline-start: var(--space-sm); }
+.dtrack-loading { width: 280px; height: 20px; border-radius: var(--radius-md); background: var(--color-paper-3); }
+.dtrack-stop { display: inline-flex; align-items: center; gap: var(--space-2xs); padding: 2px var(--space-2xs); border-radius: var(--radius-md); font: var(--weight-regular) var(--text-xs)/1 var(--font-mono); white-space: nowrap; cursor: default; }
+.dtrack-stop[data-next] { box-shadow: inset 0 0 0 1px var(--color-accent); }
+.dtrack-stage { color: var(--color-muted); }
+.dtrack-fig { color: var(--color-ink); font-variant-numeric: tabular-nums; }
+.dtrack-cells { display: inline-flex; gap: 2px; }
+.dtrack-cells i { width: 8px; height: 8px; border-radius: 2px; }
+.dtrack-cells i[data-s="done"] { background: var(--color-done); }
+.dtrack-cells i[data-s="work"] { box-shadow: inset 0 0 0 1.5px var(--color-run); }
+.dtrack-cells i[data-s="next"] { box-shadow: inset 0 0 0 1.5px var(--color-accent); }
+.dtrack-cells i[data-s="empty"] { background: var(--color-paper-3); box-shadow: inset 0 0 0 1.5px var(--color-rule-strong); }
+.dtrack-cells i[data-s="none"] { outline: 1.5px dashed var(--color-muted); outline-offset: -1.5px; }
+.dtrack-arrow { width: 14px; height: 1px; background: var(--color-rule-strong); }
 
 /* Concluding: what each repository of the project does. */
 .conclude-repos { list-style: none; margin: 0 0 var(--space-xs); padding: 0; display: grid; gap: var(--space-3xs); }

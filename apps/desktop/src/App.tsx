@@ -187,8 +187,8 @@ export default function App() {
     }
   }
 
-  // The Board offers to conclude the open deliveries, so it reads them too.
-  createEffect(on([tab, repo], ([t]) => (t === "reports" || t === "board") && void loadReports()));
+  // Lanes shows the open deliveries and their moves, and Run all on the Board chooses among them.
+  createEffect(on([tab, repo], ([t]) => (t === "reports" || t === "board" || t === "lanes") && void loadReports()));
   createEffect(() => dictation.setRepo(repo() ?? null));
 
   /** A file of a lane (its worktree) or of the repository, in the Code screen. */
@@ -1006,6 +1006,10 @@ export default function App() {
                     reviewing={reviewing()}
                     onQueueAll={(ls, to) => void queueAll(ls, to)}
                     onDequeue={(id) => void dequeue(id)}
+                    deliveries={openDeliveries()}
+                    concluding={concluding()}
+                    busy={phase() !== "idle"}
+                    onDelivery={(r, move) => setSheet({ kind: "conclude", id: r.id, move })}
                   />
                   <Switch>
                     <Match when={sheet()?.kind === "ship" && (sheet() as { lane: Lane; to: string })}>
@@ -1064,9 +1068,6 @@ export default function App() {
                     onStartDev={(ids) => (void loadReports(), setSheet({ kind: "run-all", ids }))}
                     onFinish={() => void finishBatch()}
                     onStopAll={stopRunAll}
-                    deliveries={openDeliveries()}
-                    concluding={concluding()}
-                    onDelivery={(r, move) => setSheet({ kind: "conclude", id: r.id, move })}
                     phase={phase()}
                     queued={queue()}
                     share={agentShare()}

@@ -1,7 +1,6 @@
 // Board: cards grouped by who acts next. A card linked to a lane carries that lane's track.
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js";
-import { api, isLive, type Card, type Plan, type Report, type RunMeta, type Verification, type Yard } from "./api";
-import { DeliveryTracks, type DeliveryMove } from "./deliveries";
+import { api, isLive, type Card, type Plan, type RunMeta, type Verification, type Yard } from "./api";
 import { columnEmpty, columnIcon, columnTitle, columns, holdNote, latestRun, movesFor, onItsWay, place, planNote, reviewSummary, unblockActions, type Column, type Move } from "./cards";
 import { Icon } from "./icons";
 import { Dictate } from "./dictate";
@@ -186,12 +185,6 @@ export function BoardView(props: {
   onStopAll: () => void;
   /** The queue is empty but cards wait for review: close the batch now. */
   onFinish: () => void;
-  /** Open deliveries in this repository: each shows as a track over the columns. */
-  deliveries: Report[];
-  /** The delivery being concluded (merging, the closing session), if any. */
-  concluding: string | null;
-  /** A delivery's next move, chosen on its track: send it to dev, or conclude it. */
-  onDelivery: (r: Report, move: DeliveryMove) => void;
   /** Where Run all is. */
   phase: "idle" | "analyzing" | "asking" | "working" | "finishing";
   /** Cards Run all still has to start. */
@@ -563,9 +556,6 @@ export function BoardView(props: {
       </header>
 
       <Show when={props.repo}>{(r) => <BoardAsk repo={r()} />}</Show>
-      <Show when={props.repo && props.deliveries.length > 0 ? props.repo : null}>
-        {(r) => <DeliveryTracks repo={r()} deliveries={props.deliveries} concluding={props.concluding} busy={props.phase !== "idle"} version={props.yard} onMove={props.onDelivery} />}
-      </Show>
 
       <For each={props.problems}>{(p) => <ErrorLine>{p}</ErrorLine>}</For>
       <Show when={forgetting() && props.repo}>

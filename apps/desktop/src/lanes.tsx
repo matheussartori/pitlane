@@ -2,7 +2,8 @@
 // (local, remote, integration, production). The Tower is the same lanes, compact, for the other screens.
 import { For, Index, Show, createEffect, createSignal, type JSX } from "solid-js";
 import { ProjectGraphView } from "./graph";
-import { isLive, isOpenJob, isStandingStop, type Lane, type RunMeta, type ShipJob, type Yard } from "./api";
+import { DeliveryTracks, type DeliveryMove } from "./deliveries";
+import { isLive, isOpenJob, isStandingStop, type Lane, type Report, type RunMeta, type ShipJob, type Yard } from "./api";
 import { ago, clock, elapsed } from "./format";
 import { Icon } from "./icons";
 import { group, groupOrder, groupTitle, laneView, next, pad2, shipTarget, syncView, track, worktreeName, type Group } from "./lane";
@@ -36,6 +37,14 @@ interface LanesProps {
   /** Branches whose card waits in review. */
   reviewing: string[];
   onNew: () => void;
+  /** The open deliveries of this repository: one line each over the lanes, with their next move. */
+  deliveries: Report[];
+  /** The delivery being concluded now, if any. */
+  concluding: string | null;
+  /** Run all works here: nothing is sent or concluded meanwhile. */
+  busy: boolean;
+  /** Send a delivery to dev, or conclude it. */
+  onDelivery: (r: Report, move: DeliveryMove) => void;
 }
 
 export function LanesView(props: LanesProps) {
@@ -118,6 +127,10 @@ export function LanesView(props: LanesProps) {
         {(e) => (
           <ErrorLine>{e()}</ErrorLine>
         )}
+      </Show>
+
+      <Show when={props.repo && props.deliveries.length > 0 ? props.repo : null}>
+        {(r) => <DeliveryTracks repo={r()} deliveries={props.deliveries} concluding={props.concluding} busy={props.busy} version={props.yard} onMove={props.onDelivery} />}
       </Show>
 
       <Show when={view() === "graph" && props.repo ? props.repo : null} fallback={
