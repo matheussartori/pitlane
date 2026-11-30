@@ -2,7 +2,7 @@
 // card, with the subagents each one opens. Shown in the Terminal screen and in a dock on the
 // Board. You can write to a session while it works and stop it with Ctrl+C. A session closes
 // itself a moment after it ends, unless you talked to it.
-import { For, Show, createEffect, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
+import { For, Show, createSignal, onMount, type JSX } from "solid-js";
 import { api, type BackgroundTask, type RunMeta } from "./api";
 import { ensureTimeline, timelineOf } from "./store/timelines";
 import { agentGroups, agentSessions, backgroundOf, agentsWanting, agentsWorking, closeAll, keep, kindLabel, lastLine, live, look, refreshAgents, selectAgent, selected, sessions, since, stopAllAgents, subagentsOf, type Look, type Subagent } from "./store/agents";
@@ -228,43 +228,11 @@ function CloseEnded() {
 
 export function AgentPane(props: { onOpenRun: (id: string) => void; onContinue?: (id: string) => Promise<boolean> }) {
   const m = () => sessions().find((x) => x.id === selected()?.id) ?? null;
-  // Continue in Claude Code. A live session is stopped first (and asked once): two Claude Codes
-  // must never write the same session.
-  const [taking, setTaking] = createSignal<"ask" | "stopping" | null>(null);
-  let askTimer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(askTimer));
-  createEffect(on(() => selected()?.id, () => setTaking(null)));
-  const takeOver = async () => {
-    const mm = m();
-    if (!mm || !props.onContinue || taking() === "stopping") return;
-    if (live(mm) && taking() !== "ask") {
-      setTaking("ask");
-      clearTimeout(askTimer);
-      askTimer = setTimeout(() => taking() === "ask" && setTaking(null), 5000);
-      return;
-    }
-    const id = mm.id;
-    if (live(mm)) {
-      setTaking("stopping");
-      try {
-        await api.runStop(id);
-      } catch (e) {
-        setTaking(null);
-        toast({ tone: "fail", title: t("Could not stop it"), body: msg(e) });
-        return;
-      }
-      const until = Date.now() + 20_000;
-      while (Date.now() < until && sessions().some((x) => x.id === id && live(x))) {
-        await new Promise((r) => setTimeout(r, 300));
-        await refreshAgents().catch(() => {});
-      }
-      if (sessions().some((x) => x.id === id && live(x))) {
-        setTaking(null);
-        toast({ tone: "fail", title: t("It is still stopping"), body: t("Try again once the agent has stopped.") });
-        return;
-      }
-    }
-    setTaking(null);
+  // Resume in Claude Code: only a card's run that ended, so two Claude Codes never write the same
+  // session and nothing live (its background tasks, a delivery's closing step) is cut short.
+  const resumable = (m: RunMeta) => !live(m) && (m.kind ?? "run") === "run" && !!m.session_id;
+  const resume = async (id: string) => {
+    if (!props.onContinue) return;
     keep(id, true);
     await props.onContinue(id);
   };
@@ -284,17 +252,9 @@ export function AgentPane(props: { onOpenRun: (id: string) => void; onContinue?:
               {[since(mm()), money(mm().cost_usd)].filter(Boolean).join("  ·  ")}
             </span>
             <span class="ag-bar-fill" />
-            <Show when={props.onContinue && mm().session_id}>
-              <button
-                type="button"
-                class="btn btn-ghost"
-                data-confirm={taking() === "ask" ? "" : undefined}
-                disabled={taking() === "stopping"}
-                title={live(mm()) ? t("Stop the agent here and go on with this session in Claude Code, in a terminal tab") : t("Resume this session in Claude Code, in a terminal tab")}
-                onClick={() => void takeOver()}
-              >
-                <Icon name="spark" small />{" "}
-                {taking() === "ask" ? t("Stop it and continue?") : taking() === "stopping" ? t("Stopping…") : t("Continue in Claude Code")}
+            <Show when={props.onContinue && resumable(mm())}>
+              <button type="button" class="btn btn-ghost" title={t("Resume this session in Claude Code, in a terminal tab")} onClick={() => void resume(mm().id)}>
+                <Icon name="spark" small /> {t("Resume in Claude Code")}
               </button>
             </Show>
             <Show when={(mm().kind ?? "run") === "run"}>
