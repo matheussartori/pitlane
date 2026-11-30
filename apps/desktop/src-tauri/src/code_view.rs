@@ -27,8 +27,8 @@ pub(crate) struct CodeView {
     places: Mutex<serde_json::Value>,
     /// The folder the tab wants shown, and where (logical pixels).
     shown: Mutex<Option<(String, Rect)>>,
-    /// What the page draws over VS Code (tooltips, toasts): window rects (x, y, w, h, radius).
-    holes: Mutex<Vec<[f64; 5]>>,
+    /// What the page draws over VS Code (tooltips, toasts): window rects (x, y, w, h, radius, takes clicks).
+    holes: Mutex<Vec<[f64; 6]>>,
     next: std::sync::atomic::AtomicU32,
     /// Held while a view is looked up and made, so two callers asking for one folder at once
     /// (the tab mounting, its first resize, the prewarm) end with one view. Only ever taken off
@@ -341,10 +341,11 @@ pub(crate) async fn vscode_hide(app: tauri::AppHandle) -> CmdResult<()> {
     Ok(())
 }
 
-/// What the page draws over VS Code's area (window rects: x, y, w, h, corner radius), shown
+/// What the page draws over VS Code's area (window rects: x, y, w, h, corner radius, 1 if it takes
+/// clicks), shown
 /// through it: VS Code is a view of its own above the page, out of reach of any z-index.
 #[tauri::command]
-pub(crate) fn vscode_holes(app: tauri::AppHandle, holes: Vec<[f64; 5]>) {
+pub(crate) fn vscode_holes(app: tauri::AppHandle, holes: Vec<[f64; 6]>) {
     let state = app.state::<CodeView>();
     *state.holes.lock().unwrap() = holes;
     let shown = state.shown.lock().unwrap().clone();
@@ -362,8 +363,8 @@ fn views(state: &CodeView) -> Vec<View> {
 }
 
 /// The holes, in the coordinates of a view placed at (x, y).
-fn local_holes(state: &CodeView, x: f64, y: f64) -> Vec<[f64; 5]> {
-    state.holes.lock().unwrap().iter().map(|[hx, hy, hw, hh, r]| [hx - x, hy - y, *hw, *hh, *r]).collect()
+fn local_holes(state: &CodeView, x: f64, y: f64) -> Vec<[f64; 6]> {
+    state.holes.lock().unwrap().iter().map(|[hx, hy, hw, hh, r, c]| [hx - x, hy - y, *hw, *hh, *r, *c]).collect()
 }
 
 /// Opens a file at a line in the VS Code that is running.
