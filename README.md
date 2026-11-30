@@ -143,6 +143,7 @@ Also included:
 - **Approvals in the app.** Agent permission prompts come to Pitlane. You can allow once, for the rest of the run, or always (saved to `flow.toml`), or deny with a reason.
 - **Accounts and routing.** Use several Claude profiles and switch between them yourself. When a model hits its usage limit, the run can fall back to another model or to an API key, and the API key always asks you first.
 - **On-device dictation.** Whisper large-v3-turbo runs locally with Metal. Audio never leaves the machine.
+- **Your phone, through Telegram (opt-in).** A bot you create with @BotFather brings what a run asks you and the permissions it waits on to your phone, one topic per repository, with a button per option. Each message turns into how it ended once it is answered, there or on the Mac. From the chat you also add cards, start or queue them, approve or send back a review, message or stop a run, and switch Presence. The bot obeys one chat, paired with a code from the Mac, and stops when Pitlane closes. Set it up in Settings → Telegram or with `pit telegram`.
 - **Nothing runs after you close the app.** Quitting stops every agent and shell and pauses the merge queue.
 
 ## Architecture
@@ -289,6 +290,7 @@ brief           = true
 | Merge queue | `pit queue`, `pit enqueue <branch> [--to main]`, `pit dequeue <id>` |
 | Planning | `pit index`, `pit brief <card>`, `pit plan` |
 | Accounts | `pit accounts`, `pit account add \| login \| use` |
+| Telegram | `pit telegram`, `pit telegram token \| pair \| on \| off \| unpair` |
 | Plumbing | `pit daemon`, `pit mcp` |
 
 ## Where Pitlane keeps data
@@ -306,6 +308,7 @@ Pitlane does not write anything into your repository except `.pitlane/flow.toml`
 ├── queue.json           merge queue (survives restarts)
 ├── routing.toml         accounts and model route
 ├── trash.jsonl          what `pit clean` removed (undo for 30 days)
+├── telegram.json        the Telegram bot's token and paired chat (only you can read it)
 └── pitd.sock            daemon socket
 ```
 

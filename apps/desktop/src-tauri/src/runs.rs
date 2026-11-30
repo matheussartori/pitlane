@@ -127,6 +127,24 @@ pub(crate) async fn presence_set(config: serde_json::Value) -> CmdResult<serde_j
     blocking(move || daemon()?.presence_set(config)).await
 }
 
+/// The Telegram bot: on or off, which bot, who it obeys, what went wrong.
+#[tauri::command]
+pub(crate) async fn telegram() -> CmdResult<serde_json::Value> {
+    blocking(|| daemon()?.telegram()).await
+}
+
+/// Changes the bot's settings (enabled, token, unpair).
+#[tauri::command]
+pub(crate) async fn telegram_set(config: serde_json::Value) -> CmdResult<serde_json::Value> {
+    blocking(move || daemon()?.telegram_set(config)).await
+}
+
+/// A code that pairs the bot with your phone's chat; turns the bot on.
+#[tauri::command]
+pub(crate) async fn telegram_pair() -> CmdResult<serde_json::Value> {
+    blocking(|| daemon()?.telegram_pair()).await
+}
+
 /// Pauses or resumes one session by hand.
 #[tauri::command]
 pub(crate) async fn perf_hold(run: String, hold: bool) -> CmdResult<Changed> {

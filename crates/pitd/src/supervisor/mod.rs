@@ -139,6 +139,8 @@ pub struct Supervisor {
     pub perf: crate::perf::Perf,
     /// Presence: whether runs ask you their calls (Here) or go with their recommendation (Away).
     pub presence: crate::presence::Presence,
+    /// The Telegram bot, when you turned it on: your calls and the runs on your phone.
+    pub telegram: Arc<crate::telegram::Telegram>,
     /// How often a run waiting on your answer looks at the card again, in milliseconds.
     consult_poll_ms: AtomicU64,
     /// How long an agent may take to leave once its session was closed, in milliseconds.
@@ -199,6 +201,7 @@ impl Supervisor {
             analysing: Mutex::new(Default::default()),
             perf: crate::perf::Perf::new(&home),
             presence: crate::presence::Presence::new(&home),
+            telegram: crate::telegram::Telegram::new(&home),
             consult_poll_ms: AtomicU64::new(2_000),
             leave_ms: AtomicU64::new(LEAVE_MS),
             left_running_ms: AtomicU64::new(LEFT_RUNNING_MS),

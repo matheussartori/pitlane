@@ -48,6 +48,7 @@ const GB = 1024 ** 3;
 const perfCfg = { mode: "light", auto: true, away_minutes: 10, light_agents: 2, light_background: true };
 // Presence: here, so card 3's agent waits on a question mid-run.
 const presenceCfg = { mode: "here", auto: false, wait_minutes: 10, per_run: 3 };
+const telegramState = { enabled: true, has_token: true, token_from_env: false, bot: "pitlane_demo_bot", paired: true, paired_as: "@you", online: true, error: null as string | null, pairing: null as string | null };
 for (const q of (cards as { id: number; questions?: { run?: string; asked_at?: string }[] }[]).find((c) => c.id === 3)?.questions ?? []) {
   if (q.run) q.asked_at = new Date(Date.now() - 252_000).toISOString();
 }
@@ -98,6 +99,18 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       return { config: perfCfg } as T;
     case "perf_hold":
       return { changed: true } as T;
+    case "telegram":
+      return { ...telegramState } as T;
+    case "telegram_set": {
+      const c = (args?.config ?? {}) as { enabled?: boolean; token?: string; unpair?: boolean };
+      if (c.enabled !== undefined) telegramState.enabled = c.enabled;
+      if (c.token !== undefined) Object.assign(telegramState, { has_token: !!c.token, paired: false, paired_as: null });
+      if (c.unpair) Object.assign(telegramState, { paired: false, paired_as: null });
+      return { ...telegramState } as T;
+    }
+    case "telegram_pair":
+      telegramState.enabled = true;
+      return { code: "482913", bot: "pitlane_demo_bot", link: "https://t.me/pitlane_demo_bot?start=482913", minutes: 10 } as T;
     case "presence":
       return { config: presenceCfg, mode: presenceCfg.mode, away_minutes: perfCfg.away_minutes } as T;
     case "presence_set":

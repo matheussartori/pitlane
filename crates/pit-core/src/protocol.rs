@@ -129,6 +129,12 @@ pub enum Request {
     Presence,
     /// Changes Presence's settings: a patch of the keys to change.
     PresenceSet { config: Value },
+    /// The Telegram bot: on or off, which bot, who it obeys, what went wrong.
+    Telegram,
+    /// Changes the bot's settings: `enabled`, `token` (empty forgets it), `unpair`.
+    TelegramSet { config: Value },
+    /// A code to send the bot from the phone that pairs it (ten minutes); turns the bot on.
+    TelegramPair,
     StopAnalyses,
     Shutdown,
     /// The desktop app holds the connection while it is open; when it closes, everything the
@@ -276,6 +282,9 @@ impl Request {
             Self::Consult { .. } => "consult",
             Self::Presence => "presence",
             Self::PresenceSet { .. } => "presence_set",
+            Self::Telegram => "telegram",
+            Self::TelegramSet { .. } => "telegram_set",
+            Self::TelegramPair => "telegram_pair",
             Self::Decide { .. } => "decide",
             Self::Approvals => "approvals",
             Self::Follow { .. } => "follow",
@@ -321,6 +330,10 @@ impl Request {
             | Self::StopAll
             | Self::PerfSet { .. }
             | Self::PerfHold { .. }
+            // The bot reaches your phone and acts for you; its status holds the pairing code.
+            | Self::Telegram
+            | Self::TelegramSet { .. }
+            | Self::TelegramPair
             | Self::StopAnalyses
             | Self::Shutdown
             | Self::Hold

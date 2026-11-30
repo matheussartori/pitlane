@@ -1,9 +1,9 @@
 // Settings: the app's own preferences, the repositories it knows, and the current repository's
 // flow (its .pitlane/flow.toml, versioned with it). One section at a time, a list of sections at
 // the side, as in Linear and Raycast. Every change saves as it is made.
-import { For, Match, Show, Switch, createResource, createSignal, type JSX } from "solid-js";
+import { For, Match, Show, Switch, createResource, createSignal, onCleanup, type JSX } from "solid-js";
 import { getVersion } from "@tauri-apps/api/app";
-import { api, vscode, type FlowFile, type RepoEntry } from "./api";
+import { api, openExternal, vscode, type FlowFile, type RepoEntry, type TelegramPairing, type TelegramStatus } from "./api";
 import { Icon } from "./icons";
 import { prefs, setPrefs } from "./prefs";
 import { TERMINAL_FACES, setTerminalFace, setTerminalFont, setTerminalRender, setTerminalSide, terminalPrefs } from "./terminals/model";
@@ -13,12 +13,13 @@ import { resetLayout } from "./layout";
 import { msg, tilde } from "./format";
 
 
-type Section = "general" | "repositories" | "agents" | "accounts" | "terminal" | "code" | "shortcuts" | "about";
+type Section = "general" | "repositories" | "agents" | "accounts" | "telegram" | "terminal" | "code" | "shortcuts" | "about";
 const SECTIONS: { id: Section; label: string; icon: string }[] = [
   { id: "general", label: "General", icon: "mark" },
   { id: "repositories", label: "Repositories", icon: "folder" },
   { id: "agents", label: "Agents", icon: "run" },
   { id: "accounts", label: "Accounts", icon: "person" },
+  { id: "telegram", label: "Telegram", icon: "inbox" },
   { id: "terminal", label: "Terminal", icon: "term" },
   { id: "code", label: "Code", icon: "code" },
   { id: "shortcuts", label: "Shortcuts", icon: "search" },
@@ -107,6 +108,9 @@ export function SettingsScreen(props: {
               </Row>
             </Group>
           </Match>
+          <Match when={section() === "telegram"}>
+            <Telegram />
+          </Match>
           <Match when={section() === "terminal"}>
             <Terminal />
           </Match>
@@ -122,6 +126,125 @@ export function SettingsScreen(props: {
         </Switch>
       </div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- Telegram
+
+/** The bot that brings your calls to the phone: its token, on or off, and the chat it obeys. */
+function Telegram() {
+  const [st, { mutate, refetch }] = createResource(() => api.telegram().catch(() => null as TelegramStatus | null));
+  const [token, setToken] = createSignal("");
+  const [pairing, setPairing] = createSignal<TelegramPairing | null>(null);
+  // While a code waits to be sent, look every few seconds for the chat that sent it.
+  const timer = setInterval(() => {
+    if (!pairing()) return;
+    void api.telegram().then((s) => {
+      mutate(s);
+      if (s.paired && !s.pairing) {
+        setPairing(null);
+        toast({ tone: "done", title: t("Paired with your phone") });
+      }
+    }).catch(() => {});
+  }, 3000);
+  onCleanup(() => clearInterval(timer));
+  const fail = (title: string) => (e: unknown) => toast({ tone: "fail", title: t(title), body: msg(e) });
+  const set = (patch: Parameters<typeof api.telegramSet>[0]) => api.telegramSet(patch).then(mutate).catch(fail("Not saved"));
+  const saveToken = () => {
+    const v = token().trim();
+    if (!v) return;
+    void set({ token: v }).then(() => setToken(""));
+  };
+  const pair = () => void api.telegramPair().then((p) => { setPairing(p); void refetch(); }).catch(fail("Could not pair"));
+  const state = () => {
+    const s = st();
+    if (!s) return t("The daemon is not answering.");
+    if (!s.has_token) return t("No bot yet.");
+    if (!s.enabled) return t("Off: nothing reaches Telegram.");
+    if (s.online) return t("Connected as @{bot}.", { bot: s.bot ?? "?" });
+    return s.error ?? t("Connecting…");
+  };
+  return (
+    <>
+      <h2 class="set-title">Telegram</h2>
+      <Group note="A bot on your phone: what a run asks you, the permissions it waits on and how each one ends arrive there, and you answer, approve, start and stop from it. One topic per repository. Messages go through Telegram’s servers; nothing is sent while the bot is off, and it stops when Pitlane closes.">
+        <Row label="Bot" help={<span>{state()}</span>} for="tg-on">
+          <Toggle id="tg-on" label="Bot" on={!!st()?.enabled} onChange={(v) => void set({ enabled: v })} />
+        </Row>
+        <Row
+          label="Token"
+          for="tg-token"
+          help={
+            <Show
+              when={!st()?.token_from_env}
+              fallback={<span>{t("From PITLANE_TELEGRAM_TOKEN in the daemon’s environment.")}</span>}
+            >
+              <span>
+                {t("Make a bot with")}{" "}
+                <a href="#" onClick={(e) => { e.preventDefault(); void openExternal("https://t.me/BotFather"); }}>@BotFather</a>{" "}
+                {t("and paste its token. Kept in ~/.pitlane/telegram.json, which only you can read.")}
+              </span>
+            </Show>
+          }
+        >
+          <input
+            id="tg-token"
+            class="input input-mono set-input"
+            type="password"
+            autocomplete="off"
+            placeholder={st()?.has_token ? t("Token saved") : "123456789:AA…"}
+            value={token()}
+            onInput={(e) => setToken(e.currentTarget.value)}
+            onKeyDown={(e) => e.key === "Enter" && saveToken()}
+            disabled={st()?.token_from_env}
+          />
+          <button type="button" class="btn" disabled={!token().trim()} onClick={saveToken}>
+            {t("Save")}
+          </button>
+        </Row>
+        <Row
+          label="Your phone"
+          help={
+            <Show when={st()?.paired} fallback={<span>{t("The bot obeys one chat: yours, paired with a code. Anyone else gets no answer.")}</span>}>
+              <span>{t("Paired with {who}.", { who: st()?.paired_as ?? t("a chat") })}</span>
+            </Show>
+          }
+        >
+          <Show
+            when={st()?.paired}
+            fallback={
+              <button type="button" class="btn" disabled={!st()?.has_token} onClick={pair}>
+                {t("Pair")}
+              </button>
+            }
+          >
+            <button type="button" class="btn" onClick={pair}>
+              {t("Pair another")}
+            </button>
+            <button type="button" class="btn" onClick={() => void set({ unpair: true })}>
+              {t("Unpair")}
+            </button>
+          </Show>
+        </Row>
+        <Show when={pairing()}>
+          {(p) => (
+            <Row
+              label="Pairing code"
+              help={
+                <span>
+                  {t("Open the link on your phone and press Start, or send @{bot} this message. It works for {n} minutes.", { bot: p().bot, n: p().minutes })}
+                </span>
+              }
+            >
+              <code class="set-code">/start {p().code}</code>
+              <button type="button" class="btn" onClick={() => void openExternal(p().link)}>
+                <Icon name="external" small /> {t("Open in Telegram")}
+              </button>
+            </Row>
+          )}
+        </Show>
+      </Group>
+    </>
   );
 }
 

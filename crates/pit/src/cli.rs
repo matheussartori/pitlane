@@ -163,6 +163,11 @@ pub enum Cmd {
     Say { run: String, text: String },
     /// Stop a run: the agent ends its current step cleanly.
     Stop { run: String },
+    /// The Telegram bot: your calls and the runs on your phone. Without a subcommand, its status.
+    Telegram {
+        #[command(subcommand)]
+        cmd: Option<TelegramCmd>,
+    },
     /// Continue a finished or stopped run in the same session.
     Resume {
         run: String,
@@ -308,4 +313,19 @@ mod tests {
             assert!(!open(no), "{no:?}");
         }
     }
+}
+
+#[derive(Subcommand)]
+pub enum TelegramCmd {
+    /// Give the bot's token (from @BotFather), read from standard input so it stays out of
+    /// your shell history. PITLANE_TELEGRAM_TOKEN in the daemon's environment also works.
+    Token,
+    /// A code to send the bot from your phone; pairs that chat and turns the bot on.
+    Pair,
+    /// Turn the bot on.
+    On,
+    /// Turn the bot off: nothing reaches Telegram.
+    Off,
+    /// Forget the paired chat.
+    Unpair,
 }

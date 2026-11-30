@@ -290,6 +290,8 @@ impl Supervisor {
         if self.closing.swap(true, Ordering::SeqCst) {
             return std::future::pending().await;
         }
+        // The bot says goodbye and stops listening before anything else goes.
+        self.telegram.close().await;
         if tokio::time::timeout(runs::DAEMON_CLOSES_WITHIN, self.stop_everything()).await.is_err() {
             eprintln!("pitd: closing took longer than {} s; ending anyway", runs::DAEMON_CLOSES_WITHIN.as_secs());
         }

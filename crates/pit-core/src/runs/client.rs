@@ -237,6 +237,21 @@ impl Client {
         self.request(&Request::PresenceSet { config })
     }
 
+    /// The Telegram bot's status.
+    pub fn telegram(&mut self) -> Result<Value> {
+        self.request(&Request::Telegram)
+    }
+
+    /// Changes the bot's settings (`enabled`, `token`, `unpair`); the answer is its status.
+    pub fn telegram_set(&mut self, config: Value) -> Result<Value> {
+        self.request(&Request::TelegramSet { config })
+    }
+
+    /// A pairing code for the bot (`code`, `link`, `bot`, `minutes`); turns it on.
+    pub fn telegram_pair(&mut self) -> Result<Value> {
+        self.request(&Request::TelegramPair)
+    }
+
     /// Asks the person a call for run `run` (its `ask` tool); what the agent should read back.
     pub fn consult(&mut self, run: &str, question: crate::cards::NewQuestion, costly: bool) -> Result<String> {
         let v = self.request(&Request::Consult { run: run.into(), question, costly })?;

@@ -44,6 +44,8 @@ fn config_path(home: &Path) -> PathBuf {
 pub struct Presence {
     home: PathBuf,
     cfg: Mutex<PresenceConfig>,
+    /// When you last did something in Pitlane away from the Mac (its Telegram bot).
+    remote: Mutex<Option<std::time::Instant>>,
 }
 
 impl Presence {
@@ -52,7 +54,7 @@ impl Presence {
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
-        Self { home: home.to_owned(), cfg: Mutex::new(cfg) }
+        Self { home: home.to_owned(), cfg: Mutex::new(cfg), remote: Mutex::new(None) }
     }
 
     pub fn config(&self) -> PresenceConfig {
@@ -92,7 +94,14 @@ impl Presence {
         if !cfg.auto {
             return cfg.mode;
         }
-        effective_for(crate::perf::idle_seconds(), away_minutes)
+        // Answering from the phone is being here as much as typing on the Mac.
+        let remote = self.remote.lock().unwrap().map_or(f64::INFINITY, |t| t.elapsed().as_secs_f64());
+        effective_for(crate::perf::idle_seconds().min(remote), away_minutes)
+    }
+
+    /// You did something through the bot: with "Switch by itself", that counts as being here.
+    pub fn seen_remotely(&self) {
+        *self.remote.lock().unwrap() = Some(std::time::Instant::now());
     }
 
     /// The settings and the mode in force, for the screens.

@@ -838,6 +838,21 @@ export interface PresenceConfig {
   /** Questions one run may ask you. */
   per_run: number;
 }
+/** The Telegram bot, as the daemon sees it. */
+export type TelegramStatus = {
+  enabled: boolean;
+  has_token: boolean;
+  token_from_env: boolean;
+  bot: string | null;
+  paired: boolean;
+  paired_as: string | null;
+  online: boolean;
+  error: string | null;
+  pairing: string | null;
+};
+
+export type TelegramPairing = { code: string; bot: string; link: string; minutes: number };
+
 export interface PresenceSnapshot {
   config: PresenceConfig;
   /** The mode in force now (with auto, it follows whether you use the Mac). */
@@ -974,6 +989,9 @@ export const api = {
   perfSet: (config: Partial<PerfConfig>) => invoke<{ config: PerfConfig }>("perf_set", { config }),
   presence: () => invoke<PresenceSnapshot>("presence"),
   presenceSet: (config: Partial<PresenceConfig>) => invoke<PresenceSnapshot>("presence_set", { config }),
+  telegram: () => invoke<TelegramStatus>("telegram"),
+  telegramSet: (config: { enabled?: boolean; token?: string; unpair?: boolean }) => invoke<TelegramStatus>("telegram_set", { config }),
+  telegramPair: () => invoke<TelegramPairing>("telegram_pair"),
   perfHold: (run: string, hold: boolean) => invoke<{ changed: boolean }>("perf_hold", { run, hold }),
   /** Sibling repositories this project also works in (flow.toml's [project] repos). */
   projectRepos: (path: string) => invoke<string[]>("project_repos", { path }),

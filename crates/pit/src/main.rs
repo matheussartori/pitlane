@@ -8,7 +8,7 @@ use clap::Parser;
 use pit_core::Repo;
 
 use cli::{AccountCmd, Cli, Cmd};
-use cmd::{accounts, cards, lanes, review, runs};
+use cmd::{accounts, cards, lanes, review, runs, telegram};
 use term::{FAIL, claude_bin, paint_err};
 
 mod cli;
@@ -91,6 +91,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Log { run, follow } => runs::log(run, follow),
         Cmd::Say { run, text } => runs::say(run, text),
         Cmd::Stop { run } => runs::stop(run),
+        Cmd::Telegram { cmd } => telegram::telegram(cmd),
         Cmd::Card(c) => cards::card(&repo()?, c),
         Cmd::New { branch, no_fetch, no_setup, card, json } => lanes::new(&repo()?, branch, no_fetch, no_setup, card, json),
         Cmd::Ship { branch, to, yes, no_fetch } => lanes::ship(&repo()?, branch, to.as_deref(), yes, !no_fetch),

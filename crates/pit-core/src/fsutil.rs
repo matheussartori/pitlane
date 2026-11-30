@@ -15,6 +15,17 @@ use anyhow::{Context, Result, bail};
 /// No fsync: on macOS it is a full flush of the disk's cache, tens of milliseconds a write, and
 /// cards are written all the time; these files are Pitlane's state, not its only copy of work.
 pub fn write_atomic(path: &Path, bytes: impl AsRef<[u8]>) -> Result<()> {
+    write_atomic_mode(path, bytes.as_ref(), 0o666)
+}
+
+/// `write_atomic` for a file only you may read (a secret, such as a bot's token): it is never on
+/// disk with wider permissions, not even half-written.
+pub fn write_private(path: &Path, bytes: impl AsRef<[u8]>) -> Result<()> {
+    write_atomic_mode(path, bytes.as_ref(), 0o600)
+}
+
+fn write_atomic_mode(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir).with_context(|| format!("could not create {}", dir.display()))?;
@@ -27,7 +38,7 @@ pub fn write_atomic(path: &Path, bytes: impl AsRef<[u8]>) -> Result<()> {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let written = (|| {
-        let mut f = std::fs::File::create(&tmp)?;
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(&tmp)?;
         f.write_all(bytes.as_ref())?;
         std::fs::rename(&tmp, path)
     })();

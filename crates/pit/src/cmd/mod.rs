@@ -12,6 +12,7 @@ pub mod cards;
 pub mod lanes;
 pub mod review;
 pub mod runs;
+pub mod telegram;
 mod yard;
 
 /// Pitlane's own home (`$PITLANE_HOME`, else ~/.pitlane).

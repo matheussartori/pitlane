@@ -12,6 +12,7 @@ mod peer;
 pub mod perf;
 pub mod presence;
 pub mod supervisor;
+pub mod telegram;
 mod temps;
 
 use std::os::unix::fs::PermissionsExt;
@@ -52,6 +53,7 @@ pub async fn serve(cfg: Config) -> Result<()> {
     sup.start_perf();
     let recovered = sup.recover()?;
     sup.start_housekeeping();
+    sup.telegram.start(&sup);
     eprintln!("pitd: listening on {} ({recovered} interrupted run(s) recovered)", sock.display());
     // Asked to end (kill, a closed terminal, Ctrl+C), it stops what it started first: agents are
     // in groups of their own and would otherwise go on with nobody watching.
@@ -253,7 +255,7 @@ fn reply(r: impl Serialize) -> Result<Value> {
     Ok(serde_json::to_value(r)?)
 }
 
-async fn handle(sup: &Arc<Supervisor>, req: Request) -> Result<Value> {
+pub(crate) async fn handle(sup: &Arc<Supervisor>, req: Request) -> Result<Value> {
     let ok = || reply(Done { ok: true });
     match req {
         Request::Ping => reply(Pong { ok: true, version: env!("CARGO_PKG_VERSION").into(), pid: std::process::id(), protocol: protocol::fingerprint() }),
@@ -324,6 +326,9 @@ async fn handle(sup: &Arc<Supervisor>, req: Request) -> Result<Value> {
             sup.presence.set(&config)?;
             Ok(sup.presence.snapshot(sup.perf.config().away_minutes))
         }
+        Request::Telegram => Ok(sup.telegram.status()),
+        Request::TelegramSet { config } => sup.telegram.set(&config),
+        Request::TelegramPair => sup.telegram.pair().await,
         Request::Consult { run, question, costly } => Ok(json!({ "text": sup.consult(run_arg(&run)?, question, costly).await })),
         Request::StopAnalyses => reply(Stopped { stopped: sup.stop_where(|m| m.kind == pit_core::runs::SessionKind::Analysis) }),
         // Taken by the connection itself, which answers only once everything has stopped.
