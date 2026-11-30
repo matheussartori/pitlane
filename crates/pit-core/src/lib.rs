@@ -13,6 +13,7 @@ pub mod fsutil;
 pub mod index;
 pub mod language;
 pub mod git;
+pub mod graph;
 pub mod lanes;
 pub mod plan;
 pub mod prefs;

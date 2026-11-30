@@ -80,6 +80,14 @@ pub struct StartOpts {
 /// What a person decides about a card in review.
 pub use pit_core::protocol::ReviewAction;
 
+/// How concluding a delivery ends (see `Request::Conclude`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Concluding {
+    pub keep_open: bool,
+    pub clean: Option<bool>,
+    pub sync: Option<bool>,
+}
+
 /// What the daemon holds for a run while its process lives.
 struct Live {
     meta: RunMeta,

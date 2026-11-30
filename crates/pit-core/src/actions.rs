@@ -695,6 +695,89 @@ pub fn execute_clean(repo: &Repo, plan: &CleanPlan) -> Result<Vec<CleanOutcome>>
         .collect())
 }
 
+/// Lane `branch` goes once all of it is in local `into` (a card landed there): its worktree and
+/// local branch, recorded so Lanes can bring it back. Its remote branch stays. Nothing goes when
+/// the branch is a stage, is checked out in the main worktree, or its worktree has changes.
+/// Answers whether it went.
+pub fn drop_merged_lane(repo: &Repo, branch: &str, into: &str) -> Result<bool> {
+    let flow = &repo.flow.flow;
+    if branch == into || flow.is_trunk(branch) {
+        return Ok(false);
+    }
+    let Some(sha) = repo.git.rev_parse(&format!("refs/heads/{branch}"))? else { return Ok(false) };
+    if repo.git.rev_parse(&format!("refs/heads/{into}"))?.is_none() || !repo.git.is_ancestor(&sha, &format!("refs/heads/{into}"))? {
+        return Ok(false);
+    }
+    let wt = repo.worktrees()?.into_iter().find(|w| w.branch.as_deref() == Some(branch));
+    if let Some(w) = &wt
+        && (w.is_main || (!w.prunable && dirty_count(&repo.git.at(&w.path))? > 0))
+    {
+        return Ok(false);
+    }
+    let item = CleanItem {
+        branch: branch.to_owned(),
+        sha,
+        local: true,
+        how: Some(Landed::Ancestor),
+        worktree: wt.filter(|w| !w.prunable).map(|w| w.path),
+        remote_sha: None,
+        delete_remote: false,
+    };
+    let out = execute_clean(repo, &CleanPlan { items: vec![item], skipped: Vec::new() })?;
+    match out.into_iter().next().and_then(|o| o.error) {
+        Some(e) => bail!(e),
+        None => Ok(true),
+    }
+}
+
+/// How bringing production into integration went in one repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", tag = "kind")]
+pub enum StageSync {
+    /// Integration has all of production already.
+    Already,
+    /// Production was merged into integration and pushed.
+    Merged { sha: String },
+    /// The merge conflicts in these files: nothing was pushed.
+    Conflict { files: Vec<String> },
+    /// The flow has no integration stage, or the remote lacks one of them.
+    NoStage,
+}
+
+/// Merges the remote's production into its integration (main into dev) by plumbing, never
+/// touching a checkout, and pushes it: after a delivery reaches production, both match again.
+pub fn sync_stages(repo: &Repo) -> Result<StageSync> {
+    let flow = &repo.flow.flow;
+    let Some(integ) = flow.integration().map(str::to_owned) else { return Ok(StageSync::NoStage) };
+    repo.fetch()?;
+    let (Some(prod_sha), Some(integ_sha)) = (repo.remote_sha(&flow.production)?, repo.remote_sha(&integ)?) else {
+        return Ok(StageSync::NoStage);
+    };
+    if repo.git.is_ancestor(&prod_sha, &integ_sha)? {
+        return Ok(StageSync::Already);
+    }
+    let (code, out, err) = repo.git.raw(&["merge-tree", "--write-tree", "--name-only", &integ_sha, &prod_sha])?;
+    let mut lines = out.lines();
+    let tree = match code {
+        0 => lines.next().map(str::to_owned).context("git merge-tree wrote no tree")?,
+        1 => {
+            lines.next();
+            return Ok(StageSync::Conflict { files: lines.take_while(|l| !l.is_empty()).map(str::to_owned).collect() });
+        }
+        _ => bail!("git merge-tree failed: {}", err.trim()),
+    };
+    let msg = format!("Merge {} into {integ}", flow.production);
+    let merge = repo.git.run(&["commit-tree", &tree, "-p", &integ_sha, "-p", &prod_sha, "-m", &msg])?;
+    let remote = &flow.remote;
+    // First parent is the remote tip read above: a fast-forward, refused if it moved meanwhile.
+    repo.git
+        .run(&["push", "--quiet", remote, &format!("{merge}:refs/heads/{integ}")])
+        .with_context(|| format!("could not push to {remote}/{integ}"))?;
+    let _ = repo.git.run(&["update-ref", &repo.remote_ref(&integ), &merge]);
+    let _ = fast_forward_local(repo, &integ, &merge);
+    Ok(StageSync::Merged { sha: merge })
+}
+
 #[derive(Debug, Serialize)]
 pub struct UndoReport {
     pub branch: String,

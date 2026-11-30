@@ -1,6 +1,7 @@
 // The Lanes screen: every lane grouped by who acts next, each with its place on the track
 // (local, remote, integration, production). The Tower is the same lanes, compact, for the other screens.
-import { For, Index, Show, createEffect, type JSX } from "solid-js";
+import { For, Index, Show, createEffect, createSignal, type JSX } from "solid-js";
+import { ProjectGraphView } from "./graph";
 import { isLive, isOpenJob, isStandingStop, type Lane, type RunMeta, type ShipJob, type Yard } from "./api";
 import { ago, clock, elapsed } from "./format";
 import { Icon } from "./icons";
@@ -10,6 +11,8 @@ import { Grip, TOWER_W } from "./layout";
 import { lang, plural, t, tx } from "./i18n";
 
 interface LanesProps {
+  /** The repository open: the graph reads its project. */
+  repo: string | null;
   yard: Yard | null;
   fetching: boolean;
   error: string | null;
@@ -56,6 +59,12 @@ export function LanesView(props: LanesProps) {
   /** Lanes ready for production that are not in line yet. */
   const readyForMain = () =>
     (props.yard?.lanes ?? []).filter((l) => queuedGroup(l, props.jobs, props.reviewing) === "release");
+  // The table or the graph of every repository; the choice is kept.
+  const [view, setView] = createSignal<"table" | "graph">(((import.meta.env.DEV && new URLSearchParams(location.search).get("view")) || localStorage.getItem("pitlane.lanes.view")) === "graph" ? "graph" : "table");
+  const pickView = (v: "table" | "graph") => {
+    setView(v);
+    localStorage.setItem("pitlane.lanes.view", v);
+  };
 
   return (
     <div class="lanes">
@@ -78,6 +87,14 @@ export function LanesView(props: LanesProps) {
           )}
         </Show>
         <span class="spacer" />
+        <div class="seg" role="group" aria-label={t("View")}>
+          <button type="button" aria-pressed={view() === "table"} onClick={() => pickView("table")}>
+            {t("Table")}
+          </button>
+          <button type="button" aria-pressed={view() === "graph"} onClick={() => pickView("graph")} title={t("Every repository of the project: each delivery, its cards' lanes and the stages, and the branches outside any delivery")}>
+            {t("Graph")}
+          </button>
+        </div>
         <button
           type="button"
           class="btn btn-ghost"
@@ -103,6 +120,7 @@ export function LanesView(props: LanesProps) {
         )}
       </Show>
 
+      <Show when={view() === "graph" && props.repo ? props.repo : null} fallback={
       <Show when={props.yard} fallback={<Show when={!props.error}><Skeleton /></Show>}>
         {(y) => (
           <Show when={y().lanes.length > 0} fallback={<Empty base={y().production} onNew={props.onNew} />}>
@@ -162,6 +180,9 @@ export function LanesView(props: LanesProps) {
             </table>
           </Show>
         )}
+      </Show>
+      }>
+        {(r) => <ProjectGraphView repo={r()} version={props.yard} />}
       </Show>
 
       <Show when={props.yard && props.yard.only_in_integration.length > 0 ? props.yard : null}>

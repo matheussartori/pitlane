@@ -14,6 +14,12 @@ pub(crate) async fn yard(path: String, fetch: bool) -> CmdResult<Yard> {
     blocking(move || lanes::yard(&open(&path)?, YardOptions { fetch, github: fetch })).await
 }
 
+/// Every repository of the project with its deliveries and branches, for Lanes' graph.
+#[tauri::command]
+pub(crate) async fn project_graph(path: String, fetch: bool) -> CmdResult<pit_core::graph::Graph> {
+    blocking(move || pit_core::graph::project(&open(&path)?, &default_homes().1, fetch)).await
+}
+
 #[tauri::command]
 pub(crate) async fn new_lane(path: String, branch: String) -> CmdResult<NewReport> {
     // The flow's setup command runs watched: in a group of its own, under a limit, ended when the app quits.

@@ -180,6 +180,10 @@ impl Supervisor {
                 continue;
             }
             seen.push(rr.root.clone());
+            // The run left nothing there and its lane went: nothing to land.
+            if rr.git.rev_parse(&format!("refs/heads/{}", l.branch))?.is_none() {
+                continue;
+            }
             let target = c
                 .target
                 .clone()
@@ -336,6 +340,28 @@ impl Supervisor {
         let _ = cards::note(&r, card, "pitlane", &format!("{} did not land in {}{place}: {e:#}", job.branch, job.target));
     }
 
+    /// Card `card` landed `lane` in lane `into` and is done: the lane goes in every repository of
+    /// the project where all of it is in `into` (flow `[delivery] drop_landed`), and the card says
+    /// so. A stage keeps it: the delivery's cleanup takes it once it is in production.
+    pub(super) fn drop_landed_lane(&self, repo: &Path, card: u32, lane: &str, into: &str) {
+        let Ok(r) = self.repo(repo) else { return };
+        if r.flow.flow.is_trunk(into) || !r.flow.delivery.drop_landed {
+            return;
+        }
+        let done = cards::list(&r).ok().and_then(|(all, _)| all.into_iter().find(|c| c.id == card)).is_some_and(|c| c.state == CardState::Done);
+        let busy = self.live().values().any(|l| l.meta.repo == r.root && l.meta.card == card);
+        if !done || busy {
+            return;
+        }
+        let (lane, into) = (lane.to_owned(), into.to_owned());
+        tokio::task::spawn_blocking(move || {
+            let gone = pit_core::delivery::drop_landed(&r, &lane, &into);
+            if !gone.is_empty() {
+                let _ = cards::note(&r, card, "pitlane", &format!("{lane} is all in {into}, so it went, with its worktree, in {} (Lanes › Undo brings it back).", gone.join(", ")));
+            }
+        });
+    }
+
     /// Ships queued jobs one at a time, oldest first, forever.
     async fn run_queue(self: Arc<Self>) {
         use pit_core::queue::{JobState, Outcome};
@@ -383,6 +409,7 @@ impl Supervisor {
             }
             if let Ok((Outcome::Shipped { .. }, Some(card))) = &result {
                 self.reopen_unfinished(&job.repo, *card);
+                self.drop_landed_lane(&job.repo, *card, &job.branch, &job.target);
             }
             if let (Err(e), Some(card)) = (&result, job.card) {
                 self.note_failed_landing(&job, card, e);

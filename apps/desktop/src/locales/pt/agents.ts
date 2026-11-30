@@ -237,4 +237,6 @@ export default {
   "it did not pass": "não passou",
   "a card is being worked in it": "há um card sendo trabalhado nela",
   "it was stopped": "foi parado",
+  "Clean up@step": "Limpar",
+  "Sync the stages@step": "Sincronizar os estágios",
 } as Record<string, string>;

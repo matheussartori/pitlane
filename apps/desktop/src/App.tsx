@@ -3,7 +3,7 @@ import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup, on
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { systemNotify } from "./notify";
-import { NEEDS_API_KEY, api, isLive, onRun, type Lane, type Report, type RepoEntry, type RunMeta, type Settings, isOpenJob } from "./api";
+import { NEEDS_API_KEY, api, dictation, isLive, onRun, type Lane, type Report, type RepoEntry, type RunMeta, type Settings, isOpenJob } from "./api";
 import { AccountsSheet } from "./accounts";
 import { LedgerView } from "./ledger";
 import { PerformanceView } from "./performance";
@@ -28,6 +28,7 @@ import { SettingsScreen } from "./settings";
 import { ReportsView } from "./reports";
 import { loadPrefs, prefs } from "./prefs";
 import { CleanSheet, ConcludeSheet, NewLaneSheet, ProjectSheet, RunAllSheet, ShipSheet } from "./sheets";
+import type { DeliveryMove } from "./deliveries";
 import { ScreenBoundary, Toasts, dismissable, installTips, toast } from "./ui";
 import { TOWER_W } from "./layout";
 import { plural, t } from "./i18n";
@@ -48,7 +49,7 @@ export type SheetState =
   /** `cards`: questions from cards analysed on their own (not Run all's). */
   | { kind: "questions"; cards?: number[] }
   | { kind: "run-all"; ids: number[] }
-  | { kind: "conclude" }
+  | { kind: "conclude"; id?: string; move?: DeliveryMove }
   | null;
 
 /** How a delivery is concluded, as chosen on the Board. */
@@ -63,6 +64,12 @@ export interface ConcludeChoice {
   before: string;
   /** What the closing session does once everything is in; empty: nothing. */
   instructions: string;
+  /** It stays open once it got there: sent to dev to try it. */
+  keepOpen?: boolean;
+  /** Once in production: its branches and worktrees go, in every repository. */
+  clean?: boolean;
+  /** Once in production: production goes into integration. */
+  sync?: boolean;
   /** How many branches were pending when the sheet closed. */
   pending: number;
 }
@@ -182,6 +189,7 @@ export default function App() {
 
   // The Board offers to conclude the open deliveries, so it reads them too.
   createEffect(on([tab, repo], ([t]) => (t === "reports" || t === "board") && void loadReports()));
+  createEffect(() => dictation.setRepo(repo() ?? null));
 
   /** A file of a lane (its worktree) or of the repository, in the Code screen. */
   function codeFile(branch: string | null | undefined, file: string) {
@@ -276,7 +284,7 @@ export default function App() {
     if (c.to.length || (c.merge && c.pending > 0) || c.before || c.instructions)
       toast({
         tone: "info",
-        title: t("Concluding the delivery into {branch}", { branch }),
+        title: c.keepOpen ? t("Sending {branch} to {to}", { branch, to }) : t("Concluding the delivery into {branch}", { branch }),
         body: c.before
           ? c.to.length
             ? t("Claude does what must pass first until it passes, then {branch} goes into {to}. Follow it in Terminal › Agents and Lanes.", { branch, to })
@@ -288,7 +296,11 @@ export default function App() {
               : t("Claude does what you asked for the end. Follow it in Terminal › Agents."),
       });
     try {
-      const out = await api.deliveryClose(r.repo, r.id, c.targets, c.merge, c.before, c.instructions);
+      const out = await api.deliveryClose(r.repo, r.id, c.targets, c.merge, c.before, c.instructions, { keepOpen: c.keepOpen, clean: c.clean, sync: c.sync });
+      if (c.keepOpen) {
+        toast({ tone: "done", title: c.to.length ? t("{branch} is in {to}; the delivery stays open", { branch, to }) : t("Nothing to send: {branch} is all there already", { branch }) });
+        return;
+      }
       const failed = out.finish != null && !out.finish.ok;
       const merged = out.finish?.merged?.length ?? 0;
       const went = [out.finish?.shipped ?? []].flat();
@@ -964,6 +976,7 @@ export default function App() {
                 </Match>
                 <Match when={tab() === "lanes"}>
                   <LanesView
+                    repo={repo() ?? null}
                     yard={yard()}
                     fetching={fetching()}
                     error={error()}
@@ -1040,9 +1053,9 @@ export default function App() {
                     onStartDev={(ids) => (void loadReports(), setSheet({ kind: "run-all", ids }))}
                     onFinish={() => void finishBatch()}
                     onStopAll={stopRunAll}
-                    deliveries={openDeliveries().length}
-                    concluding={concluding() != null}
-                    onConclude={() => setSheet({ kind: "conclude" })}
+                    deliveries={openDeliveries()}
+                    concluding={concluding()}
+                    onDelivery={(r, move) => setSheet({ kind: "conclude", id: r.id, move })}
                     phase={phase()}
                     queued={queue()}
                     share={agentShare()}
@@ -1136,6 +1149,8 @@ export default function App() {
                 stages={[yard()?.integration, yard()?.production ?? "main"].filter((x): x is string => !!x)}
                 yard={yard()?.lanes ?? []}
                 selected={selected()}
+                id={(sheet() as { id?: string }).id}
+                move={(sheet() as { move?: DeliveryMove }).move}
                 onClose={() => setSheet(null)}
                 onConclude={(c) => {
                   setSheet(null);

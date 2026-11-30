@@ -346,6 +346,20 @@ impl Supervisor {
         // so nobody is told it stopped.
         let goes_on = super::open_repo(&settled.repo, &home)
             .is_ok_and(|r| super::autopilot::goes_on(&settled, r.flow.run.max_turns));
+        // The related repositories the work never touched keep no branch of it.
+        if state == RunState::Done && !goes_on && !settled.related.is_empty() {
+            let (m, h) = (settled.clone(), home.clone());
+            let gone = tokio::task::spawn_blocking(move || {
+                let Ok(r) = super::open_repo(&m.repo, &h) else { return Vec::new() };
+                let into = cards::get(&r, m.card).ok().and_then(|c| c.target);
+                pit_core::related::prune_untouched(&r, &m.related, into.as_deref())
+            })
+            .await
+            .unwrap_or_default();
+            if !gone.is_empty() {
+                self.emit(&id, RunEvent::Note { text: format!("{} had no changes in {}, so it went there (Lanes › Undo brings it back)", settled.branch, gone.join(", ")) });
+            }
+        }
         let card_result = tokio::task::spawn_blocking(move || settle_card(&settled, &home, true)).await?;
         // Said while the run is still live: once it leaves the list, nothing more is recorded.
         match &card_result {

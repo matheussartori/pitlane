@@ -1744,3 +1744,52 @@ dialog.viewer:focus { outline: none; }
 @keyframes viewer-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .viewer-hint, .viewer-note { animation: none; } }
 .field-help[data-tone="fail"] { color: var(--color-fail); }
+
+/* Board: the open deliveries as tracks, one row per repository of the project. */
+.dtracks { display: grid; gap: var(--space-xs); }
+.dtrack { display: grid; gap: var(--space-2xs); padding: var(--space-xs) var(--space-sm); background: var(--color-paper-2); border-radius: var(--radius-lg); }
+.dtrack-head { display: flex; align-items: center; gap: var(--space-xs); min-height: var(--control-h); color: var(--color-ink-2); }
+.dtrack-branch { font: var(--weight-regular) var(--text-md)/1.3 var(--font-mono); color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dtrack-meta { font-size: var(--text-xs); color: var(--color-muted); white-space: nowrap; }
+.dtrack-busy { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); color: var(--color-muted); }
+.dtrack-act[data-next] .icon { color: var(--color-accent); }
+.dtrack-act[data-next] { color: var(--color-ink); }
+.dtrack-grid { display: grid; grid-template-columns: minmax(96px, max-content) minmax(0, calc(var(--stops) * 120px)); column-gap: var(--space-md); row-gap: var(--space-3xs); align-items: start; }
+.dtrack-loading { min-height: 48px; }
+.dtrack-repo { font: var(--weight-regular) var(--text-xs)/1 var(--font-mono); padding-top: 5px; color: var(--color-ink-2); white-space: nowrap; }
+.dtrack-rail.rail-head > span { font-size: var(--text-xs); color: var(--color-muted); font-family: var(--font-mono); }
+
+/* Concluding: what each repository of the project does. */
+.conclude-repos { list-style: none; margin: 0 0 var(--space-xs); padding: 0; display: grid; gap: var(--space-3xs); }
+.conclude-repos li { display: grid; grid-template-columns: minmax(120px, max-content) minmax(0, 1fr); gap: var(--space-sm); align-items: baseline; }
+.conclude-repo { font: var(--weight-regular) var(--text-sm)/1.4 var(--font-mono); color: var(--color-ink); }
+
+/* Lanes › Graph: each stop a stack, one layer per repository. */
+.pgraph { display: grid; gap: var(--space-md); align-content: start; }
+.pgraph-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-lg); font-size: var(--text-xs); color: var(--color-muted); }
+.pgraph-layers b { font-family: var(--font-mono); font-weight: var(--weight-regular); color: var(--color-ink-2); }
+.pgraph-keys { display: inline-flex; flex-wrap: wrap; gap: var(--space-sm); }
+.pgraph-key, .gloose-cell { display: inline-flex; align-items: center; gap: var(--space-2xs); }
+.pgraph-key i, .gloose-cell i { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.dgraph { display: grid; gap: var(--space-2xs); padding: var(--space-sm) var(--space-md); background: var(--color-paper-2); border-radius: var(--radius-lg); }
+.dgraph:not([data-open]) { opacity: .72; }
+.dgraph-head { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; }
+.dgraph-branch { font: var(--weight-regular) var(--text-md)/1.3 var(--font-mono); color: var(--color-ink); }
+.dgraph-meta { font-size: var(--text-xs); color: var(--color-muted); }
+.dgraph-svg { width: 100%; height: auto; overflow: visible; }
+.g-edge { fill: none; stroke: var(--color-rule-strong); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.g-edge[data-on] { stroke: var(--color-ink-2); stroke-dasharray: none; }
+.g-label { font: var(--weight-regular) 12.5px var(--font-body); fill: var(--color-ink-2); }
+.g-mono { font-family: var(--font-mono); }
+.g-sub { font: var(--weight-regular) 11.5px var(--font-body); fill: var(--color-muted); }
+.g-cell { stroke-width: 1.5; }
+.g-cell[data-s="done"], .pgraph-key[data-s="done"] i, .gloose-cell[data-s="done"] i { fill: var(--color-done); background: var(--color-done); stroke: var(--color-paper-2); }
+.g-cell[data-s="work"], .pgraph-key[data-s="work"] i, .gloose-cell[data-s="work"] i { fill: var(--color-paper-2); background: var(--color-paper-2); stroke: var(--color-run); box-shadow: inset 0 0 0 1.5px var(--color-run); }
+.g-cell[data-s="empty"], .pgraph-key[data-s="empty"] i, .gloose-cell[data-s="empty"] i { fill: var(--color-paper-3); background: var(--color-paper-3); stroke: var(--color-rule-strong); box-shadow: inset 0 0 0 1.5px var(--color-rule-strong); }
+.g-cell[data-s="none"], .pgraph-key[data-s="none"] i, .gloose-cell[data-s="none"] i { fill: transparent; stroke: var(--color-muted); stroke-dasharray: 2 2; outline: 1.5px dashed var(--color-muted); outline-offset: -1.5px; }
+.g-cell[data-s="fail"], .pgraph-key[data-s="fail"] i, .gloose-cell[data-s="fail"] i { fill: var(--color-fail); background: var(--color-fail); stroke: var(--color-paper-2); }
+.gloose { display: grid; gap: var(--space-xs); }
+.gloose-grid { display: grid; grid-template-columns: minmax(180px, max-content) repeat(var(--repos), minmax(120px, 1fr)); column-gap: var(--space-md); row-gap: var(--space-2xs); font-size: var(--text-xs); color: var(--color-ink-2); }
+.gloose-repo { font-family: var(--font-mono); color: var(--color-muted); }
+.gloose-branch { font: var(--weight-regular) var(--text-sm)/1.4 var(--font-mono); color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gloose-cell[data-s="none"] { color: var(--color-muted); }

@@ -321,6 +321,8 @@ export const STEP: Record<StepWhat, string> = {
   ship: "Ship",
   lane: "Merge into lane",
   closing: "When it is all done",
+  clean: "Clean up",
+  sync: "Sync the stages",
 };
 
 export function since(m: RunMeta): string {

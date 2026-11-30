@@ -378,7 +378,63 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
           { branch: "pit/15-lane-colors", card: 15, title: "Lane colors follow the stage" },
         ],
         to: (args as { targets: string[] }).targets,
+        repos: [
+          { name: "demo", root: "/Users/you/Projects/demo", exists: true, lanes: [{ branch: "pit/12-quota-bar", card: 12 }], to: (args as { targets: string[] }).targets },
+          { name: "demo-games", root: "/Users/you/Projects/demo-games", exists: true, lanes: [], to: (args as { targets: string[] }).targets },
+          { name: "demo-art", root: "/Users/you/Projects/demo-art", exists: true, lanes: [], to: [] },
+        ],
       } as T;
+    case "delivery_track":
+      await new Promise((r) => setTimeout(r, 200));
+      return {
+        id: (args as { id: string }).id,
+        branch: "feat/sprint-24",
+        stages: ["dev", "main"],
+        sent: [{ to: "dev", at: Math.floor(Date.now() / 1000) - 5400 }],
+        repos: [
+          { name: "demo", root: "/Users/you/Projects/demo", exists: true, ahead: 0, lanes: 0, missing: [["dev", 0], ["main", 0]] },
+          { name: "demo-games", root: "/Users/you/Projects/demo-games", exists: true, ahead: 9, lanes: 1, missing: [["dev", 2], ["main", 9]] },
+          { name: "demo-art", root: "/Users/you/Projects/demo-art", exists: true, ahead: 0, lanes: 0, missing: [["dev", 0], ["main", 0]] },
+        ],
+      } as T;
+    case "project_graph": {
+      await new Promise((r) => setTimeout(r, 300));
+      const at = (o: Partial<Record<string, unknown>>) => ({ ahead: 0, in_integration: false, in_production: false, local: true, remote: true, unpushed: 0, worktree: true, dirty: 0, idle_days: 1, status: "in-progress", ...o });
+      const now = Math.floor(Date.now() / 1000);
+      return {
+        production: "main",
+        integration: "dev",
+        repos: ["demo", "demo-games", "demo-art"],
+        deliveries: [
+          {
+            id: "1",
+            open: true,
+            created_at: now - 86400,
+            closed_at: null,
+            sent: [{ to: "dev", at: now - 5400 }],
+            node: { name: "feat/sprint-24", at: [at({ ahead: 0, status: "new" }), at({ ahead: 9, in_integration: false }), at({ ahead: 0, status: "new" })] },
+            lanes: [
+              { card: 46, title: "Breach Strike: Elo training with 5E demos", node: { name: "feat/46-breach-strike", at: [null, at({ ahead: 8 }), null] }, joined: [false, true, false] },
+              { card: 47, title: "Siege Protocol: bots by tier", node: { name: "feat/47-siege-protocol", at: [at({ status: "new" }), at({ ahead: 4 }), null] }, joined: [true, false, false] },
+            ],
+          },
+          {
+            id: "0",
+            open: false,
+            created_at: now - 9 * 86400,
+            closed_at: now - 3 * 86400,
+            sent: [],
+            node: { name: "feat/21-11-2026", at: [null, null, null] },
+            lanes: [],
+          },
+        ],
+        loose: [
+          { name: "fix/lobby-crash", at: [at({ ahead: 2, idle_days: 3 }), null, null] },
+          { name: "chore/old-assets", at: [null, null, at({ ahead: 0, in_production: true, status: "can-delete", idle_days: 20 })] },
+        ],
+        problems: [],
+      } as T;
+    }
     case "delivery_close": {
       const a = args as { merge: boolean; before: string; instructions: string };
       await new Promise((r) => setTimeout(r, a.merge || a.before.trim() || a.instructions.trim() ? 2500 : 300));

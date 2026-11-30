@@ -1,6 +1,7 @@
 // Board: cards grouped by who acts next. A card linked to a lane carries that lane's track.
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js";
-import { api, isLive, type Card, type Plan, type RunMeta, type Verification, type Yard } from "./api";
+import { api, isLive, type Card, type Plan, type Report, type RunMeta, type Verification, type Yard } from "./api";
+import { DeliveryTracks, type DeliveryMove } from "./deliveries";
 import { columnEmpty, columnIcon, columnTitle, columns, holdNote, latestRun, movesFor, onItsWay, place, planNote, reviewSummary, unblockActions, type Column, type Move } from "./cards";
 import { Icon } from "./icons";
 import { Dictate } from "./dictate";
@@ -185,11 +186,12 @@ export function BoardView(props: {
   onStopAll: () => void;
   /** The queue is empty but cards wait for review: close the batch now. */
   onFinish: () => void;
-  /** Open deliveries in this repository: Landed offers to conclude them. */
-  deliveries: number;
-  /** A delivery is being concluded (merging, the closing session). */
-  concluding: boolean;
-  onConclude: () => void;
+  /** Open deliveries in this repository: each shows as a track over the columns. */
+  deliveries: Report[];
+  /** The delivery being concluded (merging, the closing session), if any. */
+  concluding: string | null;
+  /** A delivery's next move, chosen on its track: send it to dev, or conclude it. */
+  onDelivery: (r: Report, move: DeliveryMove) => void;
   /** Where Run all is. */
   phase: "idle" | "analyzing" | "asking" | "working" | "finishing";
   /** Cards Run all still has to start. */
@@ -561,6 +563,9 @@ export function BoardView(props: {
       </header>
 
       <Show when={props.repo}>{(r) => <BoardAsk repo={r()} />}</Show>
+      <Show when={props.repo && props.deliveries.length > 0 ? props.repo : null}>
+        {(r) => <DeliveryTracks repo={r()} deliveries={props.deliveries} concluding={props.concluding} busy={props.phase !== "idle"} version={props.yard} onMove={props.onDelivery} />}
+      </Show>
 
       <For each={props.problems}>{(p) => <ErrorLine>{p}</ErrorLine>}</For>
       <Show when={forgetting() && props.repo}>
@@ -673,27 +678,6 @@ export function BoardView(props: {
                           <Spinner />
                         </Show>
                         <span class="col-action-label">{t("Pause")}</span>
-                      </button>
-                    </Show>
-                    <Show when={col === "landed" && props.repo && (props.deliveries > 0 || props.concluding)}>
-                      <button
-                        type="button"
-                        class="btn btn-ghost col-action"
-                        aria-busy={props.concluding}
-                        disabled={props.concluding || props.phase !== "idle"}
-                        title={
-                          props.concluding
-                            ? t("Concluding the delivery: merging what is pending, then the closing step")
-                            : props.phase !== "idle"
-                              ? t("Run all is going here: conclude once it is done")
-                              : t("Take the delivery's work where you choose, dev or main included (Claude resolves conflicts), run what you asked for the end, and conclude it")
-                        }
-                        onClick={props.onConclude}
-                      >
-                        <Show when={props.concluding} fallback={<Icon name="done" small />}>
-                          <Spinner />
-                        </Show>
-                        <span class="col-action-label">{props.concluding ? t("Concluding") : t("Conclude")}</span>
                       </button>
                     </Show>
                     <Show when={col === "landed" && props.repo && byColumn(col).some(({ card }) => !liveRun(card.id))}>

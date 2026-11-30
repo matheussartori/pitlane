@@ -61,7 +61,7 @@ pub fn open(r: &Repo, root: &Path) -> Result<Repo> {
 
 /// Makes sure `branch` exists in `rr` with a worktree: the remote's if it has one, else from
 /// `from` (when that branch exists there) or the flow's base, freshly fetched.
-fn ensure_branch(rr: &Repo, branch: &str, from: Option<&str>) -> Result<PathBuf> {
+pub fn ensure_branch(rr: &Repo, branch: &str, from: Option<&str>) -> Result<PathBuf> {
     if rr.git.rev_parse(&format!("refs/heads/{branch}"))?.is_some() {
         return actions::ensure_worktree(rr, branch);
     }
@@ -93,6 +93,53 @@ pub fn prepare(r: &Repo, branch: &str, into: Option<&str>, direct: bool, note: &
                 out.push(l);
             }
             Err(e) => note(format!("Could not prepare {}: {e:#}", root.display())),
+        }
+    }
+    out
+}
+
+/// After a run: the related lanes it never touched go (no commit of their own beyond where they
+/// started, a clean worktree, never pushed), so a repository the work did not need keeps no
+/// branch of it. The next run makes them again if it needs them; Lanes › Undo brings one back.
+/// `into` is the card's Into branch. Answers the repositories each went from.
+pub fn prune_untouched(r: &Repo, lanes: &[RelatedLane], into: Option<&str>) -> Vec<String> {
+    let mut out = Vec::new();
+    for l in lanes {
+        let gone = (|| -> Result<bool> {
+            let rr = open(r, &l.root)?;
+            let flow = &rr.flow.flow;
+            if flow.is_trunk(&l.branch) || into == Some(l.branch.as_str()) {
+                return Ok(false);
+            }
+            let Some(sha) = rr.git.rev_parse(&format!("refs/heads/{}", l.branch))? else { return Ok(false) };
+            let from = match into.filter(|t| !flow.is_trunk(t)).map(|t| format!("refs/heads/{t}")) {
+                Some(t) if rr.git.rev_parse(&t)?.is_some() => t,
+                _ => rr.remote_ref(&flow.base),
+            };
+            if rr.git.rev_parse(&from)?.is_none() || !rr.git.is_ancestor(&sha, &from)? || rr.remote_sha(&l.branch)?.is_some() {
+                return Ok(false);
+            }
+            let wt = rr.worktrees()?.into_iter().find(|w| w.branch.as_deref() == Some(l.branch.as_str()));
+            if let Some(w) = &wt
+                && (w.is_main || (!w.prunable && crate::lanes::dirty_count(&rr.git.at(&w.path))? > 0))
+            {
+                return Ok(false);
+            }
+            let item = actions::CleanItem {
+                branch: l.branch.clone(),
+                sha,
+                local: true,
+                how: Some(crate::lanes::Landed::Ancestor),
+                worktree: wt.filter(|w| !w.prunable).map(|w| w.path),
+                remote_sha: None,
+                delete_remote: false,
+            };
+            let done = actions::execute_clean(&rr, &actions::CleanPlan { items: vec![item], skipped: Vec::new() })?;
+            Ok(done.iter().all(|o| o.error.is_none()))
+        })()
+        .unwrap_or(false);
+        if gone {
+            out.push(l.name.clone());
         }
     }
     out

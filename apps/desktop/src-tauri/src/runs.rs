@@ -180,13 +180,34 @@ pub(crate) async fn delivery_pending(path: String, id: String, targets: Vec<Stri
 /// `targets`, in order: a stage (dev, main) through the merge queue, a lane by a merge here.
 /// `instructions` run last. Anything that did not get in, or did not pass, keeps the delivery
 /// open and says why.
+///
+/// `keep_open`: it stays open once it got there (sent to dev to try it). `clean` and `sync`
+/// (None: as the flow says), once it is in production: its branches and worktrees go in every
+/// repository, and production goes into integration.
 #[tauri::command]
-pub(crate) async fn delivery_close(path: String, id: String, targets: Vec<String>, merge: bool, before: String, instructions: String) -> CmdResult<pit_core::report::Report> {
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn delivery_close(
+    path: String,
+    id: String,
+    targets: Vec<String>,
+    merge: bool,
+    before: String,
+    instructions: String,
+    keep_open: Option<bool>,
+    clean: Option<bool>,
+    sync: Option<bool>,
+) -> CmdResult<pit_core::report::Report> {
     blocking(move || {
         let root = open(&path)?.root;
-        daemon()?.conclude(&root, &id, targets, merge, before, instructions)
+        daemon()?.conclude(&root, &id, targets, merge, before, instructions, keep_open.unwrap_or(false), clean, sync)
     })
     .await
+}
+
+/// Where delivery `id` stands in every repository of the project, for the Board's track.
+#[tauri::command]
+pub(crate) async fn delivery_track(path: String, id: String) -> CmdResult<pit_core::delivery::Track> {
+    blocking(move || pit_core::delivery::track(&open(&path)?, &default_homes().1, &id)).await
 }
 
 #[tauri::command]

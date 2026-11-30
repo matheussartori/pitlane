@@ -251,6 +251,87 @@ export interface Conclusion {
   lanes: PendingMerge[];
   /** The targets it then goes into, in order; the ones that have it all already are left out. */
   to: string[];
+  /** Repository by repository, this one first. */
+  repos?: RepoPlan[];
+}
+
+/** One repository's side of concluding a delivery. */
+export interface RepoPlan {
+  name: string;
+  root: string;
+  /** The delivery's branch exists here. */
+  exists: boolean;
+  lanes: PendingMerge[];
+  /** The targets this repository's branch goes into. */
+  to: string[];
+}
+
+/** A delivery went into a stage and stayed open. */
+export interface Sent {
+  to: string;
+  at: number;
+}
+
+/** Where a delivery stands in one repository. */
+export interface RepoTrack {
+  name: string;
+  root: string;
+  exists: boolean;
+  /** Commits not in production. */
+  ahead: number;
+  /** The cards' lanes here with work not in the branch yet. */
+  lanes: number;
+  /** Stage by stage, integration first: how many of its commits it lacks. */
+  missing: [string, number][];
+}
+
+/** Where a delivery stands in every repository of the project. */
+export interface DeliveryTrack {
+  id: string;
+  branch: string;
+  stages: string[];
+  repos: RepoTrack[];
+  sent: Sent[];
+}
+
+/** One branch in one repository, for the graph. */
+export interface GraphAt {
+  ahead: number;
+  in_integration: boolean;
+  in_production: boolean;
+  local: boolean;
+  remote: boolean;
+  unpushed: number;
+  worktree: boolean;
+  dirty: number;
+  idle_days: number;
+  status: Status;
+}
+
+/** A branch across the project: where it is in each repository (null: not there). */
+export interface GraphNode {
+  name: string;
+  at: (GraphAt | null)[];
+}
+
+export interface GraphDelivery {
+  id: string;
+  open: boolean;
+  created_at: number;
+  closed_at: number | null;
+  sent: Sent[];
+  node: GraphNode;
+  lanes: { card: number; title: string; node: GraphNode; joined: boolean[] }[];
+}
+
+/** The project's branches: every repository, each delivery, and the branches no delivery made. */
+export interface ProjectGraph {
+  production: string;
+  integration: string | null;
+  repos: string[];
+  deliveries: GraphDelivery[];
+  loose: GraphNode[];
+  problems: string[];
 }
 
 export interface Report {
@@ -301,6 +382,8 @@ export interface Delivery {
   rounds: { started_at: number; ended_at: number | null; cards: number[] }[];
   /** The production branch it is already in, while open. */
   shipped?: string | null;
+  /** Each time it went into a stage and stayed open. */
+  sent?: Sent[];
 }
 
 export interface ReportOutline {
@@ -554,7 +637,7 @@ export type RunEvent =
   | { kind: "judged"; verdict: Verdict; summary: string; findings: number }
   | { kind: "exited"; code: number | null; state: RunState };
 
-export type StepWhat = "merge" | "check" | "gate" | "resolve" | "ship" | "lane" | "closing";
+export type StepWhat = "merge" | "check" | "gate" | "resolve" | "ship" | "lane" | "closing" | "clean" | "sync";
 
 export const isLive = (s: RunState) => s === "starting" || s === "running" || s === "verifying";
 
@@ -861,6 +944,7 @@ export interface FlowFile {
   run: { allow: string[]; max_turns: number; model: string | null; branch_prefix: string; brief: boolean; browser: boolean; sandbox: boolean };
   verify: { commands: string[]; judge: boolean; judge_model: string | null; max_rounds: number };
   ship?: { check: string | null };
+  delivery?: { clean: boolean; sync: boolean; drop_landed: boolean };
 }
 
 export const api = {
@@ -874,6 +958,8 @@ export const api = {
   addRepo: (path: string) => invoke<RepoEntry>("add_repo", { path }),
   selectRepo: (path: string) => invoke<void>("select_repo", { path }),
   yard: (path: string, fetch: boolean) => invoke<Yard>("yard", { path, fetch }),
+  /** Every repository of the project, its deliveries and branches: Lanes' graph. */
+  projectGraph: (path: string, fetch: boolean) => invoke<ProjectGraph>("project_graph", { path, fetch }),
   newLane: (path: string, branch: string) => invoke<NewReport>("new_lane", { path, branch }),
   shipPlan: (path: string, branch: string, to: string | null) =>
     invoke<ShipPlan>("ship_plan", { path, branch, to }),
@@ -906,8 +992,18 @@ export const api = {
   /** What concluding delivery `id` into `targets` takes. */
   deliveryPending: (path: string, id: string, targets: string[]) => invoke<Conclusion>("delivery_pending", { path, id, targets }),
   /** Concludes delivery `id` (waits): with `merge`, the pending lanes join its branch, Claude does `before` until it passes, the branch goes into each of `targets` in order, then Claude does `instructions`. */
-  deliveryClose: (path: string, id: string, targets: string[], merge: boolean, before: string, instructions: string) =>
-    invoke<Report>("delivery_close", { path, id, targets, merge, before, instructions }),
+  deliveryClose: (
+    path: string,
+    id: string,
+    targets: string[],
+    merge: boolean,
+    before: string,
+    instructions: string,
+    /** It stays open once it got there (sent to dev); `clean` and `sync` once in production (undefined: as the flow says). */
+    how: { keepOpen?: boolean; clean?: boolean; sync?: boolean } = {},
+  ) => invoke<Report>("delivery_close", { path, id, targets, merge, before, instructions, keepOpen: how.keepOpen ?? false, clean: how.clean ?? null, sync: how.sync ?? null }),
+  /** Where delivery `id` stands in every repository of the project. */
+  deliveryTrack: (path: string, id: string) => invoke<DeliveryTrack>("delivery_track", { path, id }),
   deliveryReopen: (path: string, id: string) => invoke<Report>("delivery_reopen", { path, id }),
   reports: (path: string) => invoke<Report[]>("reports_list", { path }),
   reportDigest: (path: string, id: string) => invoke<Report>("report_digest", { path, id }),
@@ -1001,11 +1097,17 @@ export const landedProof: Record<Landed, string> = {
 
 export const short = (sha: string) => sha.slice(0, 8);
 
+let dictationRepo: string | null = null;
+
 /** Dictation: the microphone, transcribed on this Mac by the bundled Whisper model. */
 export const dictation = {
   available: inTauri,
+  /** The repository open in the app: its names (repositories, branches) are spelt as written. */
+  setRepo: (path: string | null) => {
+    dictationRepo = path;
+  },
   start: () => invoke<void>("dictate_start"),
-  stop: () => invoke<string>("dictate_stop"),
+  stop: () => invoke<string>("dictate_stop", { path: dictationRepo }),
   cancel: () => invoke<void>("dictate_cancel"),
   /** The microphone's loudness while listening, 0 to about 0.3, every 80ms. */
   onLevel: async (f: (level: number) => void): Promise<() => void> =>

@@ -189,8 +189,9 @@ impl Client {
     }
 
     /// Concludes a delivery (waits; see `Request::Conclude`): the report, closed, or why not.
-    pub fn conclude(&mut self, repo: &Path, delivery: &str, targets: Vec<String>, merge: bool, before: String, instructions: String) -> Result<crate::report::Report> {
-        self.request_as(&Request::Conclude { repo: repo.to_owned(), delivery: delivery.to_owned(), targets, merge, before, instructions })
+    #[allow(clippy::too_many_arguments)]
+    pub fn conclude(&mut self, repo: &Path, delivery: &str, targets: Vec<String>, merge: bool, before: String, instructions: String, keep_open: bool, clean: Option<bool>, sync: Option<bool>) -> Result<crate::report::Report> {
+        self.request_as(&Request::Conclude { repo: repo.to_owned(), delivery: delivery.to_owned(), targets, merge, before, instructions, keep_open, clean, sync })
     }
 
     /// The Board's assistant: turns `text` into cards, in the background.

@@ -225,6 +225,8 @@ pub(crate) struct Take {
     pub from: u64,
     pub until: u64,
     pub keep: Option<CardReport>,
+    /// The files the card's report listed last: kept once its lane is gone (it landed and went).
+    pub prior: Vec<FileChange>,
 }
 
 /// Builds the report's part on the cards taken. Only their own sessions count: another batch
@@ -261,12 +263,15 @@ pub(crate) fn build(repo: &Repo, pitlane_home: &Path, takes: &[Take]) -> Built {
         let summary = runs.iter().rev().find_map(|m| m.handoff.as_ref()?.get("summary")?.as_str().map(str::to_owned));
         let verdict = runs.iter().rev().find_map(|m| m.verdict).map(|v| format!("{v:?}").to_lowercase());
         let base = runs.first().and_then(|m| m.base_sha.as_deref());
-        let files = match &c.lane {
+        let mut files = match &c.lane {
             // Worked directly: what its runs added on top of where the first one started.
             Some(l) if c.direct() => files_of(repo, l, base),
             Some(l) => files_of(repo, l, None),
             None => Vec::new(),
         };
+        if files.is_empty() && c.lane.as_deref().is_some_and(|l| repo.git.rev_parse(&format!("refs/heads/{l}")).ok().flatten().is_none()) {
+            files = t.prior.clone();
+        }
         out.push(CardReport {
             id,
             title: c.title.clone(),

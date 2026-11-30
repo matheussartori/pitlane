@@ -16,6 +16,28 @@ pub struct FlowFile {
     pub run: RunCfg,
     pub verify: VerifyCfg,
     pub project: ProjectCfg,
+    pub delivery: DeliveryCfg,
+}
+
+/// How a delivery (the work aimed at one branch, across Run alls) ends, in every repository of
+/// the project at once.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DeliveryCfg {
+    /// Concluding into production deletes the delivery's branch and its cards' lanes, with their
+    /// worktrees, here and on the remote, once each is in production (undone from Lanes).
+    pub clean: bool,
+    /// Then production is merged into integration (main into dev), so both match again.
+    pub sync: bool,
+    /// A card's lane goes (its worktree and local branch, in every repository) once it is all in
+    /// the Into branch it landed in; its remote branch stays until the delivery is cleaned.
+    pub drop_landed: bool,
+}
+
+impl Default for DeliveryCfg {
+    fn default() -> Self {
+        Self { clean: true, sync: true, drop_landed: true }
+    }
 }
 
 /// A project that spans more than this repository.
@@ -342,6 +364,11 @@ commands    = []            # checks after each run, in the lane's worktree, e.g
 judge       = true          # a separate Claude Code session reviews the diff against the spec
 # judge_model = "sonnet"   # empty: the model you use in Claude Code
 max_rounds  = 3             # "ask for changes" rounds before the card comes back to you
+
+[delivery]
+clean       = true          # concluding into main deletes its branches and worktrees, in every repository
+sync        = true          # then main is merged into dev, so both match again
+drop_landed = true          # a card's lane goes once it landed in its Into branch (undo from Lanes)
 
 [run]
 allow       = []            # extra tools for agents, e.g. ["Bash(npm test:*)", "Bash(npm run lint:*)"]

@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicUsize;
 use super::*;
 use crate::supervisor::open_repo;
 use pit_core::report::{Closing, Finish, Report};
+use crate::supervisor::Concluding;
 
 /// The steps of a conclusion, as its timeline shows them.
 struct Steps<'a> {
@@ -36,31 +37,65 @@ impl Steps<'_> {
 
 impl Supervisor {
     /// Concludes delivery `delivery` (see `Request::Conclude`), recorded as a conclusion; closes
-    /// it when everything got where it goes, or says why it stays open.
-    pub async fn conclude(self: &Arc<Self>, repo: PathBuf, delivery: String, targets: Vec<String>, merge: bool, before: String, instructions: String) -> Result<Report> {
+    /// it when everything got where it goes (unless `how.keep_open`), or says why it stays open.
+    /// Every repository of the project goes along: the cards' lanes join the delivery's branch in
+    /// each, and each ships to the stages. Once it is in production, what it leaves behind is
+    /// cleaned and production goes into integration, as `how` and the flow say.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn conclude(self: &Arc<Self>, repo: PathBuf, delivery: String, targets: Vec<String>, merge: bool, before: String, instructions: String, how: Concluding) -> Result<Report> {
         let r = self.repo(&repo)?;
         let home = self.cfg.home.clone();
         let own = pit_core::report::get(&home, &delivery)?.into.ok_or_else(|| anyhow::anyhow!("this delivery has no branch"))?;
         if self.live().values().any(|l| l.meta.kind == SessionKind::Conclude && l.meta.delivery.as_deref() == Some(delivery.as_str())) {
             bail!("this delivery is being concluded already: see Terminal › Agents");
         }
-        let plan = if merge { pit_core::delivery::conclusion(&r, &home, &delivery, &targets)? } else { Default::default() };
+        let plan = if merge {
+            let (r2, h2, d2, t2) = (r.clone(), home.clone(), delivery.clone(), targets.clone());
+            tokio::task::spawn_blocking(move || pit_core::delivery::conclusion(&r2, &h2, &d2, &t2)).await??
+        } else {
+            Default::default()
+        };
         let lanes: Vec<String> = plan.lanes.into_iter().map(|p| p.branch).collect();
+        let related: Vec<(PathBuf, Vec<String>)> =
+            plan.repos.iter().skip(1).filter(|p| !p.lanes.is_empty()).map(|p| (p.root.clone(), p.lanes.iter().map(|l| l.branch.clone()).collect())).collect();
         let to = plan.to;
         let gate = before.trim().to_owned();
-        if lanes.is_empty() && to.is_empty() && gate.is_empty() && instructions.trim().is_empty() {
-            return pit_core::delivery::close(&r, &home, &delivery, None);
+        let prod = r.flow.flow.production.clone();
+        // Concluded into production: tidy up after it, as asked or as the flow says.
+        let last = !how.keep_open && targets.contains(&prod);
+        let clean = last && how.clean.unwrap_or(r.flow.delivery.clean);
+        let sync = last && how.sync.unwrap_or(r.flow.delivery.sync) && r.flow.flow.integration().is_some();
+        if lanes.is_empty() && related.is_empty() && to.is_empty() && gate.is_empty() && instructions.trim().is_empty() && !clean && !sync {
+            return if how.keep_open { pit_core::delivery::report_of(&home, &delivery) } else { pit_core::delivery::close(&r, &home, &delivery, None) };
         }
         let cards = pit_core::delivery::cards_of(&home, &delivery)?;
         let cid = self.open_conclusion(&r.root, Some(&own), &to, Some(&delivery))?;
         let steps = Steps { sup: self, id: &cid, n: AtomicUsize::new(0) };
-        let out = self.carry_out(&steps, r.root.clone(), cards, instructions, Some(own.clone()), lanes, gate.clone(), to.clone()).await;
+        let out = self.carry_out(&steps, r.root.clone(), cards, instructions, Some(own.clone()), lanes, related, gate.clone(), to.clone()).await;
+        let out = match out {
+            Ok(v) if why_open(&v, &own, &to).is_none() && !steps.stopped() => {
+                if clean {
+                    self.clean_delivery(&steps, &r, &delivery).await;
+                }
+                if sync {
+                    self.sync_stages(&steps, &r).await;
+                }
+                Ok(v)
+            }
+            other => other,
+        };
         let closed = out.and_then(|v| {
             if let Some(w) = why_open(&v, &own, &to) {
                 let why = v["summary"].as_str().map(|s| format!("\n\n{s}")).unwrap_or_default();
                 bail!("{w}{why}");
             }
             let list = |k: &str| -> Vec<String> { serde_json::from_value(v[k].clone()).unwrap_or_default() };
+            let shipped: Vec<String> = v["went"].as_array().into_iter().flatten().filter(|w| w["ok"].as_bool() == Some(true)).filter_map(|w| w["to"].as_str().map(str::to_owned)).collect();
+            if how.keep_open {
+                let stages: Vec<String> = shipped.iter().filter(|s| r.flow.flow.is_trunk(s)).cloned().collect();
+                pit_core::delivery::record_sent(&home, &delivery, &stages)?;
+                return pit_core::delivery::report_of(&home, &delivery);
+            }
             let f = Finish {
                 run: v["run"].as_str().map(str::to_owned),
                 ok: v["ok"].as_bool().unwrap_or(false),
@@ -68,7 +103,7 @@ impl Supervisor {
                 cost_usd: v["cost_usd"].as_f64(),
                 merged: list("merged"),
                 left: list("left"),
-                shipped: v["went"].as_array().into_iter().flatten().filter(|w| w["ok"].as_bool() == Some(true)).filter_map(|w| w["to"].as_str().map(str::to_owned)).collect(),
+                shipped,
                 before: Some(gate).filter(|g| !g.is_empty()),
             };
             pit_core::delivery::close(&r, &home, &delivery, Some(f))
@@ -76,6 +111,47 @@ impl Supervisor {
         // Only the first paragraph: the closing session's own words are in its log.
         self.end_conclusion(&cid, closed.as_ref().err().map(|e| format!("{e:#}").split("\n\n").next().unwrap_or_default().to_owned()));
         closed
+    }
+
+    /// The delivery is in production: its branches and worktrees go in every repository, as a
+    /// step of the conclusion that says what went and what stayed (and why).
+    async fn clean_delivery(&self, steps: &Steps<'_>, r: &Repo, delivery: &str) {
+        let home = self.cfg.home.clone();
+        let own = pit_core::delivery::branches_of(r, &home, delivery).unwrap_or_default();
+        let st = steps.begin("clean", own.first().map(String::as_str).unwrap_or_default(), "", None);
+        let busy: Vec<String> = own.iter().filter(|b| self.lane_at_work(&r.root, b)).cloned().collect();
+        let (r2, d2) = (r.clone(), delivery.to_owned());
+        match tokio::task::spawn_blocking(move || pit_core::delivery::clean(&r2, &home, &d2, &busy)).await {
+            Ok(Ok(done)) => {
+                let gone: usize = done.iter().map(|c| c.deleted.len()).sum();
+                let mut said: Vec<String> = done.iter().filter(|c| !c.deleted.is_empty()).map(|c| format!("{}: {}", c.name, c.deleted.join(", "))).collect();
+                said.extend(done.iter().flat_map(|c| c.kept.iter().map(move |(b, why)| format!("{} kept {b}: {why}", c.name))));
+                let kept = done.iter().any(|c| !c.kept.is_empty());
+                let head = if gone == 0 && !kept { "nothing left to delete".to_owned() } else { said.join("; ") };
+                steps.end(&st, if kept { "fail" } else { "ok" }, head);
+            }
+            Ok(Err(e)) => steps.end(&st, "fail", format!("{e:#}")),
+            Err(e) => steps.end(&st, "fail", e.to_string()),
+        }
+    }
+
+    /// Production goes into integration in every repository of the project (main into dev), so
+    /// both match again; one step per repository.
+    async fn sync_stages(&self, steps: &Steps<'_>, r: &Repo) {
+        use pit_core::actions::StageSync;
+        let (prod, integ) = (r.flow.flow.production.clone(), r.flow.flow.integration.clone());
+        for rr in pit_core::delivery::project(r) {
+            let st = steps.begin("sync", &format!("{} {prod}", rr.name), &integ, None);
+            let name = rr.name.clone();
+            match tokio::task::spawn_blocking(move || pit_core::actions::sync_stages(&rr)).await {
+                Ok(Ok(StageSync::Merged { sha })) => steps.end(&st, "ok", sha.chars().take(9).collect::<String>()),
+                Ok(Ok(StageSync::Already)) => steps.end(&st, "ok", format!("{integ} has all of {prod} already")),
+                Ok(Ok(StageSync::NoStage)) => steps.end(&st, "ok", format!("{name} has no {integ} on the remote")),
+                Ok(Ok(StageSync::Conflict { files })) => steps.end(&st, "fail", format!("{prod} conflicts with {integ} in {}: merge it by hand", files.join(", "))),
+                Ok(Err(e)) => steps.end(&st, "fail", format!("{e:#}")),
+                Err(e) => steps.end(&st, "fail", e.to_string()),
+            }
+        }
     }
 
     /// Run all's closing step, as a conclusion of no delivery: see `carry_out`.
@@ -93,7 +169,7 @@ impl Supervisor {
         let root = self.repo(&repo)?.root.clone();
         let cid = self.open_conclusion(&root, into.as_deref(), &to, None)?;
         let steps = Steps { sup: self, id: &cid, n: AtomicUsize::new(0) };
-        let out = self.carry_out(&steps, root, ids, instructions, into.clone(), merge, before, to.clone()).await;
+        let out = self.carry_out(&steps, root, ids, instructions, into.clone(), merge, Vec::new(), before, to.clone()).await;
         let why = match &out {
             Ok(v) => why_open(v, into.as_deref().unwrap_or_default(), &to),
             Err(e) => Some(format!("{e:#}")),
@@ -161,6 +237,7 @@ impl Supervisor {
         instructions: String,
         into: Option<String>,
         merge: Vec<String>,
+        related: Vec<(PathBuf, Vec<String>)>,
         before: String,
         to: Vec<String>,
     ) -> Result<Value> {
@@ -180,6 +257,52 @@ impl Supervisor {
         let mut conflicted: Vec<String> = Vec::new();
         // The step that shows each conflict, to say how it ended once the session is done.
         let mut step_of: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        // The related repositories' lanes join the branch there first, each on this machine; one
+        // that conflicts holds the conclusion (Claude resolves conflicts here only).
+        for (root, lanes) in &related {
+            let Some(t) = into.clone() else { bail!("there is no branch to merge into") };
+            let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            self.hold_line(steps, root, &t, lanes).await?;
+            for b in lanes {
+                let label = format!("{name}: {b}");
+                if steps.stopped() {
+                    left.push(label);
+                    continue;
+                }
+                let st = steps.begin("merge", &label, &t, None);
+                if self.lane_at_work(&r.root, b) {
+                    steps.end(&st, "fail", "a card is being worked in it");
+                    left.push(label);
+                    continue;
+                }
+                let (root2, ph, b2, t2) = (root.clone(), self.cfg.home.clone(), b.clone(), t.clone());
+                let out = tokio::task::spawn_blocking(move || -> Result<Result<(), Vec<String>>> {
+                    let rr = open_repo(&root2, &ph)?;
+                    if rr.git.rev_parse(&format!("refs/heads/{t2}"))?.is_none() {
+                        pit_core::related::ensure_branch(&rr, &t2, None)?;
+                    }
+                    if merged_in(&rr, &b2, &t2) {
+                        return Ok(Ok(()));
+                    }
+                    Ok(actions::land_local(&rr, &b2, &t2)?.map(drop))
+                })
+                .await?;
+                match out {
+                    Ok(Ok(())) => {
+                        merged.push(label);
+                        steps.end(&st, "ok", "");
+                    }
+                    Ok(Err(files)) => {
+                        steps.end(&st, "fail", format!("conflicts in {}: merge it by hand in {name}, then conclude again", files.join(", ")));
+                        left.push(label);
+                    }
+                    Err(e) => {
+                        steps.end(&st, "fail", format!("{e:#}"));
+                        left.push(label);
+                    }
+                }
+            }
+        }
         if !merge.is_empty() {
             let Some(t) = into.clone() else { bail!("there is no branch to merge into") };
             if r.flow.flow.is_trunk(&t) {
@@ -226,6 +349,7 @@ impl Supervisor {
         }
         // Stages take the branch by the queue: what of it conflicts there is resolved here first.
         let mut upstream: Vec<String> = Vec::new();
+        let mut blocked: Vec<String> = Vec::new();
         if let (Some(t), true, false) = (into.as_deref(), left.is_empty(), steps.stopped()) {
             for s in to.iter().filter(|s| r.flow.flow.is_trunk(s)) {
                 let st = steps.begin("check", t, s, None);
@@ -252,6 +376,36 @@ impl Supervisor {
                     }
                 } else {
                     steps.end(&st, "ok", "");
+                }
+                // The related repositories ship with it: what conflicts there holds it all.
+                for root in pit_core::related::roots(&r) {
+                    let (ph, t2, s2) = (self.cfg.home.clone(), t.to_owned(), s.to_owned());
+                    let seen = tokio::task::spawn_blocking(move || -> Result<Option<(String, Vec<String>, usize)>> {
+                        let rr = open_repo(&root, &ph)?;
+                        if rr.git.rev_parse(&format!("refs/heads/{t2}"))?.is_none() {
+                            return Ok(None);
+                        }
+                        let p = actions::plan_ship(&rr, &t2, Some(&s2), true)?;
+                        Ok(Some((rr.name.clone(), if p.already.is_some() { Vec::new() } else { p.conflicts }, p.dirty)))
+                    })
+                    .await?;
+                    match seen {
+                        Ok(Some((name, conflicts, dirty))) if dirty > 0 || !conflicts.is_empty() => {
+                            let st = steps.begin("check", &format!("{name}: {t}"), s, None);
+                            if dirty > 0 {
+                                steps.end(&st, "fail", format!("{dirty} uncommitted change(s) in its worktree: commit or stash them"));
+                            } else {
+                                steps.end(&st, "fail", format!("conflicts in {}: merge {}/{s} into {t} in {name}, then conclude again", conflicts.join(", "), r.flow.flow.remote));
+                            }
+                            blocked.push(format!("{name} ({t} into {s})"));
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            let st = steps.begin("check", t, s, None);
+                            steps.end(&st, "fail", format!("{e:#}"));
+                            blocked.push(t.to_owned());
+                        }
+                    }
                 }
             }
         }
@@ -294,6 +448,8 @@ impl Supervisor {
             Some("it was stopped".to_owned())
         } else if !left.is_empty() {
             Some(format!("{} did not get into {t}", left.join(", ")))
+        } else if !blocked.is_empty() {
+            Some(format!("{} cannot ship as it is", blocked.join(", ")))
         } else if first.is_some_and(|v| !v["ok"].as_bool().unwrap_or(false)) {
             Some("the closing session did not finish".to_owned())
         } else if gated && first.and_then(|v| v["summary"].as_str()).is_some_and(not_ready) {
@@ -483,33 +639,57 @@ impl Supervisor {
             Ok(j) => j,
             Err(e) => return fail("fail", format!("{e:#}")),
         };
+        // The related repositories' jobs went in line ahead of it: waited for too, so the stage
+        // gets the whole change or the conclusion says which part did not go.
+        let related = self.repo(root).map(|r| pit_core::related::roots(&r)).unwrap_or_default();
+        let mut ids = vec![job.id.clone()];
+        ids.extend(self.queue.lock().unwrap().iter().filter(|j| related.contains(&j.repo) && j.branch == branch && j.target == stage && j.state.is_open()).map(|j| j.id.clone()));
+        let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         // Shipping runs the flow's ship check, which can take a while.
         for _ in 0..(60 * 60) {
-            let now = self.queue.lock().unwrap().iter().find(|j| j.id == job.id).cloned();
-            match now {
-                Some(j) if j.state.is_open() => {
-                    if steps.stopped() {
-                        return if self.dequeue(&j.id).is_ok() {
-                            fail("stopped", format!("taken out of the merge queue before it went into {stage}"))
-                        } else {
-                            fail("stopped", format!("the merge queue finishes taking {branch} into {stage}: see Lanes"))
-                        };
-                    }
-                }
-                Some(j) => {
-                    return match j.state {
-                        JobState::Done => {
-                            steps.end(&st, "ok", j.merge_sha.as_deref().map(|s| s.chars().take(9).collect::<String>()).unwrap_or_default());
-                            serde_json::json!({ "to": stage, "ok": true, "merge_sha": j.merge_sha })
+            let now: Vec<pit_core::queue::ShipJob> = self.queue.lock().unwrap().iter().filter(|j| ids.contains(&j.id)).cloned().collect();
+            if now.iter().any(|j| j.state.is_open()) {
+                if steps.stopped() {
+                    let mut out = Vec::new();
+                    for j in now.iter().filter(|j| j.state.is_open()) {
+                        if self.dequeue(&j.id).is_err() {
+                            out.push(name(&j.repo));
                         }
-                        JobState::Conflict => fail("fail", format!("{branch} conflicts with {stage} in {}", j.conflicts.join(", "))),
-                        JobState::Failed => fail("fail", j.error.unwrap_or_else(|| "shipping failed".into())),
-                        _ => fail("fail", format!("{branch} was taken out of the merge queue")),
+                    }
+                    return if out.is_empty() {
+                        fail("stopped", format!("taken out of the merge queue before it went into {stage}"))
+                    } else {
+                        fail("stopped", format!("the merge queue finishes taking {branch} into {stage} in {}: see Lanes", out.join(", ")))
                     };
                 }
-                None => return fail("fail", format!("{branch} is no longer in the merge queue")),
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                continue;
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            if now.len() < ids.len() {
+                return fail("fail", format!("{branch} is no longer in the merge queue"));
+            }
+            let bad: Vec<String> = now
+                .iter()
+                .filter(|j| j.state != JobState::Done)
+                .map(|j| {
+                    let why = match j.state {
+                        JobState::Conflict => format!("conflicts with {stage} in {}", j.conflicts.join(", ")),
+                        JobState::Failed => j.error.clone().unwrap_or_else(|| "shipping failed".into()),
+                        _ => "taken out of the merge queue".into(),
+                    };
+                    format!("{}: {why}", name(&j.repo))
+                })
+                .collect();
+            if !bad.is_empty() {
+                let went: Vec<String> = now.iter().filter(|j| j.state == JobState::Done).map(|j| name(&j.repo)).collect();
+                let got = if went.is_empty() { String::new() } else { format!(" ({} went in)", went.join(", ")) };
+                return fail("fail", format!("{}{got}", bad.join("; ")));
+            }
+            let main = now.iter().find(|j| j.id == job.id);
+            let sha = main.and_then(|j| j.merge_sha.clone());
+            let repos = if now.len() > 1 { format!(" · {}", now.iter().map(|j| name(&j.repo)).collect::<Vec<_>>().join(", ")) } else { String::new() };
+            steps.end(&st, "ok", format!("{}{repos}", sha.as_deref().map(|s| s.chars().take(9).collect::<String>()).unwrap_or_default()));
+            return serde_json::json!({ "to": stage, "ok": true, "merge_sha": sha });
         }
         fail("fail", format!("{branch} is still shipping to {stage}: see Lanes"))
     }
@@ -555,7 +735,9 @@ impl Supervisor {
     /// stopped on a conflict or failed reads as done.
     fn landed_by_hand(&self, root: &Path, branch: &str, target: &str) {
         use pit_core::queue::JobState;
-        let _ = pit_core::queue::move_card(root, &home_dir(), &self.cfg.home, branch, target);
+        if let Ok(Some(card)) = pit_core::queue::move_card(root, &home_dir(), &self.cfg.home, branch, target) {
+            self.drop_landed_lane(root, card, branch, target);
+        }
         let mut q = self.queue.lock().unwrap();
         let mut changed = false;
         for j in q.iter_mut().filter(|j| j.repo == root && j.branch == branch && j.target == target && matches!(j.state, JobState::Conflict | JobState::Failed)) {

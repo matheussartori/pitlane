@@ -2,6 +2,7 @@
 import { For, Match, Show, Switch, createEffect, createResource, createSignal, on } from "solid-js";
 import { api, landedLabel, short, type CleanPlan, type Lane, type Report, type ShipPlan } from "./api";
 import type { ConcludeChoice } from "./App";
+import type { DeliveryMove } from "./deliveries";
 import { Icon } from "./icons";
 import { ErrorLine, Sheet, Spinner, toast, ok } from "./ui";
 import { Dictate } from "./dictate";
@@ -688,14 +689,25 @@ export function ConcludeSheet(props: {
   yard: Lane[];
   /** The lane selected in the Tower: its delivery is offered first. */
   selected: string | null;
+  /** The delivery chosen on its track, and the move: send it to dev (it stays open), or conclude it. */
+  id?: string;
+  move?: DeliveryMove;
   onConclude: (c: ConcludeChoice) => void;
   onClose: () => void;
 }) {
-  const first = () => (props.deliveries.find((r) => r.into === props.selected) ?? props.deliveries[0])?.id ?? "";
+  const first = () => props.id ?? (props.deliveries.find((r) => r.into === props.selected) ?? props.deliveries[0])?.id ?? "";
   const [id, setId] = createSignal(first());
   const picked = () => props.deliveries.find((r) => r.id === id()) ?? null;
-  // The work is in the delivery's branch already: where it goes next is a stage, dev first.
-  const [chosen, setChosen] = createSignal<string[]>(props.stages.slice(0, 1));
+  // Sending goes into the first stage and keeps the delivery open; concluding goes into the last.
+  const sending = () => props.move === "send" && props.stages.length > 1;
+  const production = () => props.stages[props.stages.length - 1] ?? "main";
+  const [chosen, setChosen] = createSignal<string[]>(sending() ? props.stages.slice(0, 1) : props.move ? props.stages.slice(-1) : props.stages.slice(0, 1));
+  const [flow] = createResource(() => props.repo, (root) => api.flowGet(root).then((f) => f.flow.delivery ?? { clean: true, sync: true, drop_landed: true }).catch(() => ({ clean: true, sync: true, drop_landed: true })));
+  const [clean, setClean] = createSignal<boolean | null>(null);
+  const [sync, setSync] = createSignal<boolean | null>(null);
+  const cleaning = () => clean() ?? flow()?.clean ?? true;
+  const syncing = () => sync() ?? flow()?.sync ?? true;
+  const final = () => !sending() && chosen().includes(production());
   const [merge, setMerge] = createSignal(true);
   const [before, setBefore] = createSignal("");
   const [instructions, setInstructions] = createSignal(picked()?.instructions ?? "");
@@ -724,7 +736,19 @@ export function ConcludeSheet(props: {
   const conclude = () => {
     const r = picked();
     if (!r || !ready()) return;
-    props.onConclude({ report: r, targets: targets(), to: goesTo(), merge: merge(), before: before().trim(), instructions: instructions().trim(), pending: merge() ? (pending()?.lanes ?? []).length : 0 });
+    const lanes = merge() ? (pending()?.repos ?? []).reduce((n, p) => n + p.lanes.length, 0) || (pending()?.lanes ?? []).length : 0;
+    props.onConclude({
+      report: r,
+      targets: targets(),
+      to: goesTo(),
+      merge: merge(),
+      before: before().trim(),
+      instructions: sending() ? "" : instructions().trim(),
+      pending: lanes,
+      keepOpen: sending(),
+      clean: final() ? cleaning() : false,
+      sync: final() ? syncing() && props.stages.length > 1 : false,
+    });
   };
   const help = () => {
     const to = goesTo();
@@ -739,7 +763,7 @@ export function ConcludeSheet(props: {
 
   return (
     <Sheet
-      title={t("Conclude delivery")}
+      title={sending() ? t("Send the delivery to {stage}", { stage: props.stages[0]! }) : t("Conclude delivery")}
       onClose={props.onClose}
       dirty={() => !!before().trim() || instructions().trim() !== (picked()?.instructions ?? "").trim()}
       foot={
@@ -748,7 +772,8 @@ export function ConcludeSheet(props: {
             {t("Cancel")}
           </button>
           <button type="button" class="btn btn-primary" disabled={!ready()} onClick={conclude}>
-            <Icon name={goesTo().length ? "play" : "done"} small /> {goesTo().length ? t("Conclude into {to}", { to: goesTo().join(", ") }) : t("Conclude")}
+            <Icon name={goesTo().length ? (sending() ? "ship" : "play") : "done"} small />{" "}
+            {sending() ? t("Send to {stage}", { stage: props.stages[0]! }) : goesTo().length ? t("Conclude into {to}", { to: goesTo().join(", ") }) : t("Conclude")}
           </button>
         </>
       }
@@ -799,7 +824,7 @@ export function ConcludeSheet(props: {
       <Show when={merge()}>
         <div class="field">
           <span class="field-label">{t("Into")}</span>
-          <div role="group" aria-label={t("Into")}>
+          <div role="group" aria-label={t("Into")} hidden={sending()}>
             <For each={rows()}>
               {(b) => (
                 <label class="pick">
@@ -812,7 +837,7 @@ export function ConcludeSheet(props: {
               )}
             </For>
           </div>
-          <Show when={others().some((b) => !chosen().includes(b))}>
+          <Show when={!sending() && others().some((b) => !chosen().includes(b))}>
             <select
               class="select input-mono"
               aria-label={t("Another branch")}
@@ -842,6 +867,25 @@ export function ConcludeSheet(props: {
                   when={c().lanes.length > 0 || c().to.length > 0}
                   fallback={<span class="field-help">{targets().length ? t("{branch} is all in {to} already: nothing to merge.", { branch: own(), to: targets().join(", ") }) : t("Nothing pending: all of its work is in {to}.", { to: own() })}</span>}
                 >
+                  <Show when={(c().repos?.length ?? 0) > 1}>
+                    <ul class="conclude-repos">
+                      <For each={c().repos}>
+                        {(p) => (
+                          <li>
+                            <span class="conclude-repo">{p.name}</span>
+                            <span class="field-help">
+                              {[
+                                p.lanes.length ? plural(p.lanes.length, "{n} lane joins {branch}", "{n} lanes join {branch}", { branch: own() }) : "",
+                                p.to.length ? t("goes into {to}", { to: p.to.join(", ") }) : p.exists ? t("nothing new") : t("no {branch} here", { branch: own() }),
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                  </Show>
                   <ul class="run-all-repos">
                     <For each={c().lanes}>
                       {(p) => (
@@ -870,7 +914,30 @@ export function ConcludeSheet(props: {
           </Switch>
         </div>
       </Show>
-      <div class="field">
+      <Show when={final()}>
+        <div class="field">
+          <span class="field-label">{t("Once it is in {stage}", { stage: production() })}</span>
+          <label class="pick">
+            <input type="checkbox" class="check" checked={cleaning()} onChange={(e) => setClean(e.currentTarget.checked)} />
+            <span class="lane-name">
+              <span>{t("Delete its branches and worktrees")}</span>
+              <span class="subject">{t("The delivery's branch and its cards' lanes, here and on the remote, in every repository; only what is proven in {stage}, never a worktree with changes. Lanes › Undo brings them back.", { stage: production() })}</span>
+            </span>
+            <span />
+          </label>
+          <Show when={props.stages.length > 1}>
+            <label class="pick">
+              <input type="checkbox" class="check" checked={syncing()} onChange={(e) => setSync(e.currentTarget.checked)} />
+              <span class="lane-name">
+                <span>{t("Merge {from} into {to}", { from: production(), to: props.stages[0]! })}</span>
+                <span class="subject">{t("So {to} and {from} match again, in every repository, pushed.", { from: production(), to: props.stages[0]! })}</span>
+              </span>
+              <span />
+            </label>
+          </Show>
+        </div>
+      </Show>
+      <div class="field" hidden={sending()}>
         <span class="field-label-row">
           <label class="field-label" for="conclude-after">
             {t("When it is all done")}
@@ -888,7 +955,11 @@ export function ConcludeSheet(props: {
         />
       </div>
       <p class="field-help">{help()}</p>
-      <p class="field-help">{t("Its report stops changing and Run all offers it no more. You can reopen it from Reports.")}</p>
+      <p class="field-help">
+        {sending()
+          ? t("The delivery stays open: Run all can add to it, and you send it again or conclude it into {stage}.", { stage: production() })
+          : t("Its report stops changing and Run all offers it no more. You can reopen it from Reports.")}
+      </p>
     </Sheet>
   );
 }

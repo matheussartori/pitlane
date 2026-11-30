@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::Repo;
 use crate::cards;
 use crate::lanes::{self, Target};
+use crate::related;
 use crate::report::{self, Finish, Report, WRITE};
 use crate::runs::{self, SessionKind};
 use crate::time::now_secs;
@@ -56,6 +57,16 @@ pub struct Delivery {
     /// The production branch it is already in, when it is (worked out when listed, not kept).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shipped: Option<String>,
+    /// Each time it went into a stage and stayed open (sent to dev to try it), newest last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sent: Vec<Sent>,
+}
+
+/// The delivery went into a stage at `at` and stayed open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sent {
+    pub to: String,
+    pub at: u64,
 }
 
 fn dir(pitlane_home: &Path) -> PathBuf {
@@ -166,7 +177,7 @@ fn refresh(repo: &Repo, pitlane_home: &Path, r: &mut Report, d: &mut Delivery, o
             let old = r.cards.iter().find(|c| c.id == id);
             let same = d.prints.get(&id) == prints.get(&id);
             let gone = !board.iter().any(|c| c.id == id);
-            report::Take { id, from, until, keep: old.filter(|_| same || gone).cloned() }
+            report::Take { id, from, until, keep: old.filter(|_| same || gone).cloned(), prior: old.map(|c| c.files.clone()).unwrap_or_default() }
         })
         .collect();
     let b = report::build(repo, pitlane_home, &wanted);
@@ -262,6 +273,7 @@ fn adopt(repo: &Repo, pitlane_home: &Path, reports: &[Report]) -> Vec<Delivery> 
             tip: None,
             prints: BTreeMap::new(),
             shipped: None,
+            sent: Vec::new(),
         };
         if store(pitlane_home, &d).is_ok() {
             known.push(d);
@@ -327,7 +339,7 @@ pub fn begin(repo: &Repo, pitlane_home: &Path, branch: &str, direct: bool, instr
                 outline: None,
                 delivery: None,
             };
-            let d = Delivery { report: id, repo: repo.root.clone(), branch: branch.to_owned(), created_at: started, closed_at: None, rounds: Vec::new(), fingerprint: String::new(), tip: tip_of(repo, branch), prints: BTreeMap::new(), shipped: None };
+            let d = Delivery { report: id, repo: repo.root.clone(), branch: branch.to_owned(), created_at: started, closed_at: None, rounds: Vec::new(), fingerprint: String::new(), tip: tip_of(repo, branch), prints: BTreeMap::new(), shipped: None, sent: Vec::new() };
             (r, d)
         }
     };
@@ -376,65 +388,129 @@ pub struct Pending {
     pub title: Option<String>,
 }
 
-/// What concluding delivery `id` into `target` takes, in order: its branch first when it is not
-/// all in the target yet (that merge carries every card that landed in it), then each card's lane
-/// with commits in neither. A card worked directly in the branch has no lane of its own.
-///
-/// The target is a lane, or a stage (dev, main): a stage gets the delivery's branch through the
-/// merge queue, as shipping it from Lanes does, once the lanes listed were merged into it.
-pub fn pending(repo: &Repo, pitlane_home: &Path, id: &str, target: &str) -> Result<Vec<Pending>> {
-    let flow = &repo.flow.flow;
-    let (_, d) = get(pitlane_home, id)?;
-    let local = |b: &str| repo.git.rev_parse(&format!("refs/heads/{b}")).ok().flatten().is_some();
-    let tref = if flow.is_trunk(target) {
-        if flow.forbids(&d.branch, target) {
-            bail!("{} forbids merging {} into {target}", crate::flow::FLOW_PATH, d.branch);
-        }
-        Target::resolve(repo, target)?.ok_or_else(|| anyhow::anyhow!("{target} not found"))?.refname
-    } else {
-        if !local(target) {
-            bail!("no local branch {target}");
-        }
-        format!("refs/heads/{target}")
-    };
-    let ahead = |b: &str, of: &str| {
-        repo.git
-            .run(&["rev-list", "--count", &format!("{of}..refs/heads/{b}")])
-            .ok()
-            .and_then(|n| n.trim().parse::<u32>().ok())
-            .is_some_and(|n| n > 0)
-    };
-    let mut out: Vec<Pending> = Vec::new();
-    let carried = d.branch != target && local(&d.branch) && ahead(&d.branch, &tref);
-    if carried {
-        out.push(Pending { branch: d.branch.clone(), card: None, title: None });
-    }
-    let own = format!("refs/heads/{}", d.branch);
+/// The cards' lanes of delivery `id` as (lane, card, title): what may still join its branch, in
+/// every repository of the project (a card's lane has the same name in each). A card worked
+/// directly in the branch has no lane of its own.
+fn card_lanes(repo: &Repo, pitlane_home: &Path, id: &str, own: &str) -> Result<Vec<(String, u32, String)>> {
     let (board, _) = cards::list(repo)?;
+    let mut out: Vec<(String, u32, String)> = Vec::new();
     for cid in cards_of(pitlane_home, id)? {
         let Some(c) = board.iter().find(|c| c.id == cid) else { continue };
         let Some(lane) = c.lane.as_deref() else { continue };
-        if c.direct() || lane == target || lane == d.branch || out.iter().any(|p| p.branch == lane) || !local(lane) || flow.is_trunk(lane) {
+        if c.direct() || lane == own || repo.flow.flow.is_trunk(lane) || out.iter().any(|(l, ..)| l == lane) {
             continue;
         }
-        if ahead(lane, &tref) && (!local(&d.branch) || ahead(lane, &own)) {
-            out.push(Pending { branch: lane.to_owned(), card: Some(c.id), title: Some(c.title.clone()) });
+        out.push((lane.to_owned(), c.id, c.title.clone()));
+    }
+    Ok(out)
+}
+
+fn has_local(rr: &Repo, b: &str) -> bool {
+    rr.git.rev_parse(&format!("refs/heads/{b}")).ok().flatten().is_some()
+}
+
+/// Whether `b` (a local branch) has commits that `of` lacks.
+fn ahead_of(rr: &Repo, b: &str, of: &str) -> bool {
+    commits_missing(rr, &format!("refs/heads/{b}"), of) > 0
+}
+
+/// How many commits of `rev` are not in `of`.
+fn commits_missing(rr: &Repo, rev: &str, of: &str) -> usize {
+    rr.git.run(&["rev-list", "--count", &format!("{of}..{rev}")]).ok().and_then(|n| n.trim().parse::<usize>().ok()).unwrap_or(0)
+}
+
+/// What joining `own` and then going into `target` takes in repository `rr`: `own` itself when
+/// it is not all in the target, then each lane with commits in neither. A target `rr` does not
+/// have is an error when `strict`, nothing otherwise (a related repository may lack a lane).
+fn pending_in(rr: &Repo, own: &str, lanes: &[(String, u32, String)], target: &str, strict: bool) -> Result<Vec<Pending>> {
+    let flow = &rr.flow.flow;
+    let tref = if flow.is_trunk(target) {
+        match Target::resolve(rr, target)? {
+            Some(t) => t.refname,
+            None if strict => bail!("{target} not found"),
+            None => return Ok(Vec::new()),
+        }
+    } else {
+        if !has_local(rr, target) {
+            if strict {
+                bail!("no local branch {target}");
+            }
+            return Ok(Vec::new());
+        }
+        format!("refs/heads/{target}")
+    };
+    let mut out: Vec<Pending> = Vec::new();
+    let mine = has_local(rr, own);
+    if own != target && mine && ahead_of(rr, own, &tref) {
+        out.push(Pending { branch: own.to_owned(), card: None, title: None });
+    }
+    let own_ref = format!("refs/heads/{own}");
+    for (lane, card, title) in lanes {
+        if lane == target || flow.is_trunk(lane) || !has_local(rr, lane) || out.iter().any(|p| &p.branch == lane) {
+            continue;
+        }
+        if ahead_of(rr, lane, &tref) && (!mine || ahead_of(rr, lane, &own_ref)) {
+            out.push(Pending { branch: lane.clone(), card: Some(*card), title: Some(title.clone()) });
         }
     }
     Ok(out)
 }
 
+/// What concluding delivery `id` into `target` takes, in order: its branch first when it is not
+/// all in the target yet (that merge carries every card that landed in it), then each card's lane
+/// with commits in neither. Only this repository: `conclusion` covers the related ones.
+///
+/// The target is a lane, or a stage (dev, main): a stage gets the delivery's branch through the
+/// merge queue, as shipping it from Lanes does, once the lanes listed were merged into it.
+pub fn pending(repo: &Repo, pitlane_home: &Path, id: &str, target: &str) -> Result<Vec<Pending>> {
+    let (_, d) = get(pitlane_home, id)?;
+    if repo.flow.flow.is_trunk(target) && repo.flow.flow.forbids(&d.branch, target) {
+        bail!("{} forbids merging {} into {target}", crate::flow::FLOW_PATH, d.branch);
+    }
+    let lanes = card_lanes(repo, pitlane_home, id, &d.branch)?;
+    pending_in(repo, &d.branch, &lanes, target, true)
+}
+
+/// One repository's side of a conclusion: the project's own first, then each related one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoPlan {
+    /// The folder's name (`amity-games`).
+    pub name: String,
+    pub root: PathBuf,
+    /// The delivery's branch exists here.
+    pub exists: bool,
+    /// The cards' lanes here whose work is not in the delivery's branch yet.
+    pub lanes: Vec<Pending>,
+    /// The targets this repository's branch goes into (the others have all of it).
+    pub to: Vec<String>,
+}
+
 /// What concluding a delivery into several branches does: the cards' lanes join its own branch
-/// first, then that branch goes into each target, in order.
+/// first, then that branch goes into each target, in order, in every repository of the project.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Conclusion {
     /// The delivery's own branch, where everything is put together.
     pub branch: String,
-    /// The cards' lanes whose work is not in it yet.
+    /// The cards' lanes whose work is not in it yet, in this repository.
     pub lanes: Vec<Pending>,
     /// The targets it then goes into (a stage by the merge queue, a lane on this machine), in the
-    /// order given; the ones that already have all of it are left out.
+    /// order given; the ones every repository has all of already are left out.
     pub to: Vec<String>,
+    /// Repository by repository, this one first; a related repository with nothing of the
+    /// delivery is left out.
+    #[serde(default)]
+    pub repos: Vec<RepoPlan>,
+}
+
+/// The project's repositories: this one, then the related ones that open.
+pub fn project(repo: &Repo) -> Vec<Repo> {
+    let mut out = vec![repo.clone()];
+    for root in related::roots(repo) {
+        if let Ok(rr) = related::open(repo, &root) {
+            out.push(rr);
+        }
+    }
+    out
 }
 
 /// What concluding delivery `id` into `targets` (its own branch left out) takes. No target: only
@@ -445,23 +521,208 @@ pub fn conclusion(repo: &Repo, pitlane_home: &Path, id: &str, targets: &[String]
     let mut wanted: Vec<String> = Vec::new();
     for t in targets.iter().map(|t| t.trim()).filter(|t| !t.is_empty() && *t != own) {
         if !wanted.iter().any(|w| w == t) {
+            if repo.flow.flow.is_trunk(t) && repo.flow.flow.forbids(&own, t) {
+                bail!("{} forbids merging {own} into {t}", crate::flow::FLOW_PATH);
+            }
             wanted.push(t.to_owned());
         }
     }
+    let lanes = card_lanes(repo, pitlane_home, id, &own)?;
     let mut out = Conclusion { branch: own.clone(), ..Default::default() };
-    let mut carried: Vec<String> = Vec::new();
-    for t in if wanted.is_empty() { vec![own.clone()] } else { wanted.clone() } {
-        for p in pending(repo, pitlane_home, id, &t)? {
-            if p.branch == own {
-                carried.push(t.clone());
-            } else if !out.lanes.iter().any(|l| l.branch == p.branch) {
-                out.lanes.push(p);
+    for (i, rr) in project(repo).iter().enumerate() {
+        let here = i == 0;
+        let mut plan = RepoPlan { name: rr.name.clone(), root: rr.root.clone(), exists: has_local(rr, &own), ..Default::default() };
+        let mut carried: Vec<String> = Vec::new();
+        for t in if wanted.is_empty() { vec![own.clone()] } else { wanted.clone() } {
+            for p in pending_in(rr, &own, &lanes, &t, here)? {
+                if p.branch == own {
+                    carried.push(t.clone());
+                } else if !plan.lanes.iter().any(|l| l.branch == p.branch) {
+                    plan.lanes.push(p);
+                }
             }
         }
+        // A lane joining the branch makes it new to every target.
+        plan.to = wanted.iter().filter(|t| !plan.lanes.is_empty() || carried.contains(t)).cloned().collect();
+        if here {
+            out.lanes = plan.lanes.clone();
+        } else if !plan.exists && plan.lanes.is_empty() {
+            continue;
+        }
+        out.repos.push(plan);
     }
-    // A lane joining the branch makes it new to every target.
-    out.to = wanted.into_iter().filter(|t| !out.lanes.is_empty() || carried.contains(t)).collect();
+    out.to = wanted.into_iter().filter(|t| out.repos.iter().any(|r| r.to.contains(t))).collect();
     Ok(out)
+}
+
+/// Where a delivery stands in one repository: what of it each stage lacks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoTrack {
+    pub name: String,
+    pub root: PathBuf,
+    /// The delivery's branch exists here.
+    pub exists: bool,
+    /// Its commits not in production.
+    pub ahead: usize,
+    /// The cards' lanes here with work not in the branch yet.
+    pub lanes: usize,
+    /// Stage by stage (integration first): how many of its commits that stage lacks.
+    pub missing: Vec<(String, usize)>,
+}
+
+/// Where a delivery stands in every repository of the project, for the Board's track.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Track {
+    pub id: String,
+    pub branch: String,
+    /// The flow's stages, integration first.
+    pub stages: Vec<String>,
+    pub repos: Vec<RepoTrack>,
+    pub sent: Vec<Sent>,
+}
+
+/// Where delivery `id` stands, from what this machine knows of the remote (no fetch).
+pub fn track(repo: &Repo, pitlane_home: &Path, id: &str) -> Result<Track> {
+    let (_, d) = get(pitlane_home, id)?;
+    let flow = &repo.flow.flow;
+    let stages: Vec<String> = flow.integration().into_iter().map(str::to_owned).chain([flow.production.clone()]).collect();
+    let lanes = card_lanes(repo, pitlane_home, id, &d.branch)?;
+    let mut out = Track { id: id.to_owned(), branch: d.branch.clone(), stages: stages.clone(), repos: Vec::new(), sent: d.sent.clone() };
+    for (i, rr) in project(repo).iter().enumerate() {
+        let exists = has_local(rr, &d.branch);
+        let waiting = if exists { pending_in(rr, &d.branch, &lanes, &d.branch, false)?.len() } else { lanes.iter().filter(|(l, ..)| has_local(rr, l)).count() };
+        if i > 0 && !exists && waiting == 0 {
+            continue;
+        }
+        let tip = format!("refs/heads/{}", d.branch);
+        let missing = stages
+            .iter()
+            .map(|s| {
+                let n = match Target::resolve(rr, s).ok().flatten() {
+                    Some(t) if exists => commits_missing(rr, &tip, &t.refname),
+                    _ => 0,
+                };
+                (s.clone(), n)
+            })
+            .collect::<Vec<_>>();
+        let ahead = missing.last().map(|m| m.1).unwrap_or(0);
+        out.repos.push(RepoTrack { name: rr.name.clone(), root: rr.root.clone(), exists, ahead, lanes: waiting, missing });
+    }
+    Ok(out)
+}
+
+/// Delivery `id` went into `to` (stages) and stays open: the track says when.
+pub fn record_sent(pitlane_home: &Path, id: &str, to: &[String]) -> Result<()> {
+    let _w = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut d) = load(pitlane_home, id) else { bail!("no delivery {id}") };
+    let at = now_secs();
+    d.sent.extend(to.iter().map(|t| Sent { to: t.clone(), at }));
+    store(pitlane_home, &d)
+}
+
+/// What cleaning a delivery did in one repository.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Cleaned {
+    pub name: String,
+    /// Branches deleted (with their worktrees and remote branches).
+    pub deleted: Vec<String>,
+    /// Branches kept, and why.
+    pub kept: Vec<(String, String)>,
+}
+
+/// The branches a delivery made: its own and its cards' lanes.
+pub fn branches_of(repo: &Repo, pitlane_home: &Path, id: &str) -> Result<Vec<String>> {
+    let (_, d) = get(pitlane_home, id)?;
+    let mut out = vec![d.branch.clone()];
+    out.extend(card_lanes(repo, pitlane_home, id, &d.branch)?.into_iter().map(|(l, ..)| l));
+    Ok(out)
+}
+
+/// Deletes what delivery `id` leaves behind once it is in production, in every repository of the
+/// project: its branch and its cards' lanes, local and remote, with their worktrees, as Lanes'
+/// clean does (proved in production, worktree clean, never the main checkout; undone from
+/// Lanes). `busy`: branches a session works in now, kept.
+pub fn clean(repo: &Repo, pitlane_home: &Path, id: &str, busy: &[String]) -> Result<Vec<Cleaned>> {
+    let mine = branches_of(repo, pitlane_home, id)?;
+    let mut out = Vec::new();
+    for rr in project(repo) {
+        let mut c = Cleaned { name: rr.name.clone(), ..Default::default() };
+        let present: Vec<&String> = mine.iter().filter(|b| has_local(&rr, b) || rr.remote_sha(b).ok().flatten().is_some()).collect();
+        if present.is_empty() {
+            continue;
+        }
+        let yard = lanes::yard(&rr, lanes::YardOptions { fetch: true, github: false })?;
+        let plan = crate::actions::plan_clean(&rr, &yard)?;
+        let mut items = Vec::new();
+        for b in present {
+            if busy.contains(b) {
+                c.kept.push((b.clone(), "a session works in it".into()));
+            } else if let Some(i) = plan.items.iter().find(|i| &i.branch == b) {
+                items.push(i.clone());
+            } else if let Some(s) = plan.skipped.iter().find(|s| &s.branch == b) {
+                c.kept.push((b.clone(), s.reason.clone()));
+            } else if let Some(l) = yard.lanes.iter().find(|l| &l.branch == b && l.status == lanes::Status::New && l.ahead == 0) {
+                // Made for the delivery and never given a commit (a repository the work did not
+                // touch): nothing to lose, it goes too.
+                match &l.worktree {
+                    Some(w) if w.is_main || w.is_current => c.kept.push((b.clone(), "checked out where you work".into())),
+                    Some(w) if w.dirty > 0 => c.kept.push((b.clone(), "its worktree has uncommitted changes".into())),
+                    _ if l.remote_sha.as_ref().is_some_and(|r| *r != l.sha) => c.kept.push((b.clone(), "the remote branch has commits that are not here".into())),
+                    w => items.push(crate::actions::CleanItem {
+                        branch: b.clone(),
+                        sha: l.sha.clone(),
+                        local: l.local,
+                        how: Some(lanes::Landed::Ancestor),
+                        worktree: w.as_ref().map(|w| w.path.clone()),
+                        remote_sha: l.remote_sha.clone(),
+                        delete_remote: l.remote_sha.is_some(),
+                    }),
+                }
+            } else {
+                let why = match yard.lanes.iter().find(|l| &l.branch == b).map(|l| l.status) {
+                    Some(lanes::Status::ShippedDirty) => "its worktree has uncommitted changes".to_owned(),
+                    Some(lanes::Status::Shipped) => "the flow's cleanup is \"never\"".to_owned(),
+                    _ => format!("not all of it is in {}", rr.flow.flow.production),
+                };
+                c.kept.push((b.clone(), why));
+            }
+        }
+        let done = crate::actions::execute_clean(&rr, &crate::actions::CleanPlan { items, skipped: Vec::new() })?;
+        for o in done {
+            match o.error {
+                None => c.deleted.push(o.branch),
+                Some(e) => c.kept.push((o.branch, e)),
+            }
+        }
+        out.push(c);
+    }
+    Ok(out)
+}
+
+/// A card landed lane `lane` in `into`: the lane goes in every repository of the project where
+/// all of it is in `into` there (flow `[delivery] drop_landed`). Answers where it went.
+pub fn drop_landed(repo: &Repo, lane: &str, into: &str) -> Vec<String> {
+    if !repo.flow.delivery.drop_landed {
+        return Vec::new();
+    }
+    project(repo).iter().filter(|rr| crate::actions::drop_merged_lane(rr, lane, into).unwrap_or(false)).map(|rr| rr.name.clone()).collect()
+}
+
+/// The deliveries of repository `root`, whatever their state.
+pub fn of_repo(pitlane_home: &Path, root: &Path) -> Vec<Delivery> {
+    all(pitlane_home).into_iter().filter(|d| d.repo == root).collect()
+}
+
+/// The cards of delivery `id` that have a lane of their own, as (card, lane, title).
+pub fn card_titles(repo: &Repo, pitlane_home: &Path, id: &str) -> Vec<(u32, String, String)> {
+    let Ok((_, d)) = get(pitlane_home, id) else { return Vec::new() };
+    card_lanes(repo, pitlane_home, id, &d.branch).unwrap_or_default().into_iter().map(|(l, c, t)| (c, l, t)).collect()
+}
+
+/// The report of delivery `id`, with the delivery attached.
+pub fn report_of(pitlane_home: &Path, id: &str) -> Result<Report> {
+    let (r, d) = get(pitlane_home, id)?;
+    Ok(with(r, d))
 }
 
 /// The person concludes the delivery, with what the closing step did if it ran.
@@ -519,6 +780,7 @@ mod tests {
             tip: None,
             prints: BTreeMap::new(),
             shipped: None,
+            sent: Vec::new(),
         }
     }
 

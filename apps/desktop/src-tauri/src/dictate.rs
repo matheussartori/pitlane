@@ -104,7 +104,7 @@ impl Dictation {
     }
 
     /// Closes the microphone and returns what was said, or "" when nothing was heard.
-    pub fn stop(&self, app: &AppHandle) -> Result<String> {
+    pub fn stop(&self, app: &AppHandle, words: &str) -> Result<String> {
         let rec = self.rec.lock().unwrap().take().ok_or_else(|| anyhow!("Not listening"))?;
         let _ = rec.stop.send(());
         let cap = rec.done.recv().map_err(|_| anyhow!("The microphone thread ended"))??;
@@ -114,7 +114,7 @@ impl Dictation {
             return Ok(String::new());
         }
         let ctx = load(app, &self.model)?;
-        transcribe(&ctx, &audio)
+        transcribe(&ctx, &audio, words)
     }
 
     pub fn cancel(&self) {
@@ -209,10 +209,40 @@ fn rms(x: &[f32]) -> f32 {
     (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
 }
 
-fn transcribe(ctx: &WhisperContext, audio: &[f32]) -> Result<String> {
+/// The words of the project open in the app: its repositories (with their related ones) and
+/// branches, so Whisper writes "Amity" and "amity-games", not what they sound like.
+fn vocabulary(path: Option<&str>) -> String {
+    let Some(r) = path.and_then(|p| crate::open(p).ok()) else { return "Pitlane".into() };
+    let mut words: Vec<String> = vec!["Pitlane".into()];
+    let mut add = |w: String| {
+        if !w.is_empty() && !words.contains(&w) {
+            words.push(w);
+        }
+    };
+    let names: Vec<String> = std::iter::once(r.name.clone())
+        .chain(pit_core::related::roots(&r).iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())))
+        .collect();
+    for n in &names {
+        // amity-games-art is said "Amity Games Art".
+        add(n.split(['-', '_']).map(|w| w.chars().next().map(|c| c.to_uppercase().chain(w.chars().skip(1)).collect::<String>()).unwrap_or_default()).collect::<Vec<_>>().join(" "));
+        add(n.clone());
+    }
+    let flow = &r.flow.flow;
+    add(flow.production.clone());
+    add(flow.integration.clone());
+    for b in r.git.lines(&["for-each-ref", "--count=12", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"]).unwrap_or_default() {
+        add(b);
+    }
+    words.join(", ")
+}
+
+fn transcribe(ctx: &WhisperContext, audio: &[f32], words: &str) -> Result<String> {
     let mut state = ctx.create_state().context("starting Whisper")?;
     let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
     p.set_language(Some("auto"));
+    // Whisper takes the prompt as text said before: the project's names are spelt as written.
+    let prompt = format!("{words}.");
+    p.set_initial_prompt(&prompt);
     p.set_n_threads(std::thread::available_parallelism().map(|n| n.get().min(8) as i32).unwrap_or(4));
     p.set_no_context(true);
     p.set_print_progress(false);
@@ -238,8 +268,12 @@ pub(crate) async fn dictate_start(app: tauri::AppHandle) -> CmdResult<()> {
 
 /// Blocking work (the transcription), so off the main thread.
 #[tauri::command]
-pub(crate) async fn dictate_stop(app: tauri::AppHandle) -> CmdResult<String> {
-    crate::blocking(move || app.state::<Dictation>().stop(&app)).await
+pub(crate) async fn dictate_stop(app: tauri::AppHandle, path: Option<String>) -> CmdResult<String> {
+    crate::blocking(move || {
+        let words = vocabulary(path.as_deref());
+        app.state::<Dictation>().stop(&app, &words)
+    })
+    .await
 }
 
 /// Off the main thread too: it waits for a start still opening the microphone.
@@ -276,7 +310,7 @@ mod tests {
         let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/whisper").join(MODEL);
         let ctx = WhisperContext::new_with_params(&model, WhisperContextParameters::default()).unwrap();
         let t0 = std::time::Instant::now();
-        let text = transcribe(&ctx, &audio).unwrap();
+        let text = transcribe(&ctx, &audio, "Pitlane").unwrap();
         eprintln!("{:.2}s: {text}", t0.elapsed().as_secs_f32());
         assert!(text.to_lowercase().contains("backlog"), "{text}");
     }

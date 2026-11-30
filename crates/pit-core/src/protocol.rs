@@ -86,6 +86,17 @@ pub enum Request {
         before: String,
         #[serde(default)]
         instructions: String,
+        /// The delivery stays open once it got where it goes: sent to dev to try it, more work
+        /// may follow before it is concluded into main.
+        #[serde(default)]
+        keep_open: bool,
+        /// Once it is in production, delete its branches and worktrees in every repository; None:
+        /// as flow `[delivery] clean` says.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clean: Option<bool>,
+        /// Once it is in production, merge production into integration; None: flow `[delivery] sync`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sync: Option<bool>,
     },
     /// The Board's assistant: turns what the person says into cards.
     Assist { repo: PathBuf, text: String },
