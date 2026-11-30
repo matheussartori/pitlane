@@ -378,8 +378,8 @@ export function DecisionItem(props: { repo: string; card: Card; q: NonNullable<C
   async function choose(text: string) {
     setBusy(true);
     try {
-      const r = await api.cardReanswer(props.repo, props.card.id, props.q.id, text);
-      toast({ tone: "done", title: t("{decision} changed", { decision: r.decision }), body: text });
+      // The decision shows its new answer where you changed it: no notice about it.
+      await api.cardReanswer(props.repo, props.card.id, props.q.id, text);
       setEditing(false);
       props.onChanged();
     } catch (e) {

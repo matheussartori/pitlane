@@ -260,6 +260,8 @@ export interface Toast {
   action?: { label: string; run: () => void };
   /** How many times the same notice came while it was on screen. */
   count?: number;
+  /** A notice about one thing that changes: the next one with the same key takes its place. */
+  key?: string;
 }
 
 /** Toasts on screen at once; the rest wait their turn, their clocks stopped. */
@@ -299,6 +301,19 @@ function onScreen(all: Toast[]): Toast[] {
  * the merge queue). The same notice again while it shows counts up instead of stacking.
  */
 export function toast(msg: Omit<Toast, "id">, ms?: number) {
+  const was = msg.key ? toasts().find((x) => x.key === msg.key) : undefined;
+  if (was) {
+    // The same thing, told anew: it takes the old one's place and its time starts over.
+    const c = clocks.get(was.id);
+    if (c) window.clearTimeout(c.timer);
+    clocks.delete(was.id);
+    sticky.delete(was.id);
+    const time = ms ?? readTime(msg);
+    if (time === 0) sticky.add(was.id);
+    else clocks.set(was.id, { left: time, since: 0, timer: 0 });
+    setToasts((all) => all.map((x) => (x.id === was.id ? { ...msg, id: was.id } : x)));
+    return;
+  }
   const same = toasts().find((x) => !sticky.has(x.id) && x.tone === msg.tone && x.title === msg.title && x.body === msg.body && !x.action && !msg.action);
   if (same) {
     const c = clocks.get(same.id);
@@ -311,6 +326,15 @@ export function toast(msg: Omit<Toast, "id">, ms?: number) {
   if (time === 0) sticky.add(id);
   else clocks.set(id, { left: time, since: 0, timer: 0 });
   setToasts((all) => [...all, { ...msg, id }]);
+}
+
+/** Whether a notice with this key is still there (on screen or waiting its turn). */
+export const toastShown = (key: string) => toasts().some((x) => x.key === key);
+
+/** Takes away the notice with this key, when what it told is on screen anyway. */
+export function dropToast(key: string) {
+  const x = toasts().find((y) => y.key === key);
+  if (x) dismiss(x.id);
 }
 
 function dismiss(id: number) {

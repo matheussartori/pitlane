@@ -294,12 +294,14 @@ export function createRunAll(shell: Shell) {
     const ok = ids.filter((id) => b.cards.find((c) => c.id === id)?.analyzed);
     if (ok.length === 0) return;
     const asking = openQuestions(b.cards.filter((c) => ok.includes(c.id)));
-    say(b, {
-      tone: "done",
-      title: t("{cards} joined the batch", { cards: ok.map((x) => `#${x}`).join(", ") }),
-      body: asking.length > 0 ? t("Answer their questions and they start.") : t("They start as soon as there is room."),
-    });
+    // Their questions come up in front of you here: the sheet says it, a notice would repeat it.
     if (asking.length > 0 && isHere(b)) setSheet({ kind: "questions" });
+    else
+      say(b, {
+        tone: "done",
+        title: t("{cards} joined the batch", { cards: ok.map((x) => `#${x}`).join(", ") }),
+        body: asking.length > 0 ? t("Answer their questions and they start.") : t("They start as soon as there is room."),
+      });
     void advance(b);
   }
 

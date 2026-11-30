@@ -1,5 +1,5 @@
 // The one-card view (its notes, its questions, its runs) and Run all's questions, asked one at a time.
-import { For, Show, createEffect, createSignal, on } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { api, isLive, type Card, type RunMeta, type Yard } from "./api";
 import { columnIcon, columnTitle, movesFor, noteBy, openQuestions, place, runStateView, unblockActions, type Move } from "./cards";
 import { Icon } from "./icons";
@@ -24,11 +24,16 @@ import { analyseCards, analysing, stopAnalysing } from "./store/analysis";
  *  nothing starts once they are answered. */
 export function QuestionsSheet(props: { repo: string; cards: Card[]; onChanged: () => void; onDone: () => void; onStop?: () => void }) {
   const open = () => openQuestions(props.cards);
-  // The count at the start, so "2 of 5" holds while answers land.
-  const total = open().length;
+  // Every question this sheet has asked, so "2 of 5" holds while answers land and grows when
+  // a card analysed meanwhile joins it.
+  const asked = new Set<string>();
+  const total = createMemo(() => {
+    for (const q of open()) asked.add(`${q.card.id}:${q.id}`);
+    return asked.size;
+  });
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const [review, setReview] = createSignal(total === 0);
+  const [review, setReview] = createSignal(total() === 0);
   const current = () => open()[0];
   createEffect(on(() => open().length, (n) => n === 0 && setReview(true), { defer: true }));
   const decided = () => props.cards.filter((c) => (c.questions ?? []).some((q) => q.answer != null));
@@ -67,7 +72,7 @@ export function QuestionsSheet(props: { repo: string; cards: Card[]; onChanged: 
             }
           >
             <span class="sheet-note">
-              {t("Question {i} of {total}", { i: Math.min(total, total - open().length + 1), total })}
+              {t("Question {i} of {total}", { i: Math.min(total(), total() - open().length + 1), total: total() })}
             </span>
           </Show>
           <Show when={props.onStop}>
@@ -267,8 +272,8 @@ export function CardSheet(props: {
   async function answer(question: number, text: string) {
     setBusy(true);
     try {
-      const r = await api.cardAnswer(props.repo, props.card.id, question, text);
-      toast({ tone: "done", title: t("Recorded as {decision}", { decision: r.decision }), body: text });
+      // The card shows the answer and its decision where you gave it: no notice about it.
+      await api.cardAnswer(props.repo, props.card.id, question, text);
       props.onChanged();
     } catch (e) {
       setError(msg(e));

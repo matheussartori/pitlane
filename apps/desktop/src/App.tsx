@@ -340,11 +340,22 @@ export default function App() {
   );
 
   // Cards analysed on their own: their questions come up once the cards are read again, at once
-  // when you are in that repository with nothing else open, else from the toast's Answer.
+  // when you are in that repository with nothing else open, else from the toast's Answer. While
+  // you answer (the questions sheet, or the Inbox) they join what you answer, quietly: no sheet
+  // over the Inbox, no notice about what is already in front of you.
   setAnalysisAsker({
     auto: (path, ids) => {
-      if (path !== repo() || sheet()) return;
+      if (path !== repo()) return false;
+      const s = sheet();
+      const answering = (s?.kind === "questions" && !!s.cards) || (!s && here("inbox"));
+      if (answering) {
+        if (ids.length > 0 && s?.kind === "questions" && s.cards) setSheet({ kind: "questions", cards: [...new Set([...s.cards, ...ids])] });
+        if (ids.length > 0) void loadCards();
+        return true;
+      }
+      if (s || ids.length === 0) return false;
       void loadCards().then(() => path === repo() && !sheet() && setSheet({ kind: "questions", cards: ids }));
+      return true;
     },
     open: (path, ids) => void Promise.resolve(path === repo() ? loadCards() : switchTo(path)).then(() => setSheet({ kind: "questions", cards: ids })),
   });

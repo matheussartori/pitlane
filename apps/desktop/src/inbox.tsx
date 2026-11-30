@@ -105,8 +105,8 @@ export function InboxView(props: {
     if (busy()) return;
     setBusy(true);
     try {
-      const r = await api.cardAnswer(props.repo, q.card.id, q.id, text);
-      toast({ tone: "done", title: t("Recorded as {decision}", { decision: r.decision }), body: `#${q.card.id} ${q.card.title}: ${text}` });
+      // You see it go: the next one takes its place. A notice would only repeat what you did.
+      await api.cardAnswer(props.repo, q.card.id, q.id, text);
       props.onChanged();
     } catch (e) {
       toast({ tone: "fail", title: t("Not recorded"), body: msg(e) });
