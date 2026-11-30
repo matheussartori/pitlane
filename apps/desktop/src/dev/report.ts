@@ -34,7 +34,7 @@ export const reportFixture = () => {
       rounds: [{ started_at: started, ended_at: started + 3 * 3600, cards: [] }, { started_at: ended - 3600, ended_at: ended, cards: [] }],
       shipped: concluded ? null : "main",
     },
-    finish: concluded ? { run: null, ok: true, summary: "Ran the full suite (412 tests, all green) and merged five lanes into main.", cost_usd: 0.9 } : null,
+    finish: concluded ? { run: null, ok: true, summary: "Ran the full suite (412 tests, all green) and merged five lanes into main.", cost_usd: 0.9, before: "Run the E2E tests until they all pass.", shipped: ["dev", "main"] } : null,
     suggestions: [
       { card: 12, title: "Remember the last mode picked", body: "Players pick the same mode every time; keep it.", made: null },
       { card: 14, title: "A camera shake setting", body: "Some players get sick with the lean. Add a slider.", made: 31 },

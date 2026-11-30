@@ -358,13 +358,17 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       return reportFixture() as T;
     case "delivery_pending":
       await new Promise((r) => setTimeout(r, 400));
-      return [
-        { branch: "pit/12-quota-bar", card: 12, title: "Quota bar in the title bar" },
-        { branch: "pit/15-lane-colors", card: 15, title: "Lane colors follow the stage" },
-      ] as T;
+      return {
+        branch: "feat/sprint-24",
+        lanes: [
+          { branch: "pit/12-quota-bar", card: 12, title: "Quota bar in the title bar" },
+          { branch: "pit/15-lane-colors", card: 15, title: "Lane colors follow the stage" },
+        ],
+        to: (args as { targets: string[] }).targets,
+      } as T;
     case "delivery_close": {
-      const a = args as { merge: boolean; instructions: string };
-      await new Promise((r) => setTimeout(r, a.merge || a.instructions.trim() ? 2500 : 300));
+      const a = args as { merge: boolean; before: string; instructions: string };
+      await new Promise((r) => setTimeout(r, a.merge || a.before.trim() || a.instructions.trim() ? 2500 : 300));
       concludeFixture(true);
       return reportFixture()[0] as T;
     }

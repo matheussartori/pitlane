@@ -110,9 +110,13 @@ pub struct Finish {
     /// The ones it was asked to merge that are still not in the target.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<String>,
-    /// The stage the delivery's branch was shipped to, once it landed there.
+    /// Where the delivery's branch went, in order (a stage by the merge queue, a lane merged here).
+    /// Older reports hold a single stage.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "one_or_many")]
+    pub shipped: Vec<String>,
+    /// What had to pass before it went anywhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shipped: Option<String>,
+    pub before: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -444,11 +448,35 @@ pub fn read_digest(stdout: &str) -> Result<Digest> {
     Ok(d)
 }
 
+/// A list that older files hold as a single value.
+fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Either {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match Option::<Either>::deserialize(d)? {
+        None => Vec::new(),
+        Some(Either::One(s)) => vec![s],
+        Some(Either::Many(v)) => v,
+    })
+}
+
+/// What a closing session is for, beyond merging what conflicts.
+#[derive(Debug, Clone, Copy)]
+pub enum Closing<'a> {
+    /// What the person asked for once it is all done; `went`: where `into` went already.
+    Done { went: &'a [String] },
+    /// A step that must pass before `into` goes into `next` (in order), which it can hold back.
+    Gate { next: &'a [String] },
+}
+
 /// The prompt of the closing step: what the person asked for, and what the batch did.
 /// The closing session's prompt. `merge`: branches that conflict with `into` and must be merged
-/// into it first, in this order, before what the person asked (which may be empty). `ship`: the
-/// stage `into` goes to once the session is over, which it can hold back.
-pub fn finish_prompt(repo: &Repo, ids: &[u32], instructions: &str, into: Option<&str>, merge: &[String], ship: Option<&str>) -> String {
+/// into it first, in this order, before what the person asked (which may be empty). `step`: whether
+/// that is a gate before `into` goes further, or what is done at the end.
+pub fn finish_prompt(repo: &Repo, ids: &[u32], instructions: &str, into: Option<&str>, merge: &[String], step: Closing) -> String {
     let mut p = String::from("Every card of this batch has been worked.");
     if let (Some(t), false) = (into, merge.is_empty()) {
         p.push_str(&format!(
@@ -461,9 +489,23 @@ pub fn finish_prompt(repo: &Repo, ids: &[u32], instructions: &str, into: Option<
             "\nEach one conflicts with {t}. Resolve every conflict keeping what both sides meant (the cards below say what each was for), make sure the result still builds and its tests pass the way this project checks them, then `git add` the files and `git commit --no-edit` to finish that merge before starting the next. Never push, rebase, reset, switch branches or abort a merge you can resolve. If one truly cannot be resolved, run `git merge --abort` for it, say why, and go on with the next.\n"
         ));
     }
+    if let (Closing::Done { went }, Some(t)) = (step, into)
+        && !went.is_empty()
+    {
+        p.push_str(&format!(" {t} is in {} now.", went.join(", ")));
+    }
     if !instructions.trim().is_empty() {
-        p.push_str(if merge.is_empty() { " Now do what the person asked for when it is all done.\n\n## What they asked\n\n" } else { "\n## Then: what the person asked for when it is all done\n\n" });
-        p.push_str(instructions.trim());
+        if let Closing::Gate { next } = step {
+            let to = into.map(|t| if next.is_empty() { format!("{t} is concluded") } else { format!("{t} goes into {}", next.join(", ")) }).unwrap_or_else(|| "anything goes further".into());
+            p.push_str(&format!(
+                "{} this must pass before {to}.\n\n## The step that must pass\n\n{}\n\nKeep at it until it passes: when something fails, find the cause, fix it in the code (never by skipping, weakening or deleting a test or check), commit the fix, and run again what failed, then the whole step once more at the end. Stop only when it all passes, or when it truly cannot pass here; then say why.",
+                if merge.is_empty() { " Now" } else { "\n\n## Then:" },
+                instructions.trim()
+            ));
+        } else {
+            p.push_str(if merge.is_empty() { " Now do what the person asked for when it is all done.\n\n## What they asked\n\n" } else { "\n## Then: what the person asked for when it is all done\n\n" });
+            p.push_str(instructions.trim());
+        }
     }
     let ctx = cards::project_context(repo);
     if !ctx.is_empty() {
@@ -480,13 +522,20 @@ pub fn finish_prompt(repo: &Repo, ids: &[u32], instructions: &str, into: Option<
         }
     }
     p.push_str("\nDo only what is asked here. If something cannot be done, say why. End with a short summary of what you did.\n");
-    if let (Some(t), Some(s)) = (into, ship) {
+    if let (Some(t), Closing::Gate { next }) = (into, step) {
+        let s = next.join(", ");
+        if !next.is_empty() {
+            p.push_str(&format!(
+                "\nOnce you end, Pitlane takes {t} into {s}, in that order (a stage through its merge queue, merged and pushed; a lane merged on this machine). Do not merge into them or push yourself."
+            ));
+        }
         p.push_str(&format!(
-            "\nOnce you end, Pitlane ships {t} to {s} through its merge queue (merged and pushed). Do not merge into {s} or push yourself. If anything shows {t} is not ready for that (a merge you could not resolve, a build, test or gate that fails), make the last line of your answer exactly `{NOT_READY}`.\n"
+            "\nIf anything shows {t} is not ready (a merge you could not resolve, the step above or a build, test or check that still fails), make the last line of your answer exactly `{NOT_READY}`.\n"
         ));
     }
     p
 }
+
 
 /// The closing session's last line when what it saw says the branch must not ship.
 pub const NOT_READY: &str = "DO NOT SHIP";

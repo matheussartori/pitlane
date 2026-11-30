@@ -41,6 +41,10 @@ const TALK_LIMIT: Duration = Duration::from_secs(10 * 60);
 const FINISH_MAX_TURNS: &str = "80";
 /// How long Run all's closing step may take.
 const FINISH_LIMIT: Duration = Duration::from_secs(90 * 60);
+/// Turns a step that must pass before concluding goes on may take: it reruns and fixes until it does.
+const GATE_MAX_TURNS: &str = "250";
+/// How long that step may take.
+const GATE_LIMIT: Duration = Duration::from_secs(4 * 60 * 60);
 
 /// What a side session needs: who it is for, where it runs, and Claude Code's arguments
 /// (without the stream-json ones, which `side_command` adds).

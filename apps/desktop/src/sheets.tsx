@@ -671,11 +671,12 @@ export function RunAllSheet(props: {
 const MAIN_BRANCHES = ["main", "master", "dev", "develop", "development", "staging", "production", "release", "trunk"];
 
 /**
- * Concluding a delivery, from the Board. Into a stage (dev, main): the cards' lanes still pending
- * join the delivery's branch, Claude resolves what conflicts there (with the stage too) and does
- * what is written for the end, then the branch ships through the merge queue, pushed. Into its own
- * branch: only the lanes are merged, on this machine. Its report stops changing and Run all offers
- * it no more.
+ * Concluding a delivery, from the Board. The cards' lanes still pending join the delivery's branch
+ * (Claude resolves what conflicts there, with the chosen stages too); then what must pass first is
+ * done until it passes (say, the E2E tests: Claude fixes what fails and runs it again); then the
+ * branch goes into each target picked, in order: a stage (dev, main) through the merge queue,
+ * pushed; any other branch by a merge on this machine. What is written for the end runs last. Its
+ * report stops changing and Run all offers it no more.
  */
 export function ConcludeSheet(props: {
   repo: string;
@@ -694,58 +695,60 @@ export function ConcludeSheet(props: {
   const [id, setId] = createSignal(first());
   const picked = () => props.deliveries.find((r) => r.id === id()) ?? null;
   // The work is in the delivery's branch already: where it goes next is a stage, dev first.
-  const [target, setTarget] = createSignal(props.stages[0] ?? picked()?.into ?? "");
+  const [chosen, setChosen] = createSignal<string[]>(props.stages.slice(0, 1));
   const [merge, setMerge] = createSignal(true);
+  const [before, setBefore] = createSignal("");
   const [instructions, setInstructions] = createSignal(picked()?.instructions ?? "");
   const pick = (next: string) => {
     setId(next);
-    setTarget(props.stages[0] ?? picked()?.into ?? "");
     setInstructions(picked()?.instructions ?? "");
   };
-  // Every local branch: the main ones first (the flow's stages, then names like master or
-  // develop), then the others, the delivery's own branch at their head.
+  // Every local branch but the delivery's own: the main ones first (the flow's stages, then names
+  // like master or develop), the others added one by one.
   const own = () => picked()?.into ?? "";
-  const branches = () => props.yard.filter((l) => l.local).map((l) => l.branch);
-  const mains = () => [...new Set([...props.stages, ...branches().filter((b) => MAIN_BRANCHES.includes(b))])];
-  const others = () => [...new Set([...(own() ? [own()] : []), ...branches()])].filter((b) => !mains().includes(b)).sort((a, b) => (a === own() ? -1 : b === own() ? 1 : a.localeCompare(b)));
-  const isStage = () => props.stages.includes(target());
+  const branches = () => props.yard.filter((l) => l.local).map((l) => l.branch).filter((b) => b !== own());
+  const mains = () => [...new Set([...props.stages, ...branches().filter((b) => MAIN_BRANCHES.includes(b))])].filter((b) => b !== own());
+  const others = () => branches().filter((b) => !mains().includes(b)).sort((a, b) => a.localeCompare(b));
+  const rows = () => [...mains(), ...chosen().filter((b) => !mains().includes(b))];
+  const targets = () => rows().filter((b) => chosen().includes(b));
+  const toggle = (b: string, on: boolean) => setChosen((c) => (on ? [...c.filter((x) => x !== b), b] : c.filter((x) => x !== b)));
+  const isStage = (b: string) => props.stages.includes(b);
   const [pending] = createResource(
-    () => (merge() && id() && target() ? { id: id(), target: target() } : null),
-    (k) => api.deliveryPending(props.repo, k.id, k.target),
+    () => (merge() && id() ? { id: id(), targets: targets() } : null),
+    (k) => api.deliveryPending(props.repo, k.id, k.targets),
   );
+  let beforeRef: HTMLTextAreaElement | undefined;
   let notesRef: HTMLTextAreaElement | undefined;
-  const ready = () => !!picked() && !!target() && !(merge() && (pending.loading || pending.error));
+  const ready = () => !!picked() && !(merge() && (pending.loading || pending.error));
+  const goesTo = () => (merge() ? (pending()?.to ?? []) : []);
   const conclude = () => {
     const r = picked();
     if (!r || !ready()) return;
-    props.onConclude({ report: r, target: target(), merge: merge(), ship: merge() && isStage(), instructions: instructions().trim(), pending: merge() ? (pending() ?? []).length : 0 });
+    props.onConclude({ report: r, targets: targets(), to: goesTo(), merge: merge(), before: before().trim(), instructions: instructions().trim(), pending: merge() ? (pending()?.lanes ?? []).length : 0 });
   };
   const help = () => {
-    const to = target();
-    const n = merge() ? (pending() ?? []).length : 0;
-    const what = instructions().trim();
-    if (merge() && isStage())
-      return what
-        ? t("Lanes still pending join {branch} first; Claude resolves what conflicts there (with {to} too) and does what is written above, on what will ship. Then {branch} goes to {to} through the merge queue, merged and pushed.", { branch: own(), to })
-        : t("Lanes still pending join {branch} first; Claude resolves what conflicts there (with {to} too). Then {branch} goes to {to} through the merge queue, merged and pushed.", { branch: own(), to });
-    if (n > 0 && what) return t("Clean merges go into {to} by themselves; Claude resolves the ones that conflict in {to}'s worktree, then does what is written above. Nothing is pushed.", { to });
-    if (n > 0) return t("Clean merges go into {to} by themselves; Claude resolves the ones that conflict in {to}'s worktree. Nothing is pushed.", { to });
-    if (what) return t("Claude does what is written above in {to}'s worktree, in one closing session.", { to });
-    return t("Nothing runs: the delivery is only concluded.");
+    const to = goesTo();
+    const n = merge() ? (pending()?.lanes ?? []).length : 0;
+    const parts: string[] = [];
+    if (n > 0) parts.push(t("Lanes still pending join {branch} first; Claude resolves what conflicts there.", { branch: own() }));
+    if (before().trim()) parts.push(t("Claude does what must pass first in {branch}'s worktree, fixing what fails and running it again until it all passes; if it cannot, nothing goes further.", { branch: own() }));
+    if (to.length > 0) parts.push(t("Then {branch} goes into {to}, in this order: a stage through the merge queue, merged and pushed; any other branch merged on this machine.", { branch: own(), to: to.join(", ") }));
+    if (instructions().trim()) parts.push(t("What is written for the end runs last, once it is all in."));
+    return parts.length ? parts.join(" ") : t("Nothing runs: the delivery is only concluded.");
   };
 
   return (
     <Sheet
       title={t("Conclude delivery")}
       onClose={props.onClose}
-      dirty={() => instructions().trim() !== (picked()?.instructions ?? "").trim()}
+      dirty={() => !!before().trim() || instructions().trim() !== (picked()?.instructions ?? "").trim()}
       foot={
         <>
           <button type="button" class="btn btn-ghost" onClick={props.onClose}>
             {t("Cancel")}
           </button>
           <button type="button" class="btn btn-primary" disabled={!ready()} onClick={conclude}>
-            <Icon name={merge() && isStage() ? "play" : "done"} small /> {merge() && isStage() ? t("Conclude and ship to {to}", { to: target() }) : t("Conclude")}
+            <Icon name={goesTo().length ? "play" : "done"} small /> {goesTo().length ? t("Conclude into {to}", { to: goesTo().join(", ") }) : t("Conclude")}
           </button>
         </>
       }
@@ -775,47 +778,93 @@ export function ConcludeSheet(props: {
           </button>
         </div>
       </div>
+      <div class="field">
+        <span class="field-label-row">
+          <label class="field-label" for="conclude-before">
+            {t("Before merging")}
+          </label>
+          <Dictate field={() => beforeRef} value={before} onChange={setBefore} />
+        </span>
+        <textarea
+          id="conclude-before"
+          ref={beforeRef}
+          class="input run-all-after"
+          rows="3"
+          placeholder={t("Optional. E.g. run the E2E tests until they all pass: fix what fails and run it again.")}
+          value={before()}
+          onInput={(e) => setBefore(e.currentTarget.value)}
+        />
+        <span class="field-help">{t("It must pass before anything goes into the branches below; Claude keeps at it until it does.")}</span>
+      </div>
       <Show when={merge()}>
         <div class="field">
-          <label class="field-label" for="conclude-into">
-            {t("Into")}
-          </label>
-          <select id="conclude-into" class="select input-mono" value={target()} onChange={(e) => setTarget(e.currentTarget.value)}>
-            <optgroup label={t("Main")}>
-              <For each={mains()}>{(b) => <option value={b}>{b}</option>}</For>
-            </optgroup>
-            <optgroup label={t("Others")}>
-              <For each={others()}>{(b) => <option value={b}>{b === own() ? t("{branch} (only the cards' lanes)", { branch: b }) : b}</option>}</For>
-            </optgroup>
-          </select>
+          <span class="field-label">{t("Into")}</span>
+          <div role="group" aria-label={t("Into")}>
+            <For each={rows()}>
+              {(b) => (
+                <label class="pick">
+                  <input type="checkbox" class="check" checked={chosen().includes(b)} onChange={(e) => toggle(b, e.currentTarget.checked)} />
+                  <span class="lane-name">
+                    <span class="branch">{b}</span>
+                  </span>
+                  <span class="tag">{isStage(b) ? t("merge queue, pushed") : t("merged here")}</span>
+                </label>
+              )}
+            </For>
+          </div>
+          <Show when={others().some((b) => !chosen().includes(b))}>
+            <select
+              class="select input-mono"
+              aria-label={t("Another branch")}
+              value=""
+              onChange={(e) => {
+                const b = e.currentTarget.value;
+                e.currentTarget.value = "";
+                if (b) toggle(b, true);
+              }}
+            >
+              <option value="">{t("Another branch…")}</option>
+              <For each={others().filter((b) => !chosen().includes(b))}>{(b) => <option value={b}>{b}</option>}</For>
+            </select>
+          </Show>
           <Switch>
             <Match when={pending.loading}>
               <span class="field-help">
-                <Spinner /> {t("Looking for what is not in {to} yet", { to: target() })}
+                <Spinner /> {t("Looking for what is pending")}
               </span>
             </Match>
             <Match when={pending.error}>
               <ErrorLine>{msg(pending.error)}</ErrorLine>
             </Match>
-            <Match when={(pending() ?? []).length === 0}>
-              <span class="field-help">{isStage() ? t("{branch} is all in {to} already: nothing to merge.", { branch: own(), to: target() }) : t("Nothing pending: all of its work is in {to}.", { to: target() })}</span>
-            </Match>
             <Match when={pending()}>
-              {(list) => (
-                <ul class="run-all-repos">
-                  <For each={list()}>
-                    {(p) => (
-                      <li>
-                        <span class="input-mono">{p.branch === own() ? `${p.branch} → ${target()}` : p.branch}</span>
-                        <Show when={p.card != null}>
-                          <span class="field-help">
-                            #{p.card} {p.title}
-                          </span>
-                        </Show>
-                      </li>
-                    )}
-                  </For>
-                </ul>
+              {(c) => (
+                <Show
+                  when={c().lanes.length > 0 || c().to.length > 0}
+                  fallback={<span class="field-help">{targets().length ? t("{branch} is all in {to} already: nothing to merge.", { branch: own(), to: targets().join(", ") }) : t("Nothing pending: all of its work is in {to}.", { to: own() })}</span>}
+                >
+                  <ul class="run-all-repos">
+                    <For each={c().lanes}>
+                      {(p) => (
+                        <li>
+                          <span class="input-mono">{`${p.branch} → ${own()}`}</span>
+                          <Show when={p.card != null}>
+                            <span class="field-help">
+                              #{p.card} {p.title}
+                            </span>
+                          </Show>
+                        </li>
+                      )}
+                    </For>
+                    <For each={c().to}>
+                      {(to, i) => (
+                        <li>
+                          <span class="input-mono">{`${own()} → ${to}`}</span>
+                          <span class="field-help">{i() === 0 && before().trim() ? t("once what must pass first passes") : isStage(to) ? t("merge queue, pushed") : t("merged here")}</span>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </Show>
               )}
             </Match>
           </Switch>
@@ -832,8 +881,8 @@ export function ConcludeSheet(props: {
           id="conclude-after"
           ref={notesRef}
           class="input run-all-after"
-          rows="4"
-          placeholder={t("Optional. E.g. merge into dev and build a local dev version.")}
+          rows="3"
+          placeholder={t("Optional. E.g. build a local dev version.")}
           value={instructions()}
           onInput={(e) => setInstructions(e.currentTarget.value)}
         />

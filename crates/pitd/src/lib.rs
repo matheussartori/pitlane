@@ -276,7 +276,7 @@ async fn handle(sup: &Arc<Supervisor>, req: Request) -> Result<Value> {
         }
         Request::Talk { repo, card, question, message } => sup.talk(repo, card, question, message).await,
         Request::StopTalk { repo, card } => reply(Stopped { stopped: sup.stop_talk(&repo, card) }),
-        Request::Finish { repo, cards, instructions, into, merge, ship } => sup.finish(repo, cards, instructions, into, merge, ship).await,
+        Request::Finish { repo, cards, instructions, into, merge, before, to } => sup.finish(repo, cards, instructions, into, merge, before, to).await,
         Request::Assist { repo, text } => {
             let text = text.trim().to_owned();
             if text.is_empty() {

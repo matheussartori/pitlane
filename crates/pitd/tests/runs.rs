@@ -2420,13 +2420,49 @@ async fn concluding_into_a_stage_merges_the_lanes_then_ships_by_the_queue() {
     s.start_queue();
 
     let v = s
-        .finish(fx.repo.clone(), vec![id], String::new(), Some("deliv".into()), vec!["feat/x".into()], Some("dev".into()))
+        .finish(fx.repo.clone(), vec![id], String::new(), Some("deliv".into()), vec!["feat/x".into()], String::new(), vec!["dev".into()])
         .await
         .unwrap();
     assert_eq!(v["merged"], serde_json::json!(["feat/x"]), "{v}");
-    assert_eq!(v["shipped"]["ok"], serde_json::json!(true), "{v}");
+    assert_eq!(v["went"][0]["ok"], serde_json::json!(true), "{v}");
     assert!(v["run"].is_null(), "no session was needed: {v}");
     let shown = Command::new("git").arg("-C").arg(&origin).args(["show", "dev:validate.ts"]).output().unwrap();
     assert!(shown.status.success(), "the card's work is in origin/dev");
     assert_eq!(card_state(&fx, id).0, CardState::Done);
+}
+
+/// Concluding into several branches: the delivery's branch goes into each, in order (a stage by the
+/// queue, a lane on this machine), with no session when nothing conflicts and nothing is asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn concluding_into_several_branches_takes_the_delivery_into_each() {
+    let fx = fx();
+    let origin = fx.home.parent().unwrap().join("origin.git");
+    git(fx.home.parent().unwrap(), &["init", "-q", "--bare", "-b", "main", origin.to_str().unwrap()]);
+    git(&fx.repo, &["remote", "add", "origin", origin.to_str().unwrap()]);
+    git(&fx.repo, &["push", "-q", "origin", "main"]);
+    git(&fx.repo, &["push", "-q", "origin", "main:dev"]);
+    git(&fx.repo, &["fetch", "-q", "origin"]);
+    git(&fx.repo, &["branch", "qa", "main"]);
+    let id = card(&fx, "Refuse SVG avatars");
+    aim(&fx, id, "deliv");
+    git(&fx.repo, &["switch", "-q", "feat/x"]);
+    fs::write(fx.repo.join("validate.ts"), "export const refuseSvg = true;\n").unwrap();
+    git(&fx.repo, &["add", "validate.ts"]);
+    git(&fx.repo, &["commit", "-qm", "refuse svg"]);
+    git(&fx.repo, &["switch", "-q", "main"]);
+    let s = sup(&fx);
+    s.start_queue();
+
+    let v = s
+        .finish(fx.repo.clone(), vec![id], String::new(), Some("deliv".into()), vec!["feat/x".into()], String::new(), vec!["dev".into(), "qa".into()])
+        .await
+        .unwrap();
+    assert!(v["held"].is_null(), "{v}");
+    assert_eq!(v["went"].as_array().map(|w| w.len()), Some(2), "{v}");
+    assert!(v["went"].as_array().unwrap().iter().all(|w| w["ok"] == serde_json::json!(true)), "{v}");
+    assert!(v["run"].is_null(), "no session was needed: {v}");
+    let shown = Command::new("git").arg("-C").arg(&origin).args(["show", "dev:validate.ts"]).output().unwrap();
+    assert!(shown.status.success(), "the card's work is in origin/dev");
+    let local = Command::new("git").arg("-C").arg(&fx.repo).args(["show", "qa:validate.ts"]).output().unwrap();
+    assert!(local.status.success(), "the card's work is in qa");
 }

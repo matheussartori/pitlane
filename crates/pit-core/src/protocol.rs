@@ -64,9 +64,12 @@ pub enum Request {
         into: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         merge: Vec<String>,
-        /// A stage `into` ships to through the merge queue once the session is over.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        ship: Option<String>,
+        /// What must pass in `into` before it goes anywhere (the session keeps at it until it does).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        before: String,
+        /// Where `into` then goes, in order: a stage through the merge queue, a lane on this machine.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        to: Vec<String>,
     },
     /// The Board's assistant: turns what the person says into cards.
     Assist { repo: PathBuf, text: String },

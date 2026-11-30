@@ -424,6 +424,46 @@ pub fn pending(repo: &Repo, pitlane_home: &Path, id: &str, target: &str) -> Resu
     Ok(out)
 }
 
+/// What concluding a delivery into several branches does: the cards' lanes join its own branch
+/// first, then that branch goes into each target, in order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conclusion {
+    /// The delivery's own branch, where everything is put together.
+    pub branch: String,
+    /// The cards' lanes whose work is not in it yet.
+    pub lanes: Vec<Pending>,
+    /// The targets it then goes into (a stage by the merge queue, a lane on this machine), in the
+    /// order given; the ones that already have all of it are left out.
+    pub to: Vec<String>,
+}
+
+/// What concluding delivery `id` into `targets` (its own branch left out) takes. No target: only
+/// the cards' lanes join its branch.
+pub fn conclusion(repo: &Repo, pitlane_home: &Path, id: &str, targets: &[String]) -> Result<Conclusion> {
+    let (_, d) = get(pitlane_home, id)?;
+    let own = d.branch.clone();
+    let mut wanted: Vec<String> = Vec::new();
+    for t in targets.iter().map(|t| t.trim()).filter(|t| !t.is_empty() && *t != own) {
+        if !wanted.iter().any(|w| w == t) {
+            wanted.push(t.to_owned());
+        }
+    }
+    let mut out = Conclusion { branch: own.clone(), ..Default::default() };
+    let mut carried: Vec<String> = Vec::new();
+    for t in if wanted.is_empty() { vec![own.clone()] } else { wanted.clone() } {
+        for p in pending(repo, pitlane_home, id, &t)? {
+            if p.branch == own {
+                carried.push(t.clone());
+            } else if !out.lanes.iter().any(|l| l.branch == p.branch) {
+                out.lanes.push(p);
+            }
+        }
+    }
+    // A lane joining the branch makes it new to every target.
+    out.to = wanted.into_iter().filter(|t| !out.lanes.is_empty() || carried.contains(t)).collect();
+    Ok(out)
+}
+
 /// The person concludes the delivery, with what the closing step did if it ran.
 pub fn close(repo: &Repo, pitlane_home: &Path, id: &str, finish: Option<Finish>) -> Result<Report> {
     let _w = WRITE.lock().unwrap_or_else(|e| e.into_inner());

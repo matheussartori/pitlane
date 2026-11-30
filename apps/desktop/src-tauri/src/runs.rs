@@ -166,40 +166,35 @@ pub(crate) async fn delivery_end_round(path: String, id: String, cards: Vec<u32>
     blocking(move || pit_core::delivery::end_round(&open(&path)?, &default_homes().1, &id, &cards)).await
 }
 
-/// What concluding delivery `id` into `target` takes: its branch when it is not all there yet,
-/// then each card's lane whose work is in neither.
+/// What concluding delivery `id` into `targets` takes: the cards' lanes that join its branch,
+/// then the targets that branch goes into, in order.
 #[tauri::command]
-pub(crate) async fn delivery_pending(path: String, id: String, target: String) -> CmdResult<Vec<pit_core::delivery::Pending>> {
-    blocking(move || pit_core::delivery::pending(&open(&path)?, &default_homes().1, &id, &target)).await
+pub(crate) async fn delivery_pending(path: String, id: String, targets: Vec<String>) -> CmdResult<pit_core::delivery::Conclusion> {
+    blocking(move || pit_core::delivery::conclusion(&open(&path)?, &default_homes().1, &id, &targets)).await
 }
 
-/// Concludes delivery `id` (waits). With `merge`, its work goes into `target` first: into a lane,
-/// everything pending is merged there on this machine; into a stage (dev, main), the cards' lanes
-/// are merged into the delivery's branch, which then ships through the merge queue. Claude
-/// resolves what conflicts, then does `instructions` (before shipping, on what will ship). Anything
-/// that did not get in keeps the delivery open and says why.
+/// Concludes delivery `id` (waits). With `merge`, the cards' lanes still pending join its branch
+/// on this machine (Claude resolves what conflicts there, with the stages among `targets` too),
+/// then Claude does `before` until it passes, then the branch goes into each of `targets`, in
+/// order: a stage (dev, main) through the merge queue, a lane by a merge here. `instructions` run
+/// last. Anything that did not get in, or did not pass, keeps the delivery open and says why.
 #[tauri::command]
-pub(crate) async fn delivery_close(path: String, id: String, target: Option<String>, merge: bool, instructions: String) -> CmdResult<pit_core::report::Report> {
+pub(crate) async fn delivery_close(path: String, id: String, targets: Vec<String>, merge: bool, before: String, instructions: String) -> CmdResult<pit_core::report::Report> {
     blocking(move || {
         let repo = open(&path)?;
         let home = default_homes().1;
         let r = pit_core::report::get(&home, &id)?;
         let own = r.into.clone().ok_or_else(|| anyhow::anyhow!("this delivery has no branch"))?;
-        let target = target.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| own.clone());
-        let stage = merge && repo.flow.flow.is_trunk(&target);
-        let pending: Vec<String> = if merge { pit_core::delivery::pending(&repo, &home, &id, &target)?.into_iter().map(|p| p.branch).collect() } else { Vec::new() };
-        // Into a stage, the delivery's own branch is what ships; the cards' lanes join it first.
-        let (into, pending, ship) = if stage {
-            let lanes = pending.into_iter().filter(|b| *b != own).collect();
-            (own, lanes, Some(target.clone()))
-        } else {
-            (target.clone(), pending, None)
-        };
-        let done = if !pending.is_empty() || ship.is_some() || !instructions.trim().is_empty() {
+        let plan = if merge { pit_core::delivery::conclusion(&repo, &home, &id, &targets)? } else { Default::default() };
+        let lanes: Vec<String> = plan.lanes.into_iter().map(|p| p.branch).collect();
+        let to = plan.to;
+        let gate = before.trim().to_owned();
+        let done = if !lanes.is_empty() || !to.is_empty() || !gate.is_empty() || !instructions.trim().is_empty() {
             let cards = pit_core::delivery::cards_of(&home, &id)?;
-            let v = daemon()?.finish(&repo.root, cards, instructions, Some(into.clone()), pending, ship.clone())?;
+            let v = daemon()?.finish(&repo.root, cards, instructions, Some(own.clone()), lanes, gate.clone(), to.clone())?;
             let list = |k: &str| -> Vec<String> { serde_json::from_value(v[k].clone()).unwrap_or_default() };
             let why = v["summary"].as_str().map(|s| format!("\n\n{s}")).unwrap_or_default();
+            let went: Vec<&serde_json::Value> = v["went"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
             let f = pit_core::report::Finish {
                 run: v["run"].as_str().map(str::to_owned),
                 ok: v["ok"].as_bool().unwrap_or(false),
@@ -207,16 +202,21 @@ pub(crate) async fn delivery_close(path: String, id: String, target: Option<Stri
                 cost_usd: v["cost_usd"].as_f64(),
                 merged: list("merged"),
                 left: list("left"),
-                shipped: ship.clone().filter(|_| v["shipped"]["ok"].as_bool() == Some(true)),
+                shipped: went.iter().filter(|w| w["ok"].as_bool() == Some(true)).filter_map(|w| w["to"].as_str().map(str::to_owned)).collect(),
+                before: Some(gate).filter(|g| !g.is_empty()),
             };
             if !f.left.is_empty() {
-                anyhow::bail!("{} did not get into {into}, so the delivery stays open. Resolve it and conclude again.{why}", f.left.join(", "));
+                anyhow::bail!("{} did not get into {own}, so the delivery stays open. Resolve it and conclude again.{why}", f.left.join(", "));
             }
-            if let Some(s) = &ship
-                && f.shipped.is_none()
-            {
-                let e = v["shipped"]["error"].as_str().unwrap_or("it did not ship");
-                anyhow::bail!("{into} did not go to {s}: {e}. The delivery stays open; conclude again once that is dealt with.{why}");
+            if let Some(h) = v["held"].as_str() {
+                let none = if to.is_empty() { String::new() } else { format!(" Nothing went into {}.", to.join(", ")) };
+                anyhow::bail!("{h}, so the delivery stays open.{none} Deal with it and conclude again.{why}");
+            }
+            if let Some(w) = went.iter().find(|w| w["ok"].as_bool() != Some(true)) {
+                let s = w["to"].as_str().unwrap_or("?");
+                let e = w["error"].as_str().unwrap_or("it did not get there");
+                let got = if f.shipped.is_empty() { String::new() } else { format!(" It is in {} already.", f.shipped.join(", ")) };
+                anyhow::bail!("{own} did not go into {s}: {e}.{got} The delivery stays open; conclude again once that is dealt with.{why}");
             }
             Some(f)
         } else {

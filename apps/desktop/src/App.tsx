@@ -54,11 +54,13 @@ export type SheetState =
 /** How a delivery is concluded, as chosen on the Board. */
 export interface ConcludeChoice {
   report: Report;
-  /** Where the work goes: a stage (dev, main) or the delivery's own branch. */
-  target: string;
+  /** The branches picked to take the work, in order: stages (dev, main) or other lanes. */
+  targets: string[];
+  /** The ones of them that will get something: the others have it all already. */
+  to: string[];
   merge: boolean;
-  /** The target is a stage: the delivery's branch ships there through the merge queue. */
-  ship: boolean;
+  /** What must pass first, before anything goes into the targets; empty: nothing. */
+  before: string;
   /** What the closing session does once everything is in; empty: nothing. */
   instructions: string;
   /** How many branches were pending when the sheet closed. */
@@ -267,30 +269,36 @@ export default function App() {
     if (concluding()) return;
     setConcluding(r.id);
     const branch = r.into ?? "";
-    if (c.ship || (c.merge && c.pending > 0) || c.instructions)
+    const to = c.to.join(", ");
+    if (c.to.length || (c.merge && c.pending > 0) || c.before || c.instructions)
       toast({
         tone: "info",
         title: t("Concluding the delivery into {branch}", { branch }),
-        body: c.ship
-          ? t("What is pending joins {branch}, Claude resolves any conflict, then {branch} goes to {to}. Follow it in Terminal › Agents and Lanes.", { branch, to: c.target })
-          : c.merge && c.pending > 0
-            ? plural(c.pending, "{n} branch is merged into {to} first; Claude resolves any conflict. Follow it in Terminal › Agents.", "{n} branches are merged into {to} first; Claude resolves any conflict. Follow it in Terminal › Agents.", { to: c.target })
-            : t("Claude does what you asked for the end. Follow it in Terminal › Agents."),
+        body: c.before
+          ? c.to.length
+            ? t("Claude does what must pass first until it passes, then {branch} goes into {to}. Follow it in Terminal › Agents and Lanes.", { branch, to })
+            : t("Claude does what must pass first until it passes. Follow it in Terminal › Agents.")
+          : c.to.length
+            ? t("What is pending joins {branch}, Claude resolves any conflict, then {branch} goes into {to}. Follow it in Terminal › Agents and Lanes.", { branch, to })
+            : c.merge && c.pending > 0
+              ? plural(c.pending, "{n} branch is merged into {to} first; Claude resolves any conflict. Follow it in Terminal › Agents.", "{n} branches are merged into {to} first; Claude resolves any conflict. Follow it in Terminal › Agents.", { to: branch })
+              : t("Claude does what you asked for the end. Follow it in Terminal › Agents."),
       });
     try {
-      const out = await api.deliveryClose(r.repo, r.id, c.target, c.merge, c.instructions);
+      const out = await api.deliveryClose(r.repo, r.id, c.targets, c.merge, c.before, c.instructions);
       const failed = out.finish != null && !out.finish.ok;
       const merged = out.finish?.merged?.length ?? 0;
+      const went = [out.finish?.shipped ?? []].flat();
       toast(
         {
           tone: failed ? "fail" : "done",
           title: failed
             ? t("Delivery concluded, the closing step did not finish")
-            : out.finish?.shipped
-              ? t("Delivery concluded: {branch} is in {to}", { branch, to: out.finish.shipped })
+            : went.length
+              ? t("Delivery concluded: {branch} is in {to}", { branch, to: went.join(", ") })
               : t("Delivery concluded"),
           body:
-            (merged > 0 ? plural(merged, "{n} branch merged into {to}.", "{n} branches merged into {to}.", { to: c.ship ? branch : c.target }) + " " : "") +
+            (merged > 0 ? plural(merged, "{n} branch merged into {to}.", "{n} branches merged into {to}.", { to: branch }) + " " : "") +
             `${branch} · ${plural(out.cards.length, "{n} card", "{n} cards")} · ${money(out.cost_usd)}`,
           action: { label: t("Open the report"), run: () => setTab("reports") },
         },
