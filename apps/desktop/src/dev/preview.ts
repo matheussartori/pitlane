@@ -128,9 +128,22 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
         { ...live, id: "7-analysis-1", kind: "analysis", card: 7, card_title: "Rate-limit the invite endpoint", state: "running", started_at: now - 40, model: "sonnet", cost_usd: 0.03 },
         { ...live, id: "8-analysis-1", kind: "analysis", card: 8, card_title: "Avatar upload refuses SVG", state: "running", started_at: now - 35, model: "sonnet", waiting: [] },
         { ...live, started_at: now - 90 },
+        // A delivery being concluded: Pitlane's steps, with the gate's Claude Code session under it.
+        { ...live, id: "0-conclude-1", kind: "conclude", card: 0, card_title: "feat/29-11 → dev, main", agent: "pitlane", state: "running", started_at: now - 1500, pid: null, model: null, cost_usd: null, account: "", delivery: "d-1", waiting: [] },
+        { ...live, id: "0-finish-1", kind: "finish", card: 0, card_title: "Before concluding", parent: "0-conclude-1", state: "running", started_at: now - 1490, model: "opus", waiting: [] },
       ] as T;
     }
     case "run_timeline":
+      if (String(args?.run ?? "").includes("conclude"))
+        return pairs([
+          { kind: "step", id: "s0", what: "merge", branch: "feat/46-siege", to: "feat/29-11" },
+          { kind: "step-done", id: "s0", state: "ok" },
+          { kind: "step", id: "s1", what: "merge", branch: "feat/47-bots", to: "feat/29-11" },
+          { kind: "step-done", id: "s1", state: "conflict", detail: "src/bots/tier.ts" },
+          { kind: "step", id: "s2", what: "check", branch: "feat/29-11", to: "dev" },
+          { kind: "step-done", id: "s2", state: "ok" },
+          { kind: "step", id: "s3", what: "gate", branch: "feat/29-11", session: "0-finish-1" },
+        ]) as T;
       if (String(args?.run ?? "").includes("analysis"))
         return pairs([
           { kind: "started", model: "sonnet", session: "s" },

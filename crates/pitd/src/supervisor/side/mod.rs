@@ -101,6 +101,7 @@ impl Supervisor {
             SessionKind::Finish => "finish",
             SessionKind::Assist => "assist",
             SessionKind::Aside => "aside",
+            SessionKind::Conclude => "conclude",
         };
         let id = format!(
             "{}-{tag}-{now}-{}",

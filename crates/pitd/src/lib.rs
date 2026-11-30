@@ -277,6 +277,9 @@ async fn handle(sup: &Arc<Supervisor>, req: Request) -> Result<Value> {
         Request::Talk { repo, card, question, message } => sup.talk(repo, card, question, message).await,
         Request::StopTalk { repo, card } => reply(Stopped { stopped: sup.stop_talk(&repo, card) }),
         Request::Finish { repo, cards, instructions, into, merge, before, to } => sup.finish(repo, cards, instructions, into, merge, before, to).await,
+        Request::Conclude { repo, delivery, targets, merge, before, instructions } => {
+            Ok(serde_json::to_value(sup.conclude(repo, delivery, targets, merge, before, instructions).await?)?)
+        }
         Request::Assist { repo, text } => {
             let text = text.trim().to_owned();
             if text.is_empty() {

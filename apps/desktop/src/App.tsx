@@ -19,7 +19,7 @@ import { LanesView, Tower, queuedGroup } from "./lanes";
 import { TerminalScreen, openTerminal, startTerminals, terminalAt, terminalsWanting } from "./terminals";
 import { st as termFold, toggleFold } from "./terminals/model";
 import { AgentDock } from "./agents";
-import { agentsWanting, agentsWorking, kindLabel, selectAgent, setAgentsRepo, startAgents } from "./store/agents";
+import { agentSessions, agentsWanting, agentsWorking, kindLabel, selectAgent, setAgentsRepo, startAgents } from "./store/agents";
 import { setAnalysisAsker } from "./store/analysis";
 import { PreviewScreen } from "./preview";
 import { CodeScreen, prewarmCode, rethemeCode, setCodePlaces } from "./code";
@@ -263,7 +263,10 @@ export default function App() {
   // Concluding a delivery, from the Board: its pending branches are merged, the closing session
   // runs, then it is concluded. It takes a while (Claude may resolve conflicts); the Board shows it.
   const openDeliveries = () => (reports() ?? []).filter((r) => r.delivery && r.delivery.closed_at == null);
-  const [concluding, setConcluding] = createSignal<string | null>(null);
+  const [asked, setConcluding] = createSignal<string | null>(null);
+  // The daemon carries a conclusion out as a session of its own: one at work says so too, after
+  // the app reloaded or when it was started elsewhere.
+  const concluding = () => asked() ?? agentSessions().find((m) => m.kind === "conclude" && isLive(m.state) && openDeliveries().some((d) => d.id === m.delivery))?.delivery ?? null;
   async function conclude(c: ConcludeChoice) {
     const r = c.report;
     if (concluding()) return;
@@ -313,6 +316,16 @@ export default function App() {
       void loadQueue();
     }
   }
+  // One this app did not wait for (it reloaded meanwhile) ended: the report and the Board catch up.
+  createEffect(
+    on(concluding, (now, before) => {
+      if (before && !now && !asked()) {
+        void loadReports();
+        void loadCards();
+        void loadQueue();
+      }
+    }),
+  );
 
   // Cards analysed on their own: their questions come up once the cards are read again, at once
   // when you are in that repository with nothing else open, else from the toast's Answer.

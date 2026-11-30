@@ -195,6 +195,19 @@ fn print_event(e: &RunEvent) {
             paint(MUTED, &[model.as_ref().map(|m| format!("model {m}")), effort.as_ref().map(|e| format!("effort {e}"))].into_iter().flatten().collect::<Vec<_>>().join(", "))
         ),
         RunEvent::Note { text } => println!("{}", paint(MUTED, &plain(text))),
+        RunEvent::Step { what, branch, to, session, .. } => {
+            let at = if to.is_empty() { plain(branch) } else { format!("{} → {}", plain(branch), plain(to)) };
+            let by = session.as_deref().map(|s| format!("  (session {s})")).unwrap_or_default();
+            println!("{} {what} {at}{}", paint(RUN, "▸"), paint(MUTED, &by));
+        }
+        RunEvent::StepDone { state, detail, .. } => {
+            let mark = match state.as_str() {
+                "ok" => paint(DONE, "✓"),
+                "conflict" => paint(ACCENT, "!"),
+                _ => paint(FAIL, "✕"),
+            };
+            println!("    {mark} {}", paint(MUTED, &plain(if detail.is_empty() { state } else { detail })));
+        }
         RunEvent::Background { tasks } if tasks.is_empty() => println!("{}", paint(MUTED, "nothing left in the background")),
         RunEvent::Background { tasks } => println!(
             "{} in the background: {}",

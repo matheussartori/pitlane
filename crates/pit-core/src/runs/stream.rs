@@ -73,6 +73,27 @@ pub enum RunEvent {
         limited: bool,
     },
     Note { text: String },
+    /// A step of a conclusion, which Pitlane carries out itself: `what` it does (`merge`, `check`,
+    /// `gate`, `resolve`, `ship`, `lane`, `closing`), `branch` into `to`; `session` is the Claude
+    /// Code session doing it, when one does.
+    Step {
+        id: String,
+        what: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        branch: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        to: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+    },
+    /// How a step went (`ok`, `conflict`, `fail`, `stopped`); a later one for the same step
+    /// says how it went in the end (a conflict Claude resolved).
+    StepDone {
+        id: String,
+        state: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        detail: String,
+    },
     /// What the agent left running in the background (shells, subagents), all of it each time
     /// it changes: empty once the last one is done. A session that answered but still has some
     /// is not idle: one reporting back starts a turn by itself.

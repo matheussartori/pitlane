@@ -200,6 +200,9 @@ pub struct RunMeta {
     /// The same branch in the project's related repositories, where the agent works too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub related: Vec<crate::related::RelatedLane>,
+    /// The delivery a conclusion concludes, when it concludes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<String>,
 }
 
 impl RunMeta {
@@ -229,6 +232,10 @@ pub enum SessionKind {
     /// A question to a card's run, answered on the side by a copy of its conversation while
     /// the run goes on untouched (its `parent`).
     Aside,
+    /// Concluding a delivery: Pitlane itself carries out its steps (merges, the merge queue) and
+    /// opens the Claude Code sessions some take, which name it as their `parent`. No process of
+    /// its own; its timeline is the steps, and stopping it stops what runs under it.
+    Conclude,
 }
 
 fn default_account() -> String {

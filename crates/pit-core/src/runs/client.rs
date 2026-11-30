@@ -188,6 +188,11 @@ impl Client {
         self.request(&Request::Finish { repo: repo.to_owned(), cards, instructions, into, merge, before, to })
     }
 
+    /// Concludes a delivery (waits; see `Request::Conclude`): the report, closed, or why not.
+    pub fn conclude(&mut self, repo: &Path, delivery: &str, targets: Vec<String>, merge: bool, before: String, instructions: String) -> Result<crate::report::Report> {
+        self.request_as(&Request::Conclude { repo: repo.to_owned(), delivery: delivery.to_owned(), targets, merge, before, instructions })
+    }
+
     /// The Board's assistant: turns `text` into cards, in the background.
     pub fn assist(&mut self, repo: &Path, text: String) -> Result<()> {
         self.request_as::<Done>(&Request::Assist { repo: repo.to_owned(), text }).map(drop)

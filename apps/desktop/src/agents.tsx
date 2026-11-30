@@ -56,7 +56,7 @@ export function AgentList(props: { compact: boolean; actions?: JSX.Element }) {
                 <button type="button" role="tab" class="tt-main" aria-selected={selected()?.id === m.id} onClick={() => selectAgent(m.id)}>
                   <StateMark s={look(m).s} icon={look(m).icon} word={look(m).word} />
                   <span class="tt-name">
-                    #{m.card} {kindLabel(m)}
+                    {m.card > 0 ? `#${m.card} ` : ""}{kindLabel(m)}
                   </span>
                 </button>
               </div>
@@ -79,23 +79,25 @@ export function AgentList(props: { compact: boolean; actions?: JSX.Element }) {
           </div>
           {/* Keyed by card number and by subagent id, not by the objects rebuilt on every refresh:
               rows keep their DOM while agents work, so a click is never lost to a re-render. */}
-          <For each={agentGroups().map((g) => g.card)}>
-            {(card) => {
-              const g = () => agentGroups().find((x) => x.card === card);
+          <For each={agentGroups().map((g) => g.key)}>
+            {(key) => {
+              const g = () => agentGroups().find((x) => x.key === key);
+              // A conclusion leads its group; the Claude Code sessions it opened sit under it.
+              const under = key.startsWith("c:");
               return (
                 <Show when={g()}>
                   {(g) => (
                     <div class="ag-group">
                       <div class="ag-card" title={g().title}>
-                        <Show when={card > 0}>
-                          <span class="ag-num">#{card}</span>
+                        <Show when={!under && g().card > 0}>
+                          <span class="ag-num">#{g().card}</span>
                         </Show>
                         <span class="ag-title">{g().title}</span>
                       </div>
                       <For each={g().sessions}>
                         {(m) => (
                           <>
-                            <SessionRow m={m} />
+                            <SessionRow m={m} nested={under && m.kind !== "conclude"} />
                             <For each={backgroundOf(m).map((b) => b.id)}>
                               {(bid) => {
                                 const b = () => backgroundOf(m).find((x) => x.id === bid);
@@ -134,7 +136,7 @@ export function AgentRail() {
           <Show when={m()}>
             {(m) => {
               const l = () => look(m());
-              const title = () => agentGroups().find((g) => g.card === m().card)?.title ?? "";
+              const title = () => agentGroups().find((g) => g.sessions.some((x) => x.id === id))?.title ?? "";
               const tip = () => `${m().card > 0 ? `#${m().card} ` : ""}${title()}\n${kindLabel(m())} · ${l().word}`;
               const active = () => selected()?.id === id;
               return (
@@ -154,17 +156,18 @@ export function AgentRail() {
   );
 }
 
-function SessionRow(props: { m: RunMeta }) {
+function SessionRow(props: { m: RunMeta; nested?: boolean }) {
   const l = () => look(props.m);
   const active = () => selected()?.id === props.m.id && !selected()?.sub;
   onMount(() => void ensureTimeline(props.m.id));
   return (
-    <div class="tt ag-row" data-active={active() ? "" : undefined} data-ended={live(props.m) ? undefined : ""}>
+    <div class="tt ag-row" classList={{ "ag-sub": !!props.nested }} style={props.nested ? { "--depth": "0" } : undefined} data-active={active() ? "" : undefined} data-ended={live(props.m) ? undefined : ""}>
       <button type="button" role="tab" class="tt-main" aria-selected={active()} onClick={() => selectAgent(props.m.id)}>
         <StateMark s={l().s} icon={l().icon} word={l().word} />
         <span class="tt-text">
           <span class="ag-row-head">
-            <span class="tt-name">{kindLabel(props.m)}</span>
+            {/* Under a conclusion, a closing session says which one it is. */}
+            <span class="tt-name">{props.nested && props.m.kind === "finish" ? t(props.m.card_title) : kindLabel(props.m)}</span>
             <span class="ag-time">{since(props.m)}</span>
           </span>
           <span class="tt-sub">{lastLine(props.m)}</span>
@@ -244,7 +247,10 @@ export function AgentPane(props: { onOpenRun: (id: string) => void; onContinue?:
           <div class="ag-bar">
             <span class="ag-dot" data-s={look(mm()).s} />
             <span class="ag-bar-title">
-              <span class="ag-num">#{mm().card}</span> {mm().card_title}
+              <Show when={mm().card > 0}>
+                <span class="ag-num">#{mm().card}</span>{" "}
+              </Show>
+              {mm().card_title}
             </span>
             <span class="ag-bar-sep">·</span>
             <span class="ag-bar-kind">{kindLabel(mm())}</span>

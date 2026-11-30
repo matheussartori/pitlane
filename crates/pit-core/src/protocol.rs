@@ -71,6 +71,22 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         to: Vec<String>,
     },
+    /// Concludes delivery `delivery` into `targets`, as a conclusion the app shows among the
+    /// agents: with `merge`, the cards' lanes still pending join its branch first; `before` must
+    /// pass, then `instructions` run last. The daemon closes the delivery itself (or says why it
+    /// stays open), so it ends the same whether the app still waits or not. Answers the report.
+    Conclude {
+        repo: PathBuf,
+        delivery: String,
+        #[serde(default)]
+        targets: Vec<String>,
+        #[serde(default)]
+        merge: bool,
+        #[serde(default)]
+        before: String,
+        #[serde(default)]
+        instructions: String,
+    },
     /// The Board's assistant: turns what the person says into cards.
     Assist { repo: PathBuf, text: String },
     /// The run's session goes on in a new run. `message`: what the person wrote to it, sent as
@@ -220,6 +236,7 @@ impl Request {
             Self::Talk { .. } => "talk",
             Self::StopTalk { .. } => "stop_talk",
             Self::Finish { .. } => "finish",
+            Self::Conclude { .. } => "conclude",
             Self::Assist { .. } => "assist",
             Self::Resume { .. } => "resume",
             Self::List { .. } => "list",
@@ -282,6 +299,7 @@ impl Request {
             | Self::Talk { .. }
             | Self::StopTalk { .. }
             | Self::Finish { .. }
+            | Self::Conclude { .. }
             | Self::Assist { .. }
             | Self::Resume { .. }
             | Self::Say { .. }

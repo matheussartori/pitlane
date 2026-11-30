@@ -4,7 +4,7 @@
 // The same console wherever a session shows: Terminal › Agents and a card's run.
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, untrack, type JSX } from "solid-js";
 import { api, isLive, type BackgroundTask, type RunEvent, type RunMeta } from "./api";
-import { plural, t } from "./i18n";
+import { plural, t, tx } from "./i18n";
 import { Spinner, toast, tailFollower } from "./ui";
 import { ImageViewer } from "./viewer";
 import { ApprovalBlock } from "./approvals";
@@ -14,10 +14,11 @@ import { Prose } from "./prose";
 import { money, msg } from "./format";
 import { highlight, langOf } from "./highlight";
 import { TERMINAL_FACES, terminalPrefs } from "./terminals/model";
-import { sessions } from "./store/agents";
+import { STEP, selectAgent, sessions } from "./store/agents";
 import { holdTimeline, timelineOf } from "./store/timelines";
 
 type Done = Extract<RunEvent, { kind: "tool-done" }>;
+type StepDone = Extract<RunEvent, { kind: "step-done" }>;
 
 /** The models `/model` offers: Claude Code's aliases for the newest of each. */
 const MODELS: { id: string; hint: string }[] = [
@@ -89,7 +90,9 @@ export function AgentConsole(props: {
   // Once ended, the Board assistant and a card's run pick their session back up when you write
   // to them, as `claude --resume` does: the assistant in the same record, a run in a new one.
   const resumesRun = () => !live() && !props.sub && (m().kind ?? "run") === "run";
-  const writable = () => live() || (!props.sub && m().kind === "assist") || resumesRun();
+  // A conclusion is Pitlane's own doing: no agent to write to, its steps are the log.
+  const conducted = () => m().kind === "conclude";
+  const writable = () => !conducted() && (live() || (!props.sub && m().kind === "assist") || resumesRun());
   // Enter talks to the session itself, as in Claude Code: it reads the message after its current
   // step and goes on with its work. On a card's run at work, ⌘Enter asks on the side instead: a
   // copy of its conversation answers, in parallel, and the run never sees it.
@@ -154,6 +157,8 @@ export function AgentConsole(props: {
     failed: false,
     /** What the agent last said it runs in the background (none once it exited). */
     background: [] as BackgroundTask[],
+    /** How each step of a conclusion went, last word kept. */
+    steps: new Map<string, StepDone>(),
   });
   let seen = fresh();
   const scanned = createMemo(
@@ -165,6 +170,7 @@ export function AgentConsole(props: {
         const e = all[i]!;
         if (e.kind === "tool") seen.calls.add(e.id);
         else if (e.kind === "tool-done") seen.results.set(e.id, relative(e) as Done);
+        else if (e.kind === "step-done") seen.steps.set(e.id, e);
         else if (e.kind === "aside") e.by === "you" ? seen.asking.add(e.session) : seen.asking.delete(e.session);
         else if (e.kind === "started" && seen.started < 0) seen.started = i;
         else if (e.kind === "finished" && !e.ok) seen.failed = true;
@@ -180,6 +186,7 @@ export function AgentConsole(props: {
   const results = () => scanned().results;
   const asking = () => scanned().asking;
   const background = () => scanned().background;
+  const steps = () => scanned().steps;
   // Results show under their call, as in Claude Code (one with no call in view, a failure say,
   // still shows on its own); a subagent's steps show behind its Task; setup notes only until the
   // agent starts.
@@ -193,6 +200,7 @@ export function AgentConsole(props: {
         const p = "parent" in e ? e.parent : undefined;
         if (s ? p !== s : p) return false;
         if (e.kind === "tool-done" && calls.has(e.id)) return false;
+        if (e.kind === "step-done") return false;
         if (e.kind === "note" && started >= 0 && i < started) return false;
         // "Finished" already said it; only an exit that says something new stays.
         if (e.kind === "exited" && (e.state === "done" || (e.state === "failed" && failed))) return false;
@@ -211,7 +219,7 @@ export function AgentConsole(props: {
     if (!live() || m().waiting.length > 0) return false;
     const list = shown();
     if (list.at(-1)?.kind === "finished") return false;
-    return !list.some((e) => e.kind === "tool" && !results().has(e.id));
+    return !list.some((e) => (e.kind === "tool" && !results().has(e.id)) || (e.kind === "step" && !steps().has(e.id)));
   });
 
   const [text, setText] = createSignal("");
@@ -390,7 +398,7 @@ export function AgentConsole(props: {
     if (!live()) return;
     try {
       await api.runStop(m().id);
-      toast({ tone: "info", title: t("Stopping #{card} {kind}", { card: m().card, kind: props.kind }), body: t("It ends its current step, then stops.") });
+      toast({ tone: "info", title: m().card > 0 ? t("Stopping #{card} {kind}", { card: m().card, kind: props.kind }) : t("Stopping {kind}", { kind: props.kind }), body: t("It ends its current step, then stops.") });
     } catch (e) {
       toast({ tone: "fail", title: t("Could not stop it"), body: msg(e) });
     }
@@ -445,7 +453,7 @@ export function AgentConsole(props: {
           </button>
         </Show>
         <For each={visible()} fallback={<div class="ag-line ag-muted">{live() ? t("Starting…") : t("Nothing recorded.")}</div>}>
-          {(e) => <Line e={e} m={m()} done={e.kind === "tool" ? results().get(e.id) : undefined} asking={e.kind === "aside" && asking().has(e.session)} onSub={props.onSub} />}
+          {(e) => <Line e={e} m={m()} done={e.kind === "tool" ? results().get(e.id) : undefined} step={e.kind === "step" ? steps().get(e.id) : undefined} asking={e.kind === "aside" && asking().has(e.session)} onSub={props.onSub} />}
         </For>
         <Show when={working()}>
           <div class="cc-call cc-working">
@@ -476,6 +484,18 @@ export function AgentConsole(props: {
           </div>
         </Show>
       </div>
+      <Show when={conducted()}>
+        <div class="ag-status ag-conducted" data-off={live() ? undefined : ""}>
+          <span class="ag-status-hint">{t("Pitlane carries out each step itself; the Claude Code sessions it opens are listed under it.")}</span>
+          <span class="ag-bar-fill" />
+          <Show when={live()}>
+            <span class="ag-status-hint">
+              <span class="kbd">⌃C</span> {t("stops")}
+            </span>
+          </Show>
+        </div>
+      </Show>
+      <Show when={!conducted()}>
       <div class="ag-input" data-off={writable() ? undefined : ""}>
         <Show when={suggestions().length > 0}>
           <div class="ag-suggest" role="listbox" aria-label={t("Commands")}>
@@ -576,6 +596,7 @@ export function AgentConsole(props: {
           </span>
         </Show>
       </div>
+      </Show>
     </div>
   );
 }
@@ -650,7 +671,7 @@ function Sys(props: { glyph: string; tone?: "ok" | "fail" | "needs" | "ink"; chi
 }
 
 /** One event of a session, as Claude Code's terminal shows it. */
-function Line(props: { e: RunEvent; m: RunMeta; done?: Done; asking?: boolean; onSub: (id: string) => void }) {
+function Line(props: { e: RunEvent; m: RunMeta; done?: Done; step?: StepDone; asking?: boolean; onSub: (id: string) => void }) {
   const e = props.e;
   const live = () => isLive(props.m.state);
   switch (e.kind) {
@@ -706,6 +727,57 @@ function Line(props: { e: RunEvent; m: RunMeta; done?: Done; asking?: boolean; o
         </div>
       );
     }
+    case "step": {
+      // A step of a conclusion: Pitlane's own doing, or a Claude Code session to open.
+      const r = () => props.step;
+      const dot = () => {
+        const x = r();
+        if (!x) return live() ? "work" : "ended";
+        if (x.state === "ok") return "ok";
+        if (x.state === "conflict") return live() ? "work" : "fail";
+        return x.state === "stopped" ? "ended" : "fail";
+      };
+      const where = e.branch && e.to ? `${e.branch} → ${e.to}` : (e.branch || e.to || "");
+      const head = (
+        <>
+          <span class="cc-dot" data-s={dot()}>●</span>
+          <span>
+            <b class="cc-name">{tx(STEP[e.what] ?? e.what, "step")}</b>
+            <Show when={where}>
+              <span class="cc-arg"> {where}</span>
+            </Show>
+            <Show when={e.session}>
+              {" "}
+              <span class="ag-muted">› {t("open")}</span>
+            </Show>
+          </span>
+        </>
+      );
+      const said = () => {
+        const x = r()!;
+        const d = x.detail ? t(x.detail) : "";
+        if (x.state === "ok") return d || t("Done");
+        if (x.state === "conflict") return d ? t("Conflicts in {files}; Claude resolves them", { files: d }) : t("Conflicts; Claude resolves them");
+        if (x.state === "stopped") return d ? `${t("Stopped")}: ${d}` : t("Stopped");
+        return d || t("Failed");
+      };
+      return (
+        <div class="cc-tool">
+          <Show when={e.session} fallback={<div class="cc-call">{head}</div>}>
+            {(id) => (
+              <button type="button" class="ag-line ag-spawn cc-call" title={t("Open this Claude Code session")} onClick={() => selectAgent(id())}>
+                {head}
+              </button>
+            )}
+          </Show>
+          <Show when={r()} fallback={<Show when={live()}><div class="cc-result ag-muted">⎿  {t("Running…")}</div></Show>}>
+            {(x) => <div class="cc-result" classList={{ "ag-fail": x().state === "fail", "ag-muted": x().state === "stopped" }}>⎿  {said()}</div>}
+          </Show>
+        </div>
+      );
+    }
+    case "step-done":
+      return null;
     case "tool-done":
       return e.ok ? <div class="cc-result">⎿  {e.detail}</div> : <Sys glyph="✕" tone="fail">{e.detail}</Sys>;
     case "shot":

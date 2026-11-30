@@ -439,6 +439,8 @@ export interface RunMeta {
   kind?: SessionKind;
   /** The run a side session belongs to. */
   parent?: string | null;
+  /** The delivery a conclusion concludes. */
+  delivery?: string | null;
   /** Started by Run all: Pitlane takes the next step itself instead of waiting for a person. */
   autopilot?: boolean;
   /** How many times the card's work was continued after running out of turns. */
@@ -457,7 +459,7 @@ interface RelatedLane {
   worktree: string;
 }
 
-type SessionKind = "run" | "analysis" | "judge" | "finish" | "assist" | "aside";
+type SessionKind = "run" | "analysis" | "judge" | "finish" | "assist" | "aside" | "conclude";
 
 export interface Quota {
   /** The account the meters are about: this repository's. */
@@ -539,6 +541,10 @@ export type RunEvent =
   | { kind: "quota"; window: string; used: number; resets_at: number }
   | { kind: "finished"; ok: boolean; cost_usd: number; duration_ms: number; turns: number; tokens: Tokens; handoff: Handoff | null; denied: string[] }
   | { kind: "note"; text: string }
+  /** A step of a conclusion, carried out by Pitlane itself; `session` is the Claude Code session doing it. */
+  | { kind: "step"; id: string; what: StepWhat; branch?: string; to?: string; session?: string }
+  /** How a step went; a later one for the same step says how it went in the end. */
+  | { kind: "step-done"; id: string; state: "ok" | "conflict" | "fail" | "stopped"; detail?: string }
   /** Everything the agent left running in the background, each time it changes (empty once done). */
   | { kind: "background"; tasks: BackgroundTask[] }
   | { kind: "approval"; approval: Approval }
@@ -547,6 +553,8 @@ export type RunEvent =
   | { kind: "proof"; command: string; ok: boolean; duration_ms: number }
   | { kind: "judged"; verdict: Verdict; summary: string; findings: number }
   | { kind: "exited"; code: number | null; state: RunState };
+
+export type StepWhat = "merge" | "check" | "gate" | "resolve" | "ship" | "lane" | "closing";
 
 export const isLive = (s: RunState) => s === "starting" || s === "running" || s === "verifying";
 

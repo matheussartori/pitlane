@@ -173,56 +173,18 @@ pub(crate) async fn delivery_pending(path: String, id: String, targets: Vec<Stri
     blocking(move || pit_core::delivery::conclusion(&open(&path)?, &default_homes().1, &id, &targets)).await
 }
 
-/// Concludes delivery `id` (waits). With `merge`, the cards' lanes still pending join its branch
-/// on this machine (Claude resolves what conflicts there, with the stages among `targets` too),
-/// then Claude does `before` until it passes, then the branch goes into each of `targets`, in
-/// order: a stage (dev, main) through the merge queue, a lane by a merge here. `instructions` run
-/// last. Anything that did not get in, or did not pass, keeps the delivery open and says why.
+/// Concludes delivery `id` (waits). The daemon carries it out as a conclusion the app shows among
+/// the agents, and closes the delivery itself: with `merge`, the cards' lanes still pending join
+/// its branch on this machine (Claude resolves what conflicts there, with the stages among
+/// `targets` too), then Claude does `before` until it passes, then the branch goes into each of
+/// `targets`, in order: a stage (dev, main) through the merge queue, a lane by a merge here.
+/// `instructions` run last. Anything that did not get in, or did not pass, keeps the delivery
+/// open and says why.
 #[tauri::command]
 pub(crate) async fn delivery_close(path: String, id: String, targets: Vec<String>, merge: bool, before: String, instructions: String) -> CmdResult<pit_core::report::Report> {
     blocking(move || {
-        let repo = open(&path)?;
-        let home = default_homes().1;
-        let r = pit_core::report::get(&home, &id)?;
-        let own = r.into.clone().ok_or_else(|| anyhow::anyhow!("this delivery has no branch"))?;
-        let plan = if merge { pit_core::delivery::conclusion(&repo, &home, &id, &targets)? } else { Default::default() };
-        let lanes: Vec<String> = plan.lanes.into_iter().map(|p| p.branch).collect();
-        let to = plan.to;
-        let gate = before.trim().to_owned();
-        let done = if !lanes.is_empty() || !to.is_empty() || !gate.is_empty() || !instructions.trim().is_empty() {
-            let cards = pit_core::delivery::cards_of(&home, &id)?;
-            let v = daemon()?.finish(&repo.root, cards, instructions, Some(own.clone()), lanes, gate.clone(), to.clone())?;
-            let list = |k: &str| -> Vec<String> { serde_json::from_value(v[k].clone()).unwrap_or_default() };
-            let why = v["summary"].as_str().map(|s| format!("\n\n{s}")).unwrap_or_default();
-            let went: Vec<&serde_json::Value> = v["went"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
-            let f = pit_core::report::Finish {
-                run: v["run"].as_str().map(str::to_owned),
-                ok: v["ok"].as_bool().unwrap_or(false),
-                summary: v["summary"].as_str().map(str::to_owned),
-                cost_usd: v["cost_usd"].as_f64(),
-                merged: list("merged"),
-                left: list("left"),
-                shipped: went.iter().filter(|w| w["ok"].as_bool() == Some(true)).filter_map(|w| w["to"].as_str().map(str::to_owned)).collect(),
-                before: Some(gate).filter(|g| !g.is_empty()),
-            };
-            if !f.left.is_empty() {
-                anyhow::bail!("{} did not get into {own}, so the delivery stays open. Resolve it and conclude again.{why}", f.left.join(", "));
-            }
-            if let Some(h) = v["held"].as_str() {
-                let none = if to.is_empty() { String::new() } else { format!(" Nothing went into {}.", to.join(", ")) };
-                anyhow::bail!("{h}, so the delivery stays open.{none} Deal with it and conclude again.{why}");
-            }
-            if let Some(w) = went.iter().find(|w| w["ok"].as_bool() != Some(true)) {
-                let s = w["to"].as_str().unwrap_or("?");
-                let e = w["error"].as_str().unwrap_or("it did not get there");
-                let got = if f.shipped.is_empty() { String::new() } else { format!(" It is in {} already.", f.shipped.join(", ")) };
-                anyhow::bail!("{own} did not go into {s}: {e}.{got} The delivery stays open; conclude again once that is dealt with.{why}");
-            }
-            Some(f)
-        } else {
-            None
-        };
-        pit_core::delivery::close(&repo, &home, &id, done)
+        let root = open(&path)?.root;
+        daemon()?.conclude(&root, &id, targets, merge, before, instructions)
     })
     .await
 }

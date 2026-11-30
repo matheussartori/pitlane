@@ -386,6 +386,8 @@ async fn a_run_from_start_to_review_with_a_note_on_the_way() {
             RunEvent::Quota { .. } => "quota",
             RunEvent::Finished { .. } => "finished",
             RunEvent::Note { .. } => "note",
+            RunEvent::Step { .. } => "step",
+            RunEvent::StepDone { .. } => "step-done",
             RunEvent::Background { .. } => "background",
             RunEvent::Approval { .. } => "approval",
             RunEvent::Limited { .. } => "limited",
@@ -2466,4 +2468,14 @@ async fn concluding_into_several_branches_takes_the_delivery_into_each() {
     assert!(shown.status.success(), "the card's work is in origin/dev");
     let local = Command::new("git").arg("-C").arg(&fx.repo).args(["show", "qa:validate.ts"]).output().unwrap();
     assert!(local.status.success(), "the card's work is in qa");
+    // It was a conclusion of its own, among the sessions, its steps in its timeline.
+    let c = s.sessions(None).unwrap().into_iter().find(|m| m.kind == pit_core::runs::SessionKind::Conclude).expect("a conclusion was recorded");
+    assert_eq!(c.state, RunState::Done, "{c:?}");
+    assert_eq!(c.card_title, "deliv → dev, qa");
+    let tl = s.read_timeline(&c.id, 0);
+    let steps: Vec<(String, String, String)> = tl.iter().filter_map(|(_, e)| match e { RunEvent::Step { what, branch, to, .. } => Some((what.clone(), branch.clone(), to.clone())), _ => None }).collect();
+    let o = |a: &str, b: &str, c: &str| (a.to_owned(), b.to_owned(), c.to_owned());
+    assert_eq!(steps, vec![o("merge", "feat/x", "deliv"), o("check", "deliv", "dev"), o("ship", "deliv", "dev"), o("lane", "deliv", "qa")], "{tl:?}");
+    let done = tl.iter().filter(|(_, e)| matches!(e, RunEvent::StepDone { state, .. } if state == "ok")).count();
+    assert_eq!(done, 4, "every step went well: {tl:?}");
 }

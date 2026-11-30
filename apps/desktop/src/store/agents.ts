@@ -2,7 +2,7 @@
 // list kept fresh from the daemon, which one is selected, and what each one is in words.
 import { createMemo, createRoot, createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { api, isLive, type BackgroundTask, type RunEvent, type RunMeta } from "../api";
+import { api, isLive, type BackgroundTask, type RunEvent, type RunMeta, type StepWhat } from "../api";
 import { dropTimelines, ensureTimeline, resetTimelines, startTimelines, timelineOf } from "./timelines";
 import type { IconName } from "../icons";
 import { plural, t, tx } from "../i18n";
@@ -120,16 +120,30 @@ export const agentSessions = createRoot(() => createMemo(() => {
 }));
 
 interface AgentGroup {
+  /** `#<card>` for a card's sessions; `c:<id>` for a conclusion and the Claude Code sessions under it. */
+  key: string;
   card: number;
   title: string;
   sessions: RunMeta[];
 }
 
+/** The conclusion a session belongs to (itself, or the one that opened it), if any. */
+export function conclusionOf(m: RunMeta): string | null {
+  if (m.kind === "conclude") return m.id;
+  if (m.parent && sessions().some((x) => x.id === m.parent && x.kind === "conclude")) return m.parent;
+  return null;
+}
+
 export const agentGroups = createRoot(() => createMemo<AgentGroup[]>(() => {
   const out: AgentGroup[] = [];
   for (const m of agentSessions()) {
-    let g = out.find((x) => x.card === m.card);
-    if (!g) out.push((g = { card: m.card, title: m.card_title, sessions: [] }));
+    const c = conclusionOf(m);
+    const key = c ? `c:${c}` : `#${m.card}`;
+    let g = out.find((x) => x.key === key);
+    if (!g) {
+      const title = c ? (sessions().find((x) => x.id === c)?.card_title ?? m.card_title) : m.card_title;
+      out.push((g = { key, card: m.card, title, sessions: [] }));
+    }
     g.sessions.push(m);
   }
   return out;
@@ -232,7 +246,7 @@ export async function startAgents() {
 // ---------------------------------------------------------------- reading a session
 
 /** A session's kind in words (English keys; drawn through `tx(…, "kind")`). */
-export const KIND: Record<string, string> = { run: "Run", analysis: "Analysis", judge: "Judge", finish: "Closing step", assist: "Assistant", aside: "Aside" };
+export const KIND: Record<string, string> = { run: "Run", analysis: "Analysis", judge: "Judge", finish: "Closing step", assist: "Assistant", aside: "Aside", conclude: "Concluding" };
 export function kindLabel(m: RunMeta): string {
   const k = tx(KIND[m.kind ?? "run"] ?? "Run", "kind");
   return m.kind === "run" || !m.kind ? ((m.round ?? 0) > 0 ? t("{kind} · round {n}", { kind: k, n: (m.round ?? 0) + 1 }) : k) : k;
@@ -287,9 +301,27 @@ export function lastLine(m: RunMeta): string {
     if (e.kind === "tool") return `${e.name} ${e.detail}`.trim();
     if (e.kind === "note") return e.text;
     if (e.kind === "said") return t("you: {text}", { text: e.text });
+    if (e.kind === "step") return stepLabel(e);
   }
   return m.state === "starting" ? t("Preparing the worktree") : t("Starting");
 }
+
+/** A conclusion's step in words: "Merge · feat/x → feat/y". */
+export function stepLabel(e: { what: StepWhat; branch?: string; to?: string }): string {
+  const name = tx(STEP[e.what] ?? e.what, "step");
+  const where = e.branch && e.to ? `${e.branch} → ${e.to}` : (e.branch ?? e.to ?? "");
+  return where ? `${name} · ${where}` : name;
+}
+/** What each step of a conclusion does (English keys; drawn through `tx(…, "step")`). */
+export const STEP: Record<StepWhat, string> = {
+  merge: "Merge",
+  check: "Check for conflicts",
+  gate: "What must pass",
+  resolve: "Resolve conflicts",
+  ship: "Ship",
+  lane: "Merge into lane",
+  closing: "When it is all done",
+};
 
 export function since(m: RunMeta): string {
   const end = live(m) ? now() : endedMs(m);
