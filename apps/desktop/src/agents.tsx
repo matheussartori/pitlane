@@ -3,9 +3,9 @@
 // Board. You can write to a session while it works and stop it with Ctrl+C. A session closes
 // itself a moment after it ends, unless you talked to it.
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
-import { api, type RunMeta } from "./api";
+import { api, type BackgroundTask, type RunMeta } from "./api";
 import { ensureTimeline, timelineOf } from "./store/timelines";
-import { agentGroups, agentSessions, agentsWanting, agentsWorking, closeAll, keep, kindLabel, lastLine, live, look, refreshAgents, selectAgent, selected, sessions, since, stopAllAgents, subagentsOf, type Look, type Subagent } from "./store/agents";
+import { agentGroups, agentSessions, backgroundOf, agentsWanting, agentsWorking, closeAll, keep, kindLabel, lastLine, live, look, refreshAgents, selectAgent, selected, sessions, since, stopAllAgents, subagentsOf, type Look, type Subagent } from "./store/agents";
 import { Icon, type IconName } from "./icons";
 import { plural, t } from "./i18n";
 import { toast } from "./ui";
@@ -96,6 +96,12 @@ export function AgentList(props: { compact: boolean; actions?: JSX.Element }) {
                         {(m) => (
                           <>
                             <SessionRow m={m} />
+                            <For each={backgroundOf(m).map((b) => b.id)}>
+                              {(bid) => {
+                                const b = () => backgroundOf(m).find((x) => x.id === bid);
+                                return <Show when={b()}>{(b) => <BgRow m={m} b={b()} />}</Show>;
+                              }}
+                            </For>
                             <For each={subagentsOf(m).map((s) => s.id)}>
                               {(sid) => {
                                 const s = () => subagentsOf(m).find((x) => x.id === sid);
@@ -181,6 +187,21 @@ function SubRow(props: { m: RunMeta; s: Subagent }) {
         <StateMark s={props.s.state} icon={SUB_LOOK[props.s.state].icon} word={SUB_LOOK[props.s.state].word()} />
         <span class="tt-text">
           <span class="tt-name ag-sub-name">{props.s.label}</span>
+        </span>
+      </button>
+    </div>
+  );
+}
+
+/** A shell or subagent the session left running in the background: in view, so nothing runs unseen. */
+function BgRow(props: { m: RunMeta; b: BackgroundTask }) {
+  const what = () => (props.b.kind === "local_agent" ? t("Subagent in the background") : t("Shell in the background"));
+  return (
+    <div class="tt ag-row ag-sub">
+      <button type="button" role="tab" class="tt-main" aria-selected={false} data-tip={what()} onClick={() => selectAgent(props.m.id)}>
+        <StateMark s="work" icon="run" word={what()} />
+        <span class="tt-text">
+          <span class="tt-name ag-sub-name">{props.b.description || props.b.id}</span>
         </span>
       </button>
     </div>
@@ -386,6 +407,7 @@ export function AgentDock(props: { onOpen: (id: string) => void; onOpenAll: () =
               {(m) => {
                 onMount(() => void ensureTimeline(m.id));
                 const subs = () => subagentsOf(m).filter((s) => s.state === "work").length;
+                const bg = () => backgroundOf(m).length;
                 return (
                   <button type="button" class="ag-cell" data-ended={live(m) ? undefined : ""} onClick={() => props.onOpen(m.id)}>
                     <span class="ag-cell-head">
@@ -397,6 +419,7 @@ export function AgentDock(props: { onOpen: (id: string) => void; onOpenAll: () =
                     <span class="ag-cell-title">{m.card_title}</span>
                     <span class="ag-cell-last">
                       {subs() > 0 ? `${plural(subs(), "{n} subagent", "{n} subagents")} · ` : ""}
+                      {bg() > 0 ? `${t("{n} in the background", { n: bg() })} · ` : ""}
                       {lastLine(m)}
                     </span>
                   </button>

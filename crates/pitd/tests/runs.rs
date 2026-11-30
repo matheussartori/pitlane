@@ -386,6 +386,7 @@ async fn a_run_from_start_to_review_with_a_note_on_the_way() {
             RunEvent::Quota { .. } => "quota",
             RunEvent::Finished { .. } => "finished",
             RunEvent::Note { .. } => "note",
+            RunEvent::Background { .. } => "background",
             RunEvent::Approval { .. } => "approval",
             RunEvent::Limited { .. } => "limited",
             RunEvent::Proof { .. } => "proof",

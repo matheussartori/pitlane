@@ -195,6 +195,12 @@ fn print_event(e: &RunEvent) {
             paint(MUTED, &[model.as_ref().map(|m| format!("model {m}")), effort.as_ref().map(|e| format!("effort {e}"))].into_iter().flatten().collect::<Vec<_>>().join(", "))
         ),
         RunEvent::Note { text } => println!("{}", paint(MUTED, &plain(text))),
+        RunEvent::Background { tasks } if tasks.is_empty() => println!("{}", paint(MUTED, "nothing left in the background")),
+        RunEvent::Background { tasks } => println!(
+            "{} in the background: {}",
+            paint(RUN, "◐"),
+            paint(MUTED, &plain(&tasks.iter().map(|t| t.description.as_str()).collect::<Vec<_>>().join("; ")))
+        ),
         RunEvent::Proof { command, ok, duration_ms } => println!(
             "{} {command}  {}",
             if *ok { paint(DONE, "✓") } else { paint(FAIL, "✕") },

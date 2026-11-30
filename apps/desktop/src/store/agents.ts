@@ -2,7 +2,7 @@
 // list kept fresh from the daemon, which one is selected, and what each one is in words.
 import { createMemo, createRoot, createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { api, isLive, type RunEvent, type RunMeta } from "../api";
+import { api, isLive, type BackgroundTask, type RunEvent, type RunMeta } from "../api";
 import { dropTimelines, ensureTimeline, resetTimelines, startTimelines, timelineOf } from "./timelines";
 import type { IconName } from "../icons";
 import { plural, t, tx } from "../i18n";
@@ -62,7 +62,30 @@ export function keep(id: string, on: boolean) {
 export const live = (m: RunMeta) => isLive(m.state);
 /** A live session the person opened that answered and now waits for their next message: its
  *  process is still there, but it is not working. */
-const idle = (m: RunMeta) => live(m) && m.waiting.length === 0 && (timelineOf(m.id) ?? []).at(-1)?.kind === "finished";
+const idle = (m: RunMeta) => live(m) && m.waiting.length === 0 && answered(m) && backgroundOf(m).length === 0;
+/** Its last turn ended: the last event, past what it says of its background tasks, is the result. */
+function answered(m: RunMeta): boolean {
+  const tl = timelineOf(m.id) ?? [];
+  for (let i = tl.length - 1; i >= 0; i--) if (tl[i]!.kind !== "background") return tl[i]!.kind === "finished";
+  return false;
+}
+// What each session last said it runs in the background, read as its timeline grows: each event
+// is looked at once, not the whole timeline on every look.
+const bgSeen = new Map<string, { n: number; tasks: BackgroundTask[] }>();
+/** The shells and subagents a live session left running in the background. One reporting back
+ *  starts a turn by itself, so a session with some is at work, not waiting for you. */
+export function backgroundOf(m: RunMeta): BackgroundTask[] {
+  if (!live(m)) return [];
+  const tl = timelineOf(m.id) ?? [];
+  let s = bgSeen.get(m.id);
+  if (!s || tl.length < s.n) bgSeen.set(m.id, (s = { n: 0, tasks: [] }));
+  for (; s.n < tl.length; s.n++) {
+    const e = tl[s.n]!;
+    if (e.kind === "background") s.tasks = e.tasks;
+    else if (e.kind === "exited") s.tasks = [];
+  }
+  return s.tasks;
+}
 const endedMs = (m: RunMeta) => (m.ended_at ?? m.started_at) * 1000;
 
 /** What the Terminal screen and the dock show: live sessions, ones you talked to, the one you
@@ -221,6 +244,7 @@ export function look(m: RunMeta): Look {
   if (m.state === "verifying") return { icon: "verify", word: t("Checking"), s: "work" };
   // A session the person opened stays open between messages: answered, it waits for them.
   if (idle(m)) return { icon: "done", word: t("Waiting for you"), s: "done" };
+  if (live(m) && answered(m) && backgroundOf(m).length > 0) return { icon: "run", word: t("Running in the background"), s: "work" };
   if (live(m)) return { icon: "run", word: t("Working"), s: "work" };
   if (m.state === "done") return { icon: "done", word: t("Done"), s: "done" };
   if (m.state === "stopped") return { icon: "stop", word: t("Stopped"), s: "stopped" };

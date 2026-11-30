@@ -519,6 +519,13 @@ export interface Approval {
 
 export type Decision = "once" | "run" | "always" | "deny";
 
+/** A shell or subagent the agent left running; `kind` is Claude Code's `task_type` (`local_bash`, `local_agent`). */
+export interface BackgroundTask {
+  id: string;
+  kind: string;
+  description: string;
+}
+
 export type RunEvent =
   | { kind: "started"; model: string; session: string }
   | { kind: "text"; text: string; parent?: string }
@@ -532,6 +539,8 @@ export type RunEvent =
   | { kind: "quota"; window: string; used: number; resets_at: number }
   | { kind: "finished"; ok: boolean; cost_usd: number; duration_ms: number; turns: number; tokens: Tokens; handoff: Handoff | null; denied: string[] }
   | { kind: "note"; text: string }
+  /** Everything the agent left running in the background, each time it changes (empty once done). */
+  | { kind: "background"; tasks: BackgroundTask[] }
   | { kind: "approval"; approval: Approval }
   | { kind: "decided"; id: string; decision: Decision; message: string | null }
   | { kind: "limited"; window: string; resets_at: number }

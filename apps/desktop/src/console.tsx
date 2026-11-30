@@ -3,7 +3,7 @@
 // while it works (Ctrl+C stops it, / for commands) and the model and effort under the prompt.
 // The same console wherever a session shows: Terminal › Agents and a card's run.
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, untrack, type JSX } from "solid-js";
-import { api, isLive, type RunEvent, type RunMeta } from "./api";
+import { api, isLive, type BackgroundTask, type RunEvent, type RunMeta } from "./api";
 import { plural, t } from "./i18n";
 import { Spinner, toast, tailFollower } from "./ui";
 import { ImageViewer } from "./viewer";
@@ -152,6 +152,8 @@ export function AgentConsole(props: {
     started: -1,
     /** A turn that ended in failure: the exit after it says nothing new. */
     failed: false,
+    /** What the agent last said it runs in the background (none once it exited). */
+    background: [] as BackgroundTask[],
   });
   let seen = fresh();
   const scanned = createMemo(
@@ -166,6 +168,8 @@ export function AgentConsole(props: {
         else if (e.kind === "aside") e.by === "you" ? seen.asking.add(e.session) : seen.asking.delete(e.session);
         else if (e.kind === "started" && seen.started < 0) seen.started = i;
         else if (e.kind === "finished" && !e.ok) seen.failed = true;
+        if (e.kind === "background") seen.background = e.tasks;
+        else if (e.kind === "exited") seen.background = [];
       }
       seen.n = all.length;
       return seen;
@@ -175,6 +179,7 @@ export function AgentConsole(props: {
   );
   const results = () => scanned().results;
   const asking = () => scanned().asking;
+  const background = () => scanned().background;
   // Results show under their call, as in Claude Code (one with no call in view, a failure say,
   // still shows on its own); a subagent's steps show behind its Task; setup notes only until the
   // agent starts.
@@ -184,7 +189,7 @@ export function AgentConsole(props: {
     const s = props.sub;
     return all
       .filter((e, i) => {
-        if (e.kind === "quota") return false;
+        if (e.kind === "quota" || e.kind === "background") return false;
         const p = "parent" in e ? e.parent : undefined;
         if (s ? p !== s : p) return false;
         if (e.kind === "tool-done" && calls.has(e.id)) return false;
@@ -447,6 +452,14 @@ export function AgentConsole(props: {
             <Spinner />
             <span>{t("Working…")}</span>
           </div>
+        </Show>
+        {/* A shell or subagent left running: the session is not done, one reporting back starts a turn. */}
+        <Show when={live() && !props.sub && background().length > 0}>
+          <div class="cc-call cc-working">
+            <Spinner />
+            <span>{plural(background().length, "{n} task running in the background", "{n} tasks running in the background")}</span>
+          </div>
+          <For each={background()}>{(b) => <div class="cc-result ag-muted">⎿  {b.description || b.id}</div>}</For>
         </Show>
         <Show when={live() && m().waiting.length > 0}>
           <div class="ag-asks">

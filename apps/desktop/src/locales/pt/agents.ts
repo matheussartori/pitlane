@@ -216,6 +216,12 @@ export default {
   "Open what this subagent did": "Abrir o que este subagente fez",
   "Stopped with an error": "Parou com um erro",
   "Working…": "Trabalhando…",
+  "Running in the background": "Rodando em segundo plano",
+  "Shell in the background": "Shell em segundo plano",
+  "Subagent in the background": "Subagente em segundo plano",
+  "{n} in the background": "{n} em segundo plano",
+  "{n} task running in the background": "{n} tarefa rodando em segundo plano",
+  "{n} tasks running in the background": "{n} tarefas rodando em segundo plano",
   "Jump to present": "Voltar ao presente",
   "stops": "para",
 } as Record<string, string>;

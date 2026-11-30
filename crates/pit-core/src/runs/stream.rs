@@ -73,10 +73,25 @@ pub enum RunEvent {
         limited: bool,
     },
     Note { text: String },
+    /// What the agent left running in the background (shells, subagents), all of it each time
+    /// it changes: empty once the last one is done. A session that answered but still has some
+    /// is not idle: one reporting back starts a turn by itself.
+    Background { tasks: Vec<BackgroundTask> },
     /// The agent waits for a person to allow a tool.
     Approval { approval: Approval },
     Decided { id: String, decision: Decision, message: Option<String> },
     Exited { code: Option<i32>, state: RunState },
+}
+
+/// One task the agent left running in the background.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BackgroundTask {
+    pub id: String,
+    /// Claude Code's `task_type`: `local_bash` for a shell, `local_agent` for a subagent.
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub description: String,
 }
 
 /// Reads one line of Claude Code's stream-json output into what the UI shows.
@@ -89,6 +104,22 @@ pub fn read_claude_line(v: &Value) -> Vec<RunEvent> {
     let parent = v.get("parent_tool_use_id").and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_owned);
     match (ty, sub) {
         ("system", "init") => vec![RunEvent::Started { model: s(v, "model"), session: s(v, "session_id") }],
+        ("system", "background_tasks_changed") => {
+            let tasks = v
+                .get("tasks")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .map(|t| BackgroundTask {
+                            id: [s(t, "task_id"), s(t, "id")].into_iter().find(|x| !x.is_empty()).unwrap_or_default(),
+                            kind: s(t, "task_type"),
+                            description: [s(t, "description"), s(t, "command")].into_iter().find(|x| !x.is_empty()).unwrap_or_default(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            vec![RunEvent::Background { tasks }]
+        }
         // Answers to Pitlane's own control requests (`/model`, `/effort`): the model it resolved, or why not.
         ("control_response", _) => {
             let r = v.get("response").unwrap_or(&Value::Null);

@@ -387,6 +387,18 @@ mod tests {
     }
 
     #[test]
+    fn reads_what_runs_in_the_background() {
+        let on = json!({"type":"system","subtype":"background_tasks_changed","tasks":[
+            {"task_id":"b88","run_id":"r1","task_type":"local_bash","description":"Run the E2E suite"}]});
+        assert_eq!(
+            read_claude_line(&on),
+            vec![RunEvent::Background { tasks: vec![BackgroundTask { id: "b88".into(), kind: "local_bash".into(), description: "Run the E2E suite".into() }] }]
+        );
+        let off = json!({"type":"system","subtype":"background_tasks_changed","tasks":[]});
+        assert_eq!(read_claude_line(&off), vec![RunEvent::Background { tasks: vec![] }]);
+    }
+
+    #[test]
     fn reads_the_probe_events() {
         let init = json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-opus-5-5"});
         assert_eq!(read_claude_line(&init), vec![RunEvent::Started { model: "claude-opus-5-5".into(), session: "s1".into() }]);
