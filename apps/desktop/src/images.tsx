@@ -9,7 +9,7 @@ import { t } from "./i18n";
 import { msg } from "./format";
 
 const EDGE = 1568;
-const TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+export const TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 /** Image files in a drop or a paste. */
 export function imagesIn(data: DataTransfer | null): File[] {
@@ -192,5 +192,66 @@ export function CardImages(props: { repo: string; card: Card; onChanged: () => v
       </Show>
       <ImageViewer open={!!big()} src={big()?.url ?? ""} name={big()?.file} alt="" label={t("Image")} onClose={() => setBig(null)} />
     </section>
+  );
+}
+
+/** An image picked for a note, not sent yet: prepared like the card's, with a data URL to show. */
+export interface PendingImage {
+  name: string;
+  data: string;
+  url: string;
+}
+
+/** Files as images ready to go with a note; one that cannot be read says so and is left out. */
+export async function prepareImages(files: File[]): Promise<PendingImage[]> {
+  const out: PendingImage[] = [];
+  for (const f of files) {
+    try {
+      const p = await prepare(f);
+      const ext = (p.name.split(".").pop() ?? "png").replace("jpg", "jpeg");
+      out.push({ ...p, url: `data:image/${ext};base64,${p.data}` });
+    } catch (e) {
+      toast({ tone: "fail", title: t("{name} was not attached", { name: f.name || t("The image") }), body: msg(e) }, 0);
+    }
+  }
+  return out;
+}
+
+const noteShown = new Map<string, Promise<string>>();
+function noteSrc(repo: string, id: number, file: string) {
+  const k = `${repo}\n${id}\n${file}`;
+  let p = noteShown.get(k);
+  if (!p) {
+    p = api.noteImage(repo, id, file);
+    p.catch(() => noteShown.delete(k));
+    noteShown.set(k, p);
+  }
+  return p;
+}
+
+/** A note's images, as thumbnails that open full size. */
+export function NoteImages(props: { repo: string; id: number; files: string[] }) {
+  const [big, setBig] = createSignal<{ url: string; file: string } | null>(null);
+  return (
+    <>
+      <ul class="img-list note-images">
+        <For each={props.files}>
+          {(file) => {
+            // An image that cannot be read shows as its name, never as a render error.
+            const [url] = createResource(() => noteSrc(props.repo, props.id, file).catch(() => null));
+            return (
+              <li class="img-thumb">
+                <button type="button" class="img-open" title={file} onClick={() => url() && setBig({ url: url()!, file })}>
+                  <Show when={url()} fallback={url.loading ? <Spinner /> : <span class="img-missing">{file}</span>}>
+                    <img src={url() ?? undefined} alt={file} />
+                  </Show>
+                </button>
+              </li>
+            );
+          }}
+        </For>
+      </ul>
+      <ImageViewer open={!!big()} src={big()?.url ?? ""} name={big()?.file} alt="" label={t("Image")} onClose={() => setBig(null)} />
+    </>
   );
 }

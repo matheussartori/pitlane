@@ -96,7 +96,7 @@ mod tests {
             }],
             rank: Some(3),
             analyzed: None,
-            notes: vec![Note { at: "2026-11-20T11:00:00Z".into(), by: "claude".into(), text: "Avatars go through `upload.ts`.\n\nTwo lines.".into() }],
+            notes: vec![Note { at: "2026-11-20T11:00:00Z".into(), by: "claude".into(), text: "Avatars go through `upload.ts`.\n\nTwo lines.".into(), images: Vec::new() }],
             body: "## Goal\n\nRefuse avatars over the limit.".into(),
             path: PathBuf::from("x.md"),
         };

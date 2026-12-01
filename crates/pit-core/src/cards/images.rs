@@ -64,13 +64,57 @@ pub fn detach(repo: &Repo, id: u32, file: &str) -> Result<Card> {
     Ok(card)
 }
 
-/// The card's images that are still on disk: (media type, bytes).
+/// Where the images of a card's notes live.
+pub fn note_images_dir(repo: &Repo, id: u32) -> PathBuf {
+    images_dir(repo, id).join("notes")
+}
+
+/// Writes a note's images under fresh names built from theirs; returns the names. All or none:
+/// a file that is not an image, or is too big, refuses the note.
+pub(super) fn keep_note_images(repo: &Repo, id: u32, images: &[(String, Vec<u8>)]) -> Result<Vec<String>> {
+    for (name, bytes) in images {
+        if image_type(name).is_none() {
+            bail!("{name} is not a PNG, JPEG, GIF or WebP image");
+        }
+        if bytes.len() > IMAGE_MAX {
+            bail!("{name} is over 5 MB");
+        }
+    }
+    if images.is_empty() {
+        return Ok(Vec::new());
+    }
+    let dir = note_images_dir(repo, id);
+    fs::create_dir_all(&dir).with_context(|| format!("could not create {}", dir.display()))?;
+    let mut kept = Vec::new();
+    for (name, bytes) in images {
+        let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+        let stem = slug(name.rsplit_once('.').map(|(s, _)| s).unwrap_or(name));
+        let stem = if stem.is_empty() { "image".to_owned() } else { stem };
+        let n = (1..).find(|n| fs::read_dir(&dir).map_or(true, |d| !d.flatten().any(|e| e.file_name().to_string_lossy().starts_with(&format!("{n}-"))))).unwrap_or(1);
+        let file = format!("{n}-{stem}.{ext}");
+        fs::write(dir.join(&file), bytes).with_context(|| format!("could not write {file}"))?;
+        kept.push(file);
+    }
+    Ok(kept)
+}
+
+/// The images that go to Claude with the card, in order: the card's own, then its notes'. Each
+/// as (where it lives, its name as the briefing lists it).
+pub fn context_images(repo: &Repo, card: &Card) -> Vec<(PathBuf, String)> {
+    let own = images_dir(repo, card.id);
+    let notes = note_images_dir(repo, card.id);
+    let mut out: Vec<(PathBuf, String)> = card.images.iter().filter(|f| crate::is_plain_name(f)).map(|f| (own.join(f), f.clone())).collect();
+    for n in &card.notes {
+        out.extend(n.images.iter().filter(|f| crate::is_plain_name(f)).map(|f| (notes.join(f), format!("notes/{f}"))));
+    }
+    out
+}
+
+/// The card's images that are still on disk, its notes' after its own: (media type, bytes).
 pub fn image_bytes(repo: &Repo, card: &Card) -> Vec<(&'static str, Vec<u8>)> {
-    let dir = images_dir(repo, card.id);
-    card.images
-        .iter()
-        .filter(|f| crate::is_plain_name(f))
-        .filter_map(|f| Some((image_type(f)?, fs::read(dir.join(f)).ok()?)))
+    context_images(repo, card)
+        .into_iter()
+        .filter_map(|(p, name)| Some((image_type(&name)?, fs::read(p).ok()?)))
         .collect()
 }
 

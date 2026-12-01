@@ -4,7 +4,7 @@ import { api, isLive, type Card, type RunMeta, type Yard } from "./api";
 import { columnIcon, columnTitle, movesFor, noteBy, openQuestions, place, runStateView, unblockActions, type Move } from "./cards";
 import { Icon } from "./icons";
 import { Dictate } from "./dictate";
-import { CardImages, imagesIn } from "./images";
+import { CardImages, NoteImages, TYPES, imagesIn, prepareImages, type PendingImage } from "./images";
 import { Prose, inline } from "./prose";
 import { DecisionItem, LiveMark, QuestionAbout, QuestionBlock, QuestionTalk, talking } from "./questions";
 import { ErrorLine, Sheet, Spinner, dismissable, toast } from "./ui";
@@ -209,6 +209,15 @@ export function CardSheet(props: {
   const [note, setNote] = createSignal("");
   let noteRef: HTMLTextAreaElement | undefined;
   const [noting, setNoting] = createSignal(false);
+  // Images that go with the next note: pasted into it, dropped on it or picked.
+  const [pending, setPending] = createSignal<PendingImage[]>([]);
+  const [noteOver, setNoteOver] = createSignal(false);
+  let notePicker: HTMLInputElement | undefined;
+  async function pend(files: File[]) {
+    if (!files.length) return;
+    const ready = await prepareImages(files);
+    setPending((p) => [...p, ...ready]);
+  }
   const [forgetOne, setForgetOne] = createSignal(false);
   const dirty = () =>
     title().trim() !== props.card.title ||
@@ -283,12 +292,13 @@ export function CardSheet(props: {
   }
 
   async function addNote() {
-    if (!note().trim()) return;
+    if (!note().trim() && !pending().length) return;
     setNoting(true);
     setError(null);
     try {
-      await api.cardNote(props.repo, props.card.id, note().trim());
+      await api.cardNote(props.repo, props.card.id, note().trim(), pending().map(({ name, data }) => ({ name, data })));
       setNote("");
+      setPending([]);
       if (noteRef) noteRef.style.height = "";
       props.onChanged();
     } catch (e) {
@@ -303,7 +313,7 @@ export function CardSheet(props: {
       title={t("Card #{id}", { id: props.card.id })}
       class="card-sheet"
       onClose={props.onClose}
-      dirty={() => dirty() || !!note().trim()}
+      dirty={() => dirty() || !!note().trim() || pending().length > 0}
       head={
         <div class="cs-head">
           <div class="cs-head-line">
@@ -522,7 +532,24 @@ export function CardSheet(props: {
             <Show when={forgetOne()}>
               <ForgetSheet repo={props.repo} cards={[props.card]} onDone={props.onChanged} onClose={() => setForgetOne(false)} />
             </Show>
-            <div class="note-compose" data-filled={note().trim() ? "" : undefined}>
+            <div
+              class="note-compose"
+              data-filled={note().trim() || pending().length ? "" : undefined}
+              data-over={noteOver() ? "" : undefined}
+              onDragOver={(e) => {
+                if (!e.dataTransfer?.types.includes("Files")) return;
+                e.preventDefault();
+                setNoteOver(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setNoteOver(false);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                setNoteOver(false);
+                void pend(imagesIn(e.dataTransfer));
+              }}
+            >
               <textarea
                 ref={(el) => (noteRef = el)}
                 class="note-input"
@@ -540,11 +567,61 @@ export function CardSheet(props: {
                     void addNote();
                   }
                 }}
+                onPaste={(e) => {
+                  // Pasted here, an image goes with the note, not to the card's Images.
+                  const files = imagesIn(e.clipboardData);
+                  if (!files.length) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void pend(files);
+                }}
               />
+              <Show when={pending().length > 0}>
+                <ul class="img-list note-pending">
+                  <For each={pending()}>
+                    {(p, i) => (
+                      <li class="img-thumb">
+                        <span class="img-open">
+                          <img src={p.url} alt={p.name} />
+                        </span>
+                        <button
+                          type="button"
+                          class="btn btn-ghost btn-icon img-remove"
+                          aria-label={t("Remove {name}", { name: p.name })}
+                          disabled={noting()}
+                          onClick={() => setPending((x) => x.filter((_, j) => j !== i()))}
+                        >
+                          <Icon name="close" small />
+                        </button>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </Show>
               <div class="note-compose-bar">
                 <Dictate field={() => noteRef} value={note} onChange={(v) => (setNote(v), noteRef && fit(noteRef))} />
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm note-attach"
+                  disabled={noting()}
+                  onClick={() => notePicker?.click()}
+                  title={t("Images for this note: paste, drop or pick them. Every run gets them as context")}
+                >
+                  <Icon name="plus" small /> {t("Image")}
+                </button>
+                <input
+                  ref={notePicker}
+                  type="file"
+                  accept={TYPES.join(",")}
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    void pend(Array.from(e.currentTarget.files ?? []));
+                    e.currentTarget.value = "";
+                  }}
+                />
                 <span class="note-keys">⌘↩</span>
-                <button type="button" class="btn btn-primary btn-sm" disabled={noting() || !note().trim()} aria-busy={noting()} onClick={() => void addNote()}>
+                <button type="button" class="btn btn-primary btn-sm" disabled={noting() || (!note().trim() && !pending().length)} aria-busy={noting()} onClick={() => void addNote()}>
                   <Show when={noting()} fallback={<Icon name="plus" small />}>
                     <Spinner />
                   </Show>
@@ -564,7 +641,12 @@ export function CardSheet(props: {
                           {age(n.at, props.now)}
                         </span>
                       </div>
-                      <Prose text={n.text} />
+                      <Show when={n.text.trim()}>
+                        <Prose text={n.text} />
+                      </Show>
+                      <Show when={(n.images ?? []).length > 0}>
+                        <NoteImages repo={props.repo} id={props.card.id} files={n.images!} />
+                      </Show>
                     </li>
                   )}
                 </For>

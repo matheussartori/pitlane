@@ -274,14 +274,20 @@ pub fn describe(repo: &Repo, id: u32, body: &str, title: Option<&str>, summary: 
 
 /// Adds a note to the card: context for whoever works it next.
 pub fn note(repo: &Repo, id: u32, by: &str, text: &str) -> Result<Card> {
+    note_with(repo, id, by, text, &[])
+}
+
+/// A note with images, each `(name, bytes)`: the text may be empty when images come.
+pub fn note_with(repo: &Repo, id: u32, by: &str, text: &str, images: &[(String, Vec<u8>)]) -> Result<Card> {
     let text = text.trim();
-    if text.is_empty() {
+    if text.is_empty() && images.is_empty() {
         bail!("the note is empty");
     }
     let _lock = Lock::take(repo)?;
     let mut card = get(repo, id)?;
+    let images = keep_note_images(repo, id, images)?;
     let now = timestamp(now_secs());
-    card.notes.push(Note { at: now.clone(), by: by.trim().to_owned(), text: text.to_owned() });
+    card.notes.push(Note { at: now.clone(), by: by.trim().to_owned(), text: text.to_owned(), images });
     card.updated = now;
     write(&card)?;
     Ok(card)

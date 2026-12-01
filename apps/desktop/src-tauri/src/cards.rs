@@ -101,8 +101,41 @@ pub(crate) async fn card_restore(path: String, id: u32) -> CmdResult<()> {
 
 /// A note you add to a card, for whoever works it next.
 #[tauri::command]
-pub(crate) async fn card_note(path: String, id: u32, text: String) -> CmdResult<CardOut> {
-    blocking(move || Ok(cards::note(&open(&path)?, id, "you", &text)?.into())).await
+pub(crate) async fn card_note(path: String, id: u32, text: String, images: Option<Vec<NoteImage>>) -> CmdResult<CardOut> {
+    blocking(move || {
+        use base64::Engine as _;
+        let images = images
+            .unwrap_or_default()
+            .into_iter()
+            .map(|i| {
+                let bytes = base64::engine::general_purpose::STANDARD.decode(i.data.as_bytes()).map_err(|e| anyhow::anyhow!("{} did not arrive whole: {e}", i.name))?;
+                Ok((i.name, bytes))
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        Ok(cards::note_with(&open(&path)?, id, "you", &text, &images)?.into())
+    })
+    .await
+}
+
+/// An image that comes with a note: its file name and its bytes in base64.
+#[derive(serde::Deserialize)]
+pub(crate) struct NoteImage {
+    name: String,
+    data: String,
+}
+
+/// An image of one of the card's notes (`images/<id>/notes/<file>`), as a data URL.
+#[tauri::command]
+pub(crate) async fn note_image(path: String, id: u32, file: String) -> CmdResult<String> {
+    blocking(move || {
+        if !pit_core::is_plain_name(&file) {
+            anyhow::bail!("bad image name {file}");
+        }
+        let ty = cards::image_type(&file).ok_or_else(|| anyhow::anyhow!("{file} is not an image"))?;
+        let bytes = std::fs::read(cards::note_images_dir(&open(&path)?, id).join(&file))?;
+        Ok(data_url(ty, &bytes))
+    })
+    .await
 }
 
 /// What you chose for a blocked card (retry, review or backlog); the run it started, if any.

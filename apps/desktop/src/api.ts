@@ -175,6 +175,8 @@ interface CardNote {
   /** "claude", "judge" or "you". */
   by: string;
   text: string;
+  /** Images that came with it (`noteImage`); Claude gets them as context. */
+  images?: string[];
 }
 
 /** Why a card is blocked: what would free it. */
@@ -1082,7 +1084,10 @@ export const api = {
   /** A move by hand, under the Board's rules; a running card stops first. */
   cardMove: (path: string, id: number, to: MoveTo, reason?: string) => invoke<Card>("card_move", { path, id, to, reason: reason ?? null }),
   cardReorder: (path: string, ids: number[]) => invoke<void>("card_reorder", { path, ids }),
-  cardNote: (path: string, id: number, text: string) => invoke<Card>("card_note", { path, id, text }),
+  /** A note of yours, with images (name and base64 data) that go to Claude as context. */
+  cardNote: (path: string, id: number, text: string, images: { name: string; data: string }[] = []) => invoke<Card>("card_note", { path, id, text, images }),
+  /** A data URL of an image of one of the card's notes. */
+  noteImage: (path: string, id: number, file: string) => invoke<string>("note_image", { path, id, file }),
   cardsAnalyze: (path: string, ids: number[]) =>
     invoke<{ analyzed: { card: number; questions?: number; notes?: number; cost_usd?: number; error?: string }[] }>("cards_analyze", { path, ids }),
   cardAnswer: (path: string, id: number, question: number, answer: string) =>

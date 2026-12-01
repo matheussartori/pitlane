@@ -321,6 +321,25 @@ fn questions_show_the_images_they_ask_about() {
 }
 
 #[test]
+fn a_notes_images_go_to_claude_after_the_cards() {
+    let (_t, r) = repo();
+    let c = cards::add(&r, NewCard { title: "Lobby".into(), ..Default::default() }).unwrap();
+    cards::attach(&r, c.id, "spec.png", b"spec").unwrap();
+    assert!(cards::note_with(&r, c.id, "you", "  ", &[]).is_err(), "nothing to note");
+    assert!(cards::note_with(&r, c.id, "you", "x", &[("a.txt".into(), b"x".to_vec())]).is_err(), "only images");
+    let c = cards::note_with(&r, c.id, "you", "", &[("Ref Shot.PNG".into(), b"ref".to_vec())]).unwrap();
+    let c = cards::note_with(&r, c.id, "you", "Like this one", &[("ref shot.png".into(), b"ref2".to_vec())]).unwrap();
+    assert_eq!(c.notes[0].images, ["1-ref-shot.png"]);
+    assert_eq!(c.notes[1].images, ["2-ref-shot.png"], "a fresh name, not the first one's");
+    let names: Vec<String> = cards::context_images(&r, &c).into_iter().map(|(_, n)| n).collect();
+    assert_eq!(names, ["1-spec.png", "notes/1-ref-shot.png", "notes/2-ref-shot.png"]);
+    let bytes: Vec<Vec<u8>> = cards::image_bytes(&r, &c).into_iter().map(|(_, b)| b).collect();
+    assert_eq!(bytes, [b"spec".to_vec(), b"ref".to_vec(), b"ref2".to_vec()]);
+    let brief = pit_core::runs::card_context(&r, &c);
+    assert!(brief.contains("notes/2-ref-shot.png") && brief.contains("Like this one [images: notes/2-ref-shot.png]"), "{brief}");
+}
+
+#[test]
 fn images_ride_with_the_card() {
     let (_t, r) = repo();
     let c = cards::add(&r, NewCard { title: "Kart menu".into(), body: "Make it pop.".into(), ..Default::default() }).unwrap();

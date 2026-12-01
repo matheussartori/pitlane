@@ -117,6 +117,10 @@ pub struct Note {
     /// Who wrote it: `claude`, `judge` or `you`.
     pub by: String,
     pub text: String,
+    /// Images that come with it (yours: pasted, dropped or picked), kept in `note_images_dir`.
+    /// They go to Claude with the card's own images, as context.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
 }
 
 impl Question {

@@ -91,11 +91,12 @@ pub fn card_context(repo: &Repo, card: &Card) -> String {
         b.push_str(card.body.trim());
         b.push('\n');
     }
-    if !card.images.is_empty() {
+    let images: Vec<String> = cards::context_images(repo, card).into_iter().map(|(_, n)| n).collect();
+    if !images.is_empty() {
         b.push_str(&format!(
-            "\n## Images\n\nThe {} attached to this card come with this message, in this order: {}. They are part of the spec.\n",
-            if card.images.len() == 1 { "image".to_owned() } else { format!("{} images", card.images.len()) },
-            card.images.join(", ")
+            "\n## Images\n\nThe {} of this card come with this message, in this order: {}. The card's own are part of the spec; those under notes/ came with a note, as context.\n",
+            if images.len() == 1 { "image".to_owned() } else { format!("{} images", images.len()) },
+            images.join(", ")
         ));
     }
     let answered: Vec<_> = card.questions.iter().filter(|q| q.answer.is_some()).collect();
@@ -113,7 +114,8 @@ pub fn card_context(repo: &Repo, card: &Card) -> String {
     if !card.notes.is_empty() {
         b.push_str("\n## Notes on this card\n\n");
         for n in &card.notes {
-            b.push_str(&format!("- {} ({}): {}\n", n.by, n.at, n.text.trim().replace('\n', "\n  ")));
+            let with = if n.images.is_empty() { String::new() } else { format!(" [images: {}]", n.images.iter().map(|f| format!("notes/{f}")).collect::<Vec<_>>().join(", ")) };
+            b.push_str(&format!("- {} ({}): {}{with}\n", n.by, n.at, n.text.trim().replace('\n', "\n  ")));
         }
     }
     let ctx = cards::project_context(repo);

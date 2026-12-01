@@ -213,6 +213,7 @@ export default {
   "Add context for the next run (⌘↩ adds it)": "Adicione contexto para a próxima execução (⌘↩ adiciona)",
   "Add context for the next run": "Adicione contexto para a próxima execução…",
   "Add note": "Adicionar nota",
+  "Images for this note: paste, drop or pick them. Every run gets them as context": "Imagens para esta nota: cole, arraste ou escolha. Toda execução as recebe como contexto",
   "State": "Estado",
   "Lane": "Lane",
   "Runs": "Execuções",
