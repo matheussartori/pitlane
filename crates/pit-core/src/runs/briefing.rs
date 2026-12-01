@@ -33,18 +33,24 @@ pub fn handoff_schema() -> Value {
                     "text": { "type": "string" },
                     "options": { "type": "array", "items": { "type": "string" } },
                     "recommended": { "type": "integer" },
-                    "context": { "type": "string", "description": "One to three sentences so the person can answer without opening the card: what part of the work this is about, what you found, and what each option changes." } }, "required": ["text", "context"] } },
+                    "context": { "type": "string", "description": "One to three sentences so the person can answer without opening the card: what part of the work this is about, what you found, and what each option changes." },
+                    "images": { "type": "array", "items": { "type": "string" }, "description": IMAGES } }, "required": ["text", "context"] } },
             "check": { "type": "object", "description": "Only with status partial, and only when the next stage builds on something you made that only the person can judge (a proposal or concept to approve, a model, art, a look, how it feels): one question asking them to look at it before the card goes on, with options (go on as it is, or what to redo) and the one you recommend. The card waits for the answer, and your session hears it. Never for what tests, screenshots you checked yourself or the judge settle.",
                 "properties": {
                     "text": { "type": "string", "description": "The question, short: what to look at and whether it is good enough to build on." },
                     "options": { "type": "array", "items": { "type": "string" } },
                     "recommended": { "type": "integer" },
-                    "context": { "type": "string", "description": "Where to look (the paths of the renders, screenshots or files) and what you changed, in one to three sentences." } },
+                    "context": { "type": "string", "description": "What you changed and what to judge, in one to three sentences." },
+                    "images": { "type": "array", "items": { "type": "string" }, "description": IMAGES } },
                 "required": ["text", "context"] }
         },
         "required": ["status", "summary"]
     })
 }
+
+/// A handoff question's `images`.
+const IMAGES: &str = "Absolute paths of the images to look at to answer (renders, screenshots, before/after sheets). \
+Pitlane shows them with the question, so the text need not say which files to open.";
 
 /// Fixed rules for every run: the same bytes each time, so the prompt cache holds.
 pub const RULES: &str = "You are running inside Pitlane, on one card, in a git worktree made for it. \

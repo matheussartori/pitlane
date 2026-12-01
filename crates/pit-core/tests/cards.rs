@@ -18,7 +18,7 @@ fn repo() -> (TempDir, Repo) {
 }
 
 fn q(text: &str, options: &[&str], recommended: Option<usize>) -> NewQuestion {
-    NewQuestion { text: text.into(), options: options.iter().map(|s| s.to_string()).collect(), recommended, context: None }
+    NewQuestion { text: text.into(), options: options.iter().map(|s| s.to_string()).collect(), recommended, context: None, ..Default::default() }
 }
 
 #[test]
@@ -144,6 +144,7 @@ fn the_interview_becomes_decisions() {
         options: vec!["Per IP".into(), "Per API key".into(), " ".into()],
         recommended: Some(1),
         context: Some("Keys are what the partners share.".into()),
+        ..Default::default()
     };
     cards::say(&r, c.id, 1, "claude", "Per key is fairer to partners.", Some(offer)).unwrap();
     let back = cards::get(&r, c.id).unwrap();
@@ -288,6 +289,35 @@ fn delete_and_restore() {
     assert!(left.analyzed.is_none() && left.areas.is_empty());
     assert_eq!(left.notes.len(), 1);
     assert_eq!(left.questions.len(), 1);
+}
+
+#[test]
+fn questions_show_the_images_they_ask_about() {
+    let (t, r) = repo();
+    let renders = t.path().join("wt/siege/renders");
+    fs::create_dir_all(&renders).unwrap();
+    for f in ["cadet-v4.webp", "kiln-v4.webp", "lineup.webp"] {
+        fs::write(renders.join(f), b"RIFF fake").unwrap();
+    }
+    let c = cards::add(&r, NewCard { title: "Cadet and Kiln".into(), ..Default::default() }).unwrap();
+    // Given by path: those, and only those that are images on disk.
+    let given = NewQuestion {
+        text: "Are the v4 views good?".into(),
+        images: vec!["renders/cadet-v4.webp".into(), "renders/missing.png".into(), "renders/../renders/notes.txt".into()],
+        ..Default::default()
+    }
+    .rooted(&t.path().join("wt/siege"));
+    // Named in the text: an absolute path, then bare names read in its folder.
+    let named = NewQuestion {
+        text: format!("Open {}/cadet-v4.webp and kiln-v4.webp in the same folder, and `lineup.webp`.", renders.display()),
+        ..Default::default()
+    };
+    let c = cards::ask(&r, c.id, vec![given, named]).unwrap();
+    assert_eq!(c.questions[0].images, ["1-1-cadet-v4.webp"]);
+    assert_eq!(c.questions[1].images, ["2-1-cadet-v4.webp", "2-2-kiln-v4.webp", "2-3-lineup.webp"]);
+    let kept = cards::question_images_dir(&r, c.id).join("2-3-lineup.webp");
+    assert_eq!(fs::read(kept).unwrap(), b"RIFF fake", "copied, so it outlives the worktree");
+    assert!(cards::image_bytes(&r, &c).is_empty(), "not the card's own images, which go to Claude");
 }
 
 #[test]
@@ -467,6 +497,7 @@ fn a_card_worked_over_several_runs_sets_its_own_rounds() {
         options: vec!["3 (padrão do repo)".into(), "5".into(), "8".into()],
         recommended: Some(1),
         context: Some("Cada rodada retoma a sessão inteira.".into()),
+        ..Default::default()
     };
     let a = pit_core::analyze::Analysis { rounds: Some(rounds()), ..Default::default() };
     let c = pit_core::analyze::record(&r, c.id, a).unwrap();

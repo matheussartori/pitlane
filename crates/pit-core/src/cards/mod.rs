@@ -91,6 +91,7 @@ mod tests {
                 asked_at: None,
                 auto: false,
                 sets: None,
+                images: Vec::new(),
                 talk: Vec::new(),
             }],
             rank: Some(3),

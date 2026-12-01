@@ -56,6 +56,7 @@ pub fn serve_approver(run: String) -> Result<()> {
                     "options": { "type": "array", "items": { "type": "string" }, "description": "Two to four options." },
                     "recommended": { "type": "integer", "description": "0-based index of the option you recommend." },
                     "context": { "type": "string", "description": "One to three sentences so the person can answer without opening the card: what part of the work this is, what you found, what each option changes." },
+                    "images": { "type": "array", "items": { "type": "string" }, "description": super::board::IMAGES_ARG },
                     "costly": { "type": "boolean", "description": "True only when the choice would be costly to undo: deleting or migrating data, a public API or schema change, spending money, a different product behaviour." } },
                     "required": ["text", "options", "recommended", "context"] }
             }, {
@@ -184,7 +185,11 @@ pub(super) fn consult_daemon(run: &str, args: &Value, waits: &Waits, id: &Value)
     if !waits.attach(id, &c) {
         bail!("cancelled");
     }
-    let question: NewQuestion = serde_json::from_value(args.clone()).context("the question does not read")?;
+    let mut question: NewQuestion = serde_json::from_value(args.clone()).context("the question does not read")?;
+    // The agent names its images from where it works; the daemon reads them from elsewhere.
+    if let Ok(here) = std::env::current_dir() {
+        question = question.rooted(&here);
+    }
     let costly = args.get("costly").and_then(Value::as_bool).unwrap_or(false);
     c.consult(run, question, costly)
 }

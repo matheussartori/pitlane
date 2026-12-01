@@ -305,7 +305,7 @@ pub(super) fn check_of(m: &RunMeta) -> Option<NewQuestion> {
     if m.handoff_status() != Some("partial") {
         return None;
     }
-    serde_json::from_value::<NewQuestion>(h.get("check")?.clone()).ok().filter(|q| !q.text.trim().is_empty()).map(NewQuestion::sound)
+    serde_json::from_value::<NewQuestion>(h.get("check")?.clone()).ok().filter(|q| !q.text.trim().is_empty()).map(|q| q.sound().rooted(&m.worktree))
 }
 
 /// Puts a run's check on its card as an open question, for the Inbox; returns the block that
@@ -416,7 +416,7 @@ pub(super) fn settle_card(m: &RunMeta, home: &Path, ran: bool) -> Result<()> {
             .iter()
             .filter_map(|q| serde_json::from_value::<NewQuestion>(q.clone()).ok())
             .filter(|q| !q.text.trim().is_empty())
-            .map(NewQuestion::sound)
+            .map(|q| q.sound().rooted(&m.worktree))
             .collect();
         if status == Some("blocked") {
             if !qs.is_empty() {

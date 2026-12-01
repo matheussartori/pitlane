@@ -73,3 +73,88 @@ pub fn image_bytes(repo: &Repo, card: &Card) -> Vec<(&'static str, Vec<u8>)> {
         .filter_map(|f| Some((image_type(f)?, fs::read(dir.join(f)).ok()?)))
         .collect()
 }
+
+/// Where a card's questions keep the images they show (renders, screenshots to choose between):
+/// copied from where the agent made them, so they outlive its worktree.
+pub fn question_images_dir(repo: &Repo, id: u32) -> PathBuf {
+    images_dir(repo, id).join("questions")
+}
+
+/// The most images one question shows, and the largest one it copies.
+const QUESTION_IMAGES: usize = 8;
+const QUESTION_IMAGE_MAX: u64 = 25 * 1024 * 1024;
+
+/// The image files a question points at: the paths its asker gave, else the ones its text names.
+/// In the text, an absolute path (or `~/…`) to an image counts, and so does a bare image name
+/// after one, read in that path's folder ("a.webp and b.webp in the same folder").
+pub(super) fn question_image_paths(given: &[String], text: &[&str]) -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let expand = |p: &str| -> Option<PathBuf> {
+        match p.strip_prefix("~/") {
+            Some(rest) => Some(home.as_ref()?.join(rest)),
+            None => Path::new(p).is_absolute().then(|| PathBuf::from(p)),
+        }
+    };
+    let is_image = |p: &Path| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| image_type(n).is_some()) && p.is_file();
+    let mut out: Vec<PathBuf> = Vec::new();
+    let push = |p: PathBuf, out: &mut Vec<PathBuf>| {
+        if out.len() < QUESTION_IMAGES && !out.contains(&p) && is_image(&p) {
+            out.push(p);
+        }
+    };
+    for g in given {
+        if let Some(p) = expand(g.trim()) {
+            push(p, &mut out);
+        }
+    }
+    if !given.is_empty() {
+        return out;
+    }
+    let mut folder: Option<PathBuf> = None;
+    for word in text.iter().flat_map(|t| t.split_whitespace()) {
+        let w = word.trim_matches(|c: char| "`'\"()[]{}<>,;:!?*.".contains(c));
+        if w.is_empty() {
+            continue;
+        }
+        if let Some(p) = expand(w) {
+            if image_type(w).is_some() {
+                folder = p.parent().map(Path::to_path_buf);
+                push(p, &mut out);
+            } else if p.is_dir() {
+                folder = Some(p);
+            }
+        } else if !w.contains('/')
+            && image_type(w).is_some()
+            && let Some(dir) = &folder
+        {
+            push(dir.join(w), &mut out);
+        }
+    }
+    out
+}
+
+/// Copies a question's images into the card's folder as `<question>-<n>-<name>`; returns the
+/// file names. An image that cannot be read is left out: the question still goes up.
+pub(super) fn keep_question_images(repo: &Repo, id: u32, question: u32, paths: &[PathBuf]) -> Vec<String> {
+    if paths.is_empty() {
+        return Vec::new();
+    }
+    let dir = question_images_dir(repo, id);
+    if fs::create_dir_all(&dir).is_err() {
+        return Vec::new();
+    }
+    let mut kept = Vec::new();
+    for p in paths {
+        if fs::metadata(p).map_or(true, |m| m.len() > QUESTION_IMAGE_MAX) {
+            continue;
+        }
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else { continue };
+        let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+        let stem = slug(name.rsplit_once('.').map(|(s, _)| s).unwrap_or(name));
+        let file = format!("{question}-{}-{}.{ext}", kept.len() + 1, if stem.is_empty() { "image" } else { &stem });
+        if fs::copy(p, dir.join(&file)).is_ok() {
+            kept.push(file);
+        }
+    }
+    kept
+}

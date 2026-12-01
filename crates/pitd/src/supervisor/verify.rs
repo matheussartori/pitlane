@@ -159,6 +159,7 @@ impl Supervisor {
                 options: f.options.clone(),
                 recommended: f.recommended,
                 context: Some(format!("The judge, on the diff{at}: {}", f.text.trim())),
+                ..Default::default()
             };
             let (answer, auto) = match self.settle_call(id, q.clone(), f.costly).await.1 {
                 Settled::Answered(a) => (Some(a), false),

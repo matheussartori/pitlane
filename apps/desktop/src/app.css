@@ -1372,6 +1372,8 @@ a.link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2p
 .img-hint { margin: 0; font-size: var(--text-sm); color: var(--color-muted); }
 .img-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--space-xs); }
 .img-thumb { position: relative; }
+.q-images { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin: var(--space-xs) 0; }
+.q-images .img-open img { object-fit: contain; }
 .img-open { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: var(--radius-md); overflow: hidden; background: var(--color-paper-sunk); box-shadow: var(--ring); cursor: zoom-in; }
 .img-open img { width: 100%; height: 100%; object-fit: cover; }
 .img-missing { padding: 0 var(--space-xs); font-size: var(--text-xs); color: var(--color-muted); overflow-wrap: anywhere; }

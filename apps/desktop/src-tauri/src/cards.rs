@@ -246,6 +246,20 @@ pub(crate) async fn card_image(path: String, id: u32, file: String) -> CmdResult
     .await
 }
 
+/// An image one of the card's questions shows (`images/<id>/questions/<file>`), as a data URL.
+#[tauri::command]
+pub(crate) async fn question_image(path: String, id: u32, file: String) -> CmdResult<String> {
+    blocking(move || {
+        if !pit_core::is_plain_name(&file) {
+            anyhow::bail!("bad image name {file}");
+        }
+        let ty = cards::image_type(&file).ok_or_else(|| anyhow::anyhow!("{file} is not an image"))?;
+        let bytes = std::fs::read(cards::question_images_dir(&open(&path)?, id).join(&file))?;
+        Ok(data_url(ty, &bytes))
+    })
+    .await
+}
+
 /// A screenshot a run's tool gave back (`runs/<run>/shots/<file>`), as a data URL.
 #[tauri::command]
 pub(crate) async fn run_shot(run: String, file: String) -> CmdResult<String> {

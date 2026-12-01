@@ -1,6 +1,6 @@
 // A question a card asks, wherever it shows (the Inbox, the card's sheet): the question and its
 // choices, talking it over with Claude, and the decision it became.
-import { For, Show, createSignal, onCleanup } from "solid-js";
+import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
 import { api, type Card, type Turn } from "./api";
 import { Dictate } from "./dictate";
 import { Prose, inline } from "./prose";
@@ -9,6 +9,7 @@ import { Icon } from "./icons";
 import { plural, t } from "./i18n";
 import { Spinner, toast } from "./ui";
 import { msg } from "./format";
+import { ImageViewer } from "./viewer";
 import { repo as currentRepo } from "./store/repo";
 
 // What is typed into an answer, by card and question, so nothing redraws it away.
@@ -111,6 +112,45 @@ export function QuestionBlock(props: {
  * What a question is about, under it: the asker's context, and the card itself (spec and what
  * the analysis found) a click away, so answering never means leaving for the card.
  */
+const imageSrcs = new Map<string, Promise<string>>();
+function imageSrc(repo: string, id: number, file: string) {
+  const k = `${repo}\n${id}\n${file}`;
+  let p = imageSrcs.get(k);
+  if (!p) {
+    p = api.questionImage(repo, id, file);
+    p.catch(() => imageSrcs.delete(k));
+    imageSrcs.set(k, p);
+  }
+  return p;
+}
+
+/** What the asker wants looked at (renders, screenshots), right under the question. */
+function QuestionImages(props: { q: OpenQuestion }) {
+  const [big, setBig] = createSignal<{ url: string; file: string } | null>(null);
+  return (
+    <Show when={props.q.images.length && currentRepo()}>
+      <ul class="img-list q-images">
+        <For each={props.q.images}>
+          {(file) => {
+            // An image that cannot be read shows as its name, never as a render error.
+            const [url] = createResource(() => imageSrc(currentRepo()!, props.q.card.id, file).catch(() => null));
+            return (
+              <li class="img-thumb">
+                <button type="button" class="img-open" title={file} onClick={() => url() && setBig({ url: url()!, file })}>
+                  <Show when={url()} fallback={url.loading ? <Spinner /> : <span class="img-missing">{file}</span>}>
+                    <img src={url() ?? undefined} alt={file} />
+                  </Show>
+                </button>
+              </li>
+            );
+          }}
+        </For>
+      </ul>
+      <ImageViewer open={!!big()} src={big()?.url ?? ""} name={big()?.file} alt="" label={t("Image")} onClose={() => setBig(null)} />
+    </Show>
+  );
+}
+
 export function QuestionAbout(props: { q: OpenQuestion; card?: boolean }) {
   const notes = () => (props.q.card.notes ?? []).filter((n) => n.by === "claude");
   return (
@@ -118,6 +158,7 @@ export function QuestionAbout(props: { q: OpenQuestion; card?: boolean }) {
       <Show when={props.q.context}>
         <p class="q-context">{inline(props.q.context!)}</p>
       </Show>
+      <QuestionImages q={props.q} />
       <Show when={props.card !== false && (props.q.card.body.trim() || notes().length)}>
         <details class="q-card">
           <summary>
@@ -368,6 +409,7 @@ export function DecisionItem(props: { repo: string; card: Card; q: NonNullable<C
     options: props.q.options ?? [],
     recommended: props.q.recommended,
     context: props.q.context,
+    images: props.q.images ?? [],
     talk: props.q.talk ?? [],
     live: false,
     index: 0,

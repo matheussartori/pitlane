@@ -299,7 +299,7 @@ async fn a_costly_call_of_the_judges_waits_for_you() {
 async fn a_card_worked_over_several_runs_takes_the_rounds_you_chose() {
     let (fx, s, id) = judged(r#"{"verdict":"changes","summary":"Breaks the build.","findings":[{"severity":"major","text":"Breaks the build.","kind":"fix"}]}"#, 1);
     let r = Repo::open(&fx.repo, fx.home.parent().unwrap(), &fx.home).unwrap();
-    let c = cards::ask_rounds(&r, id, cards::NewQuestion { text: "How many rounds?".into(), options: vec!["1".into(), "2".into()], recommended: Some(1), context: None }).unwrap();
+    let c = cards::ask_rounds(&r, id, cards::NewQuestion { text: "How many rounds?".into(), options: vec!["1".into(), "2".into()], recommended: Some(1), context: None, ..Default::default() }).unwrap();
     cards::answer(&r, id, c.questions.last().unwrap().id, "2").unwrap();
     let run = s.start(fx.repo.clone(), id, None, Default::default()).unwrap().id;
     wait_end(&s, &run).await;
@@ -1906,7 +1906,7 @@ async fn rechecks_an_answered_card_with_the_real_claude() {
     let fx = fx();
     let r = Repo::open(&fx.repo, fx.home.parent().unwrap(), &fx.home).unwrap();
     let c = cards::add(&r, NewCard { title: "Add a doubling helper".into(), body: "Add a small function to README.md's example section that doubles a number.".into(), ..Default::default() }).unwrap();
-    cards::ask(&r, c.id, vec![cards::NewQuestion { text: "What should the function be called?".into(), options: vec!["double".into(), "twice".into()], recommended: Some(0), context: Some("Only the name changes.".into()) }]).unwrap();
+    cards::ask(&r, c.id, vec![cards::NewQuestion { text: "What should the function be called?".into(), options: vec!["double".into(), "twice".into()], recommended: Some(0), context: Some("Only the name changes.".into()), ..Default::default() }]).unwrap();
     let q = cards::get(&r, c.id).unwrap().questions[0].id;
     cards::update(&r, c.id, CardPatch { state: Some(CardState::Blocked), blocked: Some(cards::Block::new(cards::BlockReason::Questions, "Needs the function's name.", None)), ..Default::default() }).unwrap();
     cards::answer(&r, c.id, q, "1").unwrap();
@@ -1998,7 +1998,7 @@ async fn a_run_asks_while_you_are_here_and_decides_while_you_are_away() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let r = Repo::open(&fx.repo, fx.home.parent().unwrap(), &fx.home).unwrap();
-    let q = |text: &str| NewQuestion { text: text.into(), options: vec!["A".into(), "B".into()], recommended: Some(1), context: Some("Why.".into()) };
+    let q = |text: &str| NewQuestion { text: text.into(), options: vec!["A".into(), "B".into()], recommended: Some(1), context: Some("Why.".into()), ..Default::default() };
     let questions = || cards::get(&r, id).unwrap().questions;
 
     // Away (the default): the recommendation, on the card as taken for you.

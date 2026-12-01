@@ -155,7 +155,7 @@ pub fn add(repo: &Repo, new: NewCard) -> Result<Card> {
         body: new.body,
         path: dir(repo).join(format!("{id:04}-{}.md", slug(title))),
     };
-    push_questions(&mut card, new.questions)?;
+    push_questions(repo, &mut card, new.questions)?;
     write(&card)?;
     Ok(card)
 }
@@ -295,7 +295,7 @@ pub fn ask(repo: &Repo, id: u32, questions: Vec<NewQuestion>) -> Result<Card> {
     let _lock = Lock::take(repo)?;
     let mut card = get(repo, id)?;
     let now = timestamp(now_secs());
-    push_questions(&mut card, questions)?;
+    push_questions(repo, &mut card, questions)?;
     card.updated = now;
     write(&card)?;
     Ok(card)
@@ -306,7 +306,7 @@ pub fn ask(repo: &Repo, id: u32, questions: Vec<NewQuestion>) -> Result<Card> {
 pub fn ask_rounds(repo: &Repo, id: u32, question: NewQuestion) -> Result<Card> {
     let _lock = Lock::take(repo)?;
     let mut card = get(repo, id)?;
-    push_questions(&mut card, vec![question])?;
+    push_questions(repo, &mut card, vec![question])?;
     if let Some(q) = card.questions.last_mut() {
         q.sets = Some("rounds".into());
     }
@@ -355,7 +355,7 @@ pub fn say(repo: &Repo, id: u32, question: u32, by: &str, text: &str, offer: Opt
 pub fn ask_live(repo: &Repo, id: u32, question: NewQuestion, run: &str) -> Result<u32> {
     let _lock = Lock::take(repo)?;
     let mut card = get(repo, id)?;
-    push_questions(&mut card, vec![question])?;
+    push_questions(repo, &mut card, vec![question])?;
     let q = card.questions.last_mut().context("no question added")?;
     let now = timestamp(now_secs());
     q.run = Some(run.to_owned());
@@ -408,7 +408,7 @@ pub fn edit_block(repo: &Repo, id: u32, change: impl FnOnce(&mut Block) -> Resul
     Ok(card)
 }
 
-pub(super) fn push_questions(card: &mut Card, new: Vec<NewQuestion>) -> Result<()> {
+pub(super) fn push_questions(repo: &Repo, card: &mut Card, new: Vec<NewQuestion>) -> Result<()> {
     let first = card.questions.iter().map(|q| q.id).max().unwrap_or(0) + 1;
     for (next, q) in (first..).zip(new) {
         let text = q.text.trim();
@@ -425,12 +425,15 @@ pub(super) fn push_questions(card: &mut Card, new: Vec<NewQuestion>) -> Result<(
         let recommended = q.recommended.filter(|&r| !q.options[r].trim().is_empty()).map(|r| {
             q.options[..r].iter().filter(|o| !o.trim().is_empty()).count()
         });
+        let context = q.context.map(|c| c.trim().to_owned()).filter(|c| !c.is_empty());
+        let shown = question_image_paths(&q.images, &[text, context.as_deref().unwrap_or_default()]);
+        let images = keep_question_images(repo, card.id, next, &shown);
         card.questions.push(Question {
             id: next,
             text: text.to_owned(),
             options: q.options.into_iter().map(|o| o.trim().to_owned()).filter(|o| !o.is_empty()).collect(),
             recommended,
-            context: q.context.map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()),
+            context,
             answer: None,
             answered_at: None,
             decision: None,
@@ -438,6 +441,7 @@ pub(super) fn push_questions(card: &mut Card, new: Vec<NewQuestion>) -> Result<(
             asked_at: None,
             auto: false,
             sets: None,
+            images,
             talk: Vec::new(),
         });
     }

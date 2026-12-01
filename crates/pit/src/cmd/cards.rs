@@ -75,7 +75,7 @@ pub fn card(repo: &Repo, cmd: CardCmd) -> Result<ExitCode> {
                 Some(n) => Some(n - 1),
                 None => None,
             };
-            let c = cards::ask(repo, id, vec![NewQuestion { text: question, options, recommended, context: None }])?;
+            let c = cards::ask(repo, id, vec![NewQuestion { text: question, options, recommended, context: None, ..Default::default() }])?;
             println!("{} #{} has {} open question(s)", paint(DONE, "✓"), c.id, c.open_questions());
         }
         CardCmd::Answer { id, question, answer } => {

@@ -52,6 +52,10 @@ pub fn handle(msg: &Value, dir: &Path) -> Option<Value> {
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
+/// The `images` argument of a question, for both `ask` tools.
+pub(super) const IMAGES_ARG: &str = "Paths of the images the person should look at to answer (renders, \
+screenshots, before/after sheets): Pitlane shows them with the question, so the text need not tell them which files to open.";
+
 pub(super) fn question_schema() -> Value {
     json!({
         "type": "object",
@@ -59,7 +63,8 @@ pub(super) fn question_schema() -> Value {
             "text": { "type": "string", "description": "The question, in one sentence." },
             "options": { "type": "array", "items": { "type": "string" }, "description": "Two to four answers to pick from." },
             "recommended": { "type": "integer", "description": "0-based index of the option you recommend." },
-            "context": { "type": "string", "description": "One to three sentences so the person can answer without opening the card: what part of the work this is about, what you found, and what each option changes." }
+            "context": { "type": "string", "description": "One to three sentences so the person can answer without opening the card: what part of the work this is about, what you found, and what each option changes." },
+            "images": { "type": "array", "items": { "type": "string" }, "description": IMAGES_ARG }
         },
         "required": ["text"]
     })
@@ -264,7 +269,7 @@ pub(super) fn call(name: &str, args: &Value, dir: &Path) -> Result<Value> {
             card_json(&card)
         }
         "ask" => {
-            let qs = questions()?;
+            let qs: Vec<NewQuestion> = questions()?.into_iter().map(|q| q.rooted(dir)).collect();
             if qs.is_empty() {
                 bail!("questions is required");
             }

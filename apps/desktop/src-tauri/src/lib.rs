@@ -144,6 +144,7 @@ pub fn run() {
             cards::card_attach,
             cards::card_detach,
             cards::card_image,
+            cards::question_image,
             cards::run_shot,
             cards::card_reorder,
             cards::card_delete,

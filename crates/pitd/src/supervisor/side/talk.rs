@@ -72,6 +72,7 @@ impl Supervisor {
             options: reply.options,
             recommended: reply.recommended,
             context: reply.context,
+            ..Default::default()
         };
         let card = cards::say(&r, id, question, "claude", &reply.reply, Some(offer))?;
         Ok(serde_json::json!({ "card": cards::CardOut::from(card), "cost_usd": cost }))

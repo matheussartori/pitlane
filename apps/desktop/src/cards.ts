@@ -252,6 +252,7 @@ export interface OpenQuestion {
   options: string[];
   recommended?: number;
   context?: string;
+  images: string[];
   talk: Turn[];
   /** 1-based position among the card's open questions, and how many are open. */
   index: number;
@@ -273,6 +274,7 @@ export function openQuestions(cards: Card[]): OpenQuestion[] {
       options: q.options ?? [],
       recommended: q.recommended,
       context: q.context,
+      images: q.images ?? [],
       talk: q.talk ?? [],
       index: i + 1,
       of: open.length,

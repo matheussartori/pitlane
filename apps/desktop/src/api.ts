@@ -144,6 +144,8 @@ interface Question {
   recommended?: number;
   /** What it is about and what each option changes, so it can be answered without the card. */
   context?: string;
+  /** Images to look at to answer, by file name (`questionImage`). */
+  images?: string[];
   answer?: string;
   answered_at?: string;
   decision?: string;
@@ -1089,6 +1091,8 @@ export const api = {
   cardDetach: (path: string, id: number, file: string) => invoke<Card>("card_detach", { path, id, file }),
   /** A data URL of one of the card's images. */
   cardImage: (path: string, id: number, file: string) => invoke<string>("card_image", { path, id, file }),
+  /** A data URL of an image one of the card's questions shows. */
+  questionImage: (path: string, id: number, file: string) => invoke<string>("question_image", { path, id, file }),
   runShot: (run: string, file: string) => invoke<string>("run_shot", { run, file }),
   /** Choose again on an answered question; its decision is rewritten in place. */
   cardReanswer: (path: string, id: number, question: number, answer: string) =>

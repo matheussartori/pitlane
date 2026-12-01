@@ -88,6 +88,9 @@ pub struct Question {
     /// of its runs may take (the number its answer starts with).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sets: Option<String>,
+    /// Images to look at to answer (renders, screenshots), kept in `question_images_dir`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
     /// Talking it over with Claude: what the person asked or proposed, and what Claude answered
     /// (with the options as they stand after it). Last, so the TOML tables come after the values.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -452,9 +455,24 @@ pub struct NewQuestion {
     pub recommended: Option<usize>,
     #[serde(default)]
     pub context: Option<String>,
+    /// Images the person looks at to answer, by path (absolute, or `~/…`): Pitlane copies them
+    /// to the card and shows them with the question.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
 }
 
 impl NewQuestion {
+    /// Its relative image paths read from `base` (where the asking agent works).
+    pub fn rooted(mut self, base: &Path) -> Self {
+        for i in &mut self.images {
+            let t = i.trim();
+            if !t.is_empty() && !t.starts_with('~') && Path::new(t).is_relative() {
+                *i = base.join(t).to_string_lossy().into_owned();
+            }
+        }
+        self
+    }
+
     /// The question as an agent's structured answer wrote it, without a recommendation that
     /// points past its options. `ask` refuses such an index, which is right for a caller that can
     /// fix its call (the CLI, the MCP tool); a handoff or an analysis cannot, and its questions
