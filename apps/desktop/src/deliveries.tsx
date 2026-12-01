@@ -1,7 +1,7 @@
 // The open deliveries on the Lanes screen, one line each: the delivery's branch, then the stages it
 // goes into (dev, main). Each stop carries one square per repository of the project and a tally, so
 // where it stands everywhere reads in one glance; the move that comes next sits at the end.
-import { For, Show, createResource } from "solid-js";
+import { For, Show, createMemo, createResource } from "solid-js";
 import { api, type DeliveryTrack, type Report, type RepoTrack } from "./api";
 import { Icon } from "./icons";
 import { ErrorLine, Spinner } from "./ui";
@@ -108,10 +108,15 @@ export function DeliveryTracks(props: {
 }
 
 function DeliveryRow(props: { repo: string; report: Report; concluding: string | null; busy: boolean; version: unknown; onMove: (r: Report, move: DeliveryMove) => void }) {
-  const [track] = createResource(
+  // The key changes only when one of its parts does: `concluding` is read off the agent sessions,
+  // polled every 1.5 s while any agent works, and a fresh object each time restarted the read
+  // before it could answer (it takes a couple of seconds on a big delivery), so it never showed.
+  const key = createMemo(
     () => ({ id: props.report.id, v: props.version, c: props.concluding }),
-    (k) => api.deliveryTrack(props.repo, k.id),
+    undefined,
+    { equals: (a, b) => a.id === b.id && a.v === b.v && a.c === b.c },
   );
+  const [track] = createResource(key, (k) => api.deliveryTrack(props.repo, k.id));
   const here = () => props.concluding === props.report.id;
   const sentNote = (tr: DeliveryTrack) => {
     const first = tr.stages.length > 1 ? tr.stages[0]! : null;
