@@ -257,9 +257,11 @@ impl Supervisor {
         let mut conflicted: Vec<String> = Vec::new();
         // The step that shows each conflict, to say how it ended once the session is done.
         let mut step_of: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-        // The related repositories' lanes join the branch there first, each on this machine; one
-        // that conflicts holds the conclusion (Claude resolves conflicts here only).
+        // The related repositories' lanes join the branch there first, each on this machine. What
+        // conflicts there gets a session of its own, in that repository's worktree of the branch.
+        let mut rel_sessions: Vec<Value> = Vec::new();
         for (root, lanes) in &related {
+            let mut clashed: Vec<(String, String, String)> = Vec::new();
             let Some(t) = into.clone() else { bail!("there is no branch to merge into") };
             let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             self.hold_line(steps, root, &t, lanes).await?;
@@ -293,11 +295,32 @@ impl Supervisor {
                         steps.end(&st, "ok", "");
                     }
                     Ok(Err(files)) => {
-                        steps.end(&st, "fail", format!("conflicts in {}: merge it by hand in {name}, then conclude again", files.join(", ")));
-                        left.push(label);
+                        steps.end(&st, "conflict", files.join(", "));
+                        clashed.push((b.clone(), label, st));
                     }
                     Err(e) => {
                         steps.end(&st, "fail", format!("{e:#}"));
+                        left.push(label);
+                    }
+                }
+            }
+            if clashed.is_empty() {
+                continue;
+            }
+            let rr =if steps.stopped() { None } else { open_repo(root, &self.cfg.home).ok() };
+            if let Some(rr) = rr.as_ref() {
+                let bs: Vec<String> = clashed.iter().map(|(b, ..)| b.clone()).collect();
+                rel_sessions.push(self.closing_session(steps, "resolve", &r, Some(rr), &ids, "", Some(&t), &bs, Closing::Done { went: &[] }).await?);
+            }
+            // What the session merged is checked in git, not taken from its words.
+            for (b, label, st) in clashed {
+                match rr.as_ref() {
+                    Some(rr) if merged_in(rr, &b, &t) => {
+                        steps.end(&st, "ok", "resolved by Claude");
+                        merged.push(label);
+                    }
+                    _ => {
+                        steps.end(&st, "fail", format!("{b} is not in {t}: merge it by hand in {name}, then conclude again"));
                         left.push(label);
                     }
                 }
@@ -424,7 +447,7 @@ impl Supervisor {
                 "closing"
             };
             ended = !gated;
-            sessions.push(self.closing_session(steps, what, &r, &ids, text, into.as_deref(), &conflicted, step).await?);
+            sessions.push(self.closing_session(steps, what, &r, None, &ids, text, into.as_deref(), &conflicted, step).await?);
         }
         // What the session merged is checked in git, not taken from its words.
         if let Some(t) = into.as_deref() {
@@ -476,8 +499,10 @@ impl Supervisor {
         }
         let everywhere = held.is_none() && went.len() == to.len() && went.iter().all(|v| v["ok"].as_bool() == Some(true));
         if everywhere && !ended && !instructions.trim().is_empty() && !steps.stopped() {
-            sessions.push(self.closing_session(steps, "closing", &r, &ids, &instructions, into.as_deref(), &[], Closing::Done { went: &to }).await?);
+            sessions.push(self.closing_session(steps, "closing", &r, None, &ids, &instructions, into.as_deref(), &[], Closing::Done { went: &to }).await?);
         }
+        // The related repositories' sessions came first.
+        let sessions: Vec<Value> = rel_sessions.into_iter().chain(sessions).collect();
         let summary: Vec<&str> = sessions.iter().filter_map(|v| v["summary"].as_str()).filter(|x| !x.trim().is_empty()).collect();
         let cost: Vec<f64> = sessions.iter().filter_map(|v| v["cost_usd"].as_f64()).collect();
         Ok(serde_json::json!({
@@ -524,7 +549,7 @@ impl Supervisor {
                 if steps.stopped() {
                     return fail("it was stopped".into());
                 }
-                let session = match self.closing_session(steps, "resolve", r, ids, "", Some(lane), &[branch.to_owned()], Closing::Done { went: &[] }).await {
+                let session = match self.closing_session(steps, "resolve", r, None, ids, "", Some(lane), &[branch.to_owned()], Closing::Done { went: &[] }).await {
                     Ok(v) => v,
                     Err(e) => return fail(format!("{e:#}")),
                 };
@@ -546,17 +571,23 @@ impl Supervisor {
     /// The closing session itself, under the conclusion, as its step `what`: waits for it; its
     /// `run`, `ok`, `summary` and `cost_usd`.
     #[allow(clippy::too_many_arguments)]
-    async fn closing_session(self: &Arc<Self>, steps: &Steps<'_>, what: &str, r: &Repo, ids: &[u32], instructions: &str, into: Option<&str>, conflicted: &[String], step: Closing<'_>) -> Result<Value> {
+    async fn closing_session(self: &Arc<Self>, steps: &Steps<'_>, what: &str, r: &Repo, at: Option<&Repo>, ids: &[u32], instructions: &str, into: Option<&str>, conflicted: &[String], step: Closing<'_>) -> Result<Value> {
+        // `at`: a related repository it works in instead of `r` (its worktree of `into`); the
+        // cards, the account and the session itself stay `r`'s.
+        let w = at.unwrap_or(r);
         let cwd = match into {
-            Some(t) if !r.flow.flow.is_trunk(t) => {
-                actions::ensure_worktree(r, t).unwrap_or_else(|_| r.root.clone())
+            Some(t) if !w.flow.flow.is_trunk(t) => {
+                actions::ensure_worktree(w, t).unwrap_or_else(|_| w.root.clone())
             }
-            _ => r.root.clone(),
+            _ => w.root.clone(),
         };
         let choice = self.side_choice(&r.root)?;
         let gate = matches!(step, Closing::Gate { .. }) && !instructions.trim().is_empty();
         let mut tools: Vec<String> = RUN_BASE_TOOLS.iter().map(|s| s.to_string()).collect();
         tools.extend(r.flow.run.allow.iter().cloned());
+        if at.is_some() {
+            tools.extend(w.flow.run.allow.iter().filter(|a| !r.flow.run.allow.contains(a)).cloned());
+        }
         if !conflicted.is_empty() {
             tools.extend(["Bash(git merge:*)", "Bash(git rm:*)"].map(String::from));
         }
@@ -572,6 +603,10 @@ impl Supervisor {
             "--max-turns".into(),
             if gate { GATE_MAX_TURNS } else { FINISH_MAX_TURNS }.into(),
         ];
+        let mut prompt = pit_core::report::finish_prompt(r, ids, instructions, into, conflicted, step);
+        if let Some(a) = at {
+            prompt = format!("You work in {}, a repository related to {}: the branches named here are its own.\n\n{prompt}", a.name, r.name);
+        }
         let side = Side {
             kind: SessionKind::Finish,
             repo: r.root.clone(),
@@ -586,7 +621,7 @@ impl Supervisor {
             config_dir: choice.as_ref().and_then(|c| c.config_dir.clone()),
             model: None,
             args,
-            prompt: pit_core::report::finish_prompt(r, ids, instructions, into, conflicted, step),
+            prompt,
             limit: if gate { GATE_LIMIT } else { FINISH_LIMIT },
             board: false,
             images: Vec::new(),
@@ -594,7 +629,7 @@ impl Supervisor {
             fork: None,
         };
         let run = self.open_side(&side)?;
-        let (branch, to) = if conflicted.is_empty() { (into.unwrap_or_default().to_owned(), String::new()) } else { (conflicted.join(", "), into.unwrap_or_default().to_owned()) };
+        let (branch, to) = if conflicted.is_empty() { (into.unwrap_or_default().to_owned(), String::new()) } else { (conflicted.iter().map(|b| if at.is_some() { format!("{}: {b}", w.name) } else { b.clone() }).collect::<Vec<_>>().join(", "), into.unwrap_or_default().to_owned()) };
         let st = steps.begin(what, &branch, &to, Some(&run));
         let out = self.drive_side(run.clone(), side).await;
         Ok(match out {
