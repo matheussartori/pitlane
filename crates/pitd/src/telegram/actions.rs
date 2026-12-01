@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::api::{Api, CallError};
 use super::view::{self, L, button, esc, keyboard, styled};
-use super::{Telegram, To, send_raw};
+use super::{Telegram, To, send_images, send_raw};
 use crate::presence::Mode;
 use crate::supervisor::Supervisor;
 
@@ -512,7 +512,22 @@ fn add_card(ctx: &Ctx<'_>, root: &Path, text: &str) -> Result<Card> {
 pub async fn send_question(ctx: &Ctx<'_>, root: &Path, c: &Card, q: &Question, waits: Option<u64>, in_topic: bool) -> Option<i64> {
     let html = view::question(ctx.l, root, c, q, waits);
     let keys = view::question_keys(ctx.l, q, |i| ctx.token(Action::Answer { root: root.to_owned(), card: c.id, q: q.id, option: i }));
-    let id = if in_topic { ctx.send_repo(root, &html, Some(&keys), false).await } else { ctx.send(&html, Some(&keys)).await }?;
+    let to = if in_topic { To { chat: ctx.to.chat, thread: ctx.tg.topic(ctx.api, ctx.to.chat, root).await } } else { ctx.to };
+    // What it asks you to look at goes first, so the question and its buttons come last.
+    let shown: Vec<PathBuf> = match ctx.repo(root) {
+        Ok(r) if !q.images.is_empty() => {
+            let dir = cards::question_images_dir(&r, c.id);
+            q.images.iter().filter(|f| pit_core::is_plain_name(f)).map(|f| dir.join(f)).filter(|p| p.is_file()).collect()
+        }
+        _ => Vec::new(),
+    };
+    if !shown.is_empty() {
+        let files: Vec<&Path> = shown.iter().map(PathBuf::as_path).collect();
+        if let Err(e) = send_images(ctx.api, to, &files).await {
+            eprintln!("pitd: telegram: the question's images: {e}");
+        }
+    }
+    let id = ctx.send_to(to, &html, Some(&keys), false).await?;
     ctx.remember(id, Prompt::Answer { root: root.to_owned(), card: c.id, q: q.id });
     ctx.tg.inner().watch.sent_question(root, c.id, q.id, id);
     Some(id)

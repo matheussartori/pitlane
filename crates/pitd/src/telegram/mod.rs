@@ -479,6 +479,34 @@ pub(crate) async fn send_raw(api: &Api, to: To, html: &str, keys: Option<&Value>
     Ok(sent.get("message_id").and_then(Value::as_i64).unwrap_or(0))
 }
 
+/// Sends images to `to` without a sound, as one album: as photos, or as files when Telegram
+/// will not take them as photos (too big, a format it refuses). At most ten, Telegram's limit.
+pub(crate) async fn send_images(api: &Api, to: To, files: &[&Path]) -> Result<(), CallError> {
+    let files = &files[..files.len().min(10)];
+    if files.is_empty() {
+        return Ok(());
+    }
+    match images_as(api, to, files, "photo").await {
+        Err(CallError::Refused { .. }) => images_as(api, to, files, "document").await.map(drop),
+        r => r.map(drop),
+    }
+}
+
+async fn images_as(api: &Api, to: To, files: &[&Path], kind: &str) -> Result<Value, CallError> {
+    let mut fields = vec![("chat_id", to.chat.to_string()), ("disable_notification", "true".to_owned())];
+    if let Some(t) = to.thread {
+        fields.push(("message_thread_id", t.to_string()));
+    }
+    if let [one] = files {
+        let method = if kind == "photo" { "sendPhoto" } else { "sendDocument" };
+        return api.upload(method, &fields, &[(kind.to_owned(), *one)]).await;
+    }
+    let media: Vec<Value> = (0..files.len()).map(|i| json!({ "type": kind, "media": format!("attach://f{i}") })).collect();
+    fields.push(("media", Value::Array(media).to_string()));
+    let parts: Vec<(String, &Path)> = files.iter().enumerate().map(|(i, p)| (format!("f{i}"), *p)).collect();
+    api.upload("sendMediaGroup", &fields, &parts).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

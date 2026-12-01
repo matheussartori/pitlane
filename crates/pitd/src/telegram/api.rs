@@ -2,6 +2,7 @@
 //! token never appears in a command line (anyone on the Mac can list those): the call goes to
 //! curl's standard input as a config, URL and body together.
 
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -69,16 +70,31 @@ impl Api {
         }
         let config = curl_config(&self.token, method, body);
         let out = run_curl(&config, limit, polling).await.map_err(CallError::Transport)?;
-        let v: Value = serde_json::from_slice(&out).map_err(|e| CallError::Transport(anyhow!("Telegram's answer is not JSON: {e}")))?;
-        if v.get("ok").and_then(Value::as_bool) == Some(true) {
-            return Ok(v.get("result").cloned().unwrap_or(Value::Null));
-        }
-        Err(CallError::Refused {
-            code: v.get("error_code").and_then(Value::as_i64).unwrap_or(0),
-            description: v.get("description").and_then(Value::as_str).unwrap_or("no reason given").to_owned(),
-            retry_after: v.pointer("/parameters/retry_after").and_then(Value::as_u64),
-        })
+        answer(&out)
     }
+
+    /// Calls `method` with a multipart form: `fields` as text, `files` as (part, path) uploads.
+    pub async fn upload(&self, method: &str, fields: &[(&str, String)], files: &[(String, &Path)]) -> Result<Value, CallError> {
+        if !method.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err(CallError::Transport(anyhow!("{method:?} is not a Bot API method")));
+        }
+        let config = form_config(&self.token, method, fields, files).map_err(CallError::Transport)?;
+        let out = run_curl(&config, Duration::from_secs(120), false).await.map_err(CallError::Transport)?;
+        answer(&out)
+    }
+}
+
+/// Telegram's answer: its `result`, or why it refused.
+fn answer(out: &[u8]) -> Result<Value, CallError> {
+    let v: Value = serde_json::from_slice(out).map_err(|e| CallError::Transport(anyhow!("Telegram's answer is not JSON: {e}")))?;
+    if v.get("ok").and_then(Value::as_bool) == Some(true) {
+        return Ok(v.get("result").cloned().unwrap_or(Value::Null));
+    }
+    Err(CallError::Refused {
+        code: v.get("error_code").and_then(Value::as_i64).unwrap_or(0),
+        description: v.get("description").and_then(Value::as_str).unwrap_or("no reason given").to_owned(),
+        retry_after: v.pointer("/parameters/retry_after").and_then(Value::as_u64),
+    })
 }
 
 async fn run_curl(config: &str, limit: Duration, polling: bool) -> Result<Vec<u8>> {
@@ -119,6 +135,23 @@ fn curl_config(token: &str, method: &str, body: &Value) -> String {
     )
 }
 
+/// curl's config for a multipart call. A file goes as `part=@"path"`, so a path curl's form
+/// syntax would read differently (a quote, a `;` or a line break in it) is refused.
+fn form_config(token: &str, method: &str, fields: &[(&str, String)], files: &[(String, &Path)]) -> Result<String> {
+    let mut c = format!("url = \"https://api.telegram.org/bot{}/{method}\"\n", quote(token));
+    for (k, v) in fields {
+        c.push_str(&format!("form-string = \"{}\"\n", quote(&format!("{k}={v}"))));
+    }
+    for (part, path) in files {
+        let p = path.to_str().context("the image's path is not UTF-8")?;
+        if !part.bytes().all(|b| b.is_ascii_alphanumeric()) || p.contains(['"', ';', '\n', '\r', '\\']) {
+            bail!("cannot upload {p}");
+        }
+        c.push_str(&format!("form = \"{}\"\n", quote(&format!("{part}=@\"{p}\""))));
+    }
+    Ok(c)
+}
+
 fn quote(s: &str) -> String {
     let mut o = String::with_capacity(s.len() + 8);
     for c in s.chars() {
@@ -147,6 +180,14 @@ mod tests {
         let inner = line.trim_start_matches("data-binary = \"").trim_end_matches('"');
         let unquoted = inner.replace("\\\\", "\u{0}").replace("\\\"", "\"").replace('\u{0}', "\\");
         assert_eq!(serde_json::from_str::<Value>(&unquoted).unwrap(), body);
+    }
+
+    #[test]
+    fn a_form_quotes_its_fields_and_refuses_odd_paths() {
+        let cfg = form_config("1:x", "sendPhoto", &[("caption", "a \"b\"".into())], &[("photo".into(), Path::new("/b/1-a.webp"))]).unwrap();
+        assert!(cfg.contains("form-string = \"caption=a \\\"b\\\"\"\n"), "{cfg}");
+        assert!(cfg.contains("form = \"photo=@\\\"/b/1-a.webp\\\"\"\n"), "{cfg}");
+        assert!(form_config("1:x", "sendPhoto", &[], &[("photo".into(), Path::new("/b/a;type=x.png"))]).is_err());
     }
 
     #[tokio::test]
