@@ -69,6 +69,10 @@ pub fn card(repo: &Repo, cmd: CardCmd) -> Result<ExitCode> {
             let c = super::daemon()?.move_card(&repo.root, id, cards::MoveTo::parse(&to)?, reason)?;
             println!("{} #{} is {}", paint(DONE, "✓"), id, c.get("state").and_then(|s| s.as_str()).unwrap_or("?"));
         }
+        CardCmd::Done { id } => {
+            let c = super::daemon()?.move_card(&repo.root, id, cards::MoveTo::Done, None)?;
+            println!("{} #{} is {}", paint(DONE, "✓"), id, c.get("state").and_then(|s| s.as_str()).unwrap_or("?"));
+        }
         CardCmd::Ask { id, question, options, recommend } => {
             let recommended = match recommend {
                 Some(0) => bail!("--recommend counts from 1"),

@@ -244,6 +244,8 @@ pub(super) fn call(name: &str, args: &Value, dir: &Path) -> Result<Value> {
                 Some(s) => {
                     let to = match s.as_str() {
                         "inbox" | "ready" => MoveTo::Backlog,
+                        // Done is the person's call (`pit card done`), never an agent's.
+                        "done" => bail!("only the person marks a card done, from Pitlane or `pit card done`"),
                         other => MoveTo::parse(other)?,
                     };
                     let card = cards::get(&repo, id)?;

@@ -213,7 +213,8 @@ impl Unblock {
 }
 
 /// Where a person moves a card: the Board's drag and the card's "Move to" both ask for one of
-/// these, and only these. Running, checking, review and landing are the orchestrator's to set.
+/// these, and only these. Running, checking and review are the orchestrator's to set; landing is
+/// too, except a card a person finished outside Pitlane, which they mark done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MoveTo {
@@ -223,6 +224,9 @@ pub enum MoveTo {
     Queue,
     /// Held in the Backlog, with why: Analyse and Start leave it out.
     Hold,
+    /// Finished outside Pitlane (merged, shipped or no longer needed): straight to Done, its lane
+    /// kept as a record. Never what an agent sets: the person says the work is over.
+    Done,
 }
 
 impl MoveTo {
@@ -231,7 +235,8 @@ impl MoveTo {
             "backlog" => Self::Backlog,
             "queue" | "queued" => Self::Queue,
             "hold" => Self::Hold,
-            _ => bail!("unknown destination {s:?} (backlog, queue or hold)"),
+            "done" => Self::Done,
+            _ => bail!("unknown destination {s:?} (backlog, queue, hold or done)"),
         })
     }
 }
@@ -282,6 +287,12 @@ pub fn move_rule(card: &Card, to: MoveTo, live: bool, reason: Option<&str>) -> R
         // Reopened: its work landed, so the next run starts a lane of its own.
         (Done | InDev, MoveTo::Backlog) => moved(CardPatch { lane: Some(None), paused: Some(None), ..patch(Ready) }),
         (Done | InDev, MoveTo::Queue) => bail!("card #{id} already landed; move it to the Backlog to open it again"),
+        // Finished by hand. A running card stops in the Backlog first, so no run ends on a card
+        // someone already closed; a reviewed one is approved, which lands its lane.
+        (Running, MoveTo::Done) => bail!("card #{id} is running; move it to the Backlog first, then mark it done"),
+        (Review, MoveTo::Done) => bail!("card #{id} waits for your review: approve it to land its lane, or send it to the Backlog"),
+        (Done, MoveTo::Done) => moved(CardPatch::default()),
+        (Inbox | Ready | Queued | Blocked | InDev, MoveTo::Done) => moved(CardPatch { paused: Some(None), ..patch(Done) }),
     }
 }
 

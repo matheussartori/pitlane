@@ -474,6 +474,42 @@ fn moves_by_hand_follow_the_board_rules() {
 }
 
 #[test]
+fn a_card_finished_outside_pitlane_is_marked_done_by_hand() {
+    use cards::MoveTo::{Backlog, Done};
+    let (_t, r) = repo();
+    let c = cards::add(&r, NewCard { title: "Ship the day branch".into(), ..Default::default() }).unwrap();
+
+    // From the Backlog, held or not: done, no longer held, its lane kept as a record.
+    let held = mv(&r, c.id, cards::MoveTo::Hold, false).unwrap().0;
+    assert!(held.held.is_some());
+    cards::update(&r, c.id, CardPatch { lane: Some(Some("feat/02-12-2026".into())), ..Default::default() }).unwrap();
+    let done = mv(&r, c.id, Done, false).unwrap().0;
+    assert_eq!((done.state, done.held.as_deref(), done.lane.as_deref()), (CardState::Done, None, Some("feat/02-12-2026")));
+    // Again: nothing to do, not an error.
+    assert_eq!(mv(&r, c.id, Done, false).unwrap().0.state, CardState::Done);
+
+    // From the queue, blocked or landed in dev.
+    for from in [CardState::Queued, CardState::Blocked, CardState::InDev] {
+        cards::update(&r, c.id, CardPatch { state: Some(from), ..Default::default() }).unwrap();
+        let (done, stop) = mv(&r, c.id, Done, false).unwrap();
+        assert_eq!((done.state, stop), (CardState::Done, false), "from {from:?}");
+        assert!(done.blocked.is_none(), "from {from:?}");
+    }
+
+    // Not while a run works it, nor while it is checked; a review lands by approving.
+    for from in [CardState::Running, CardState::Verifying, CardState::Review] {
+        cards::update(&r, c.id, CardPatch { state: Some(from), ..Default::default() }).unwrap();
+        assert!(mv(&r, c.id, Done, true).is_err(), "from {from:?}");
+        assert_eq!(cards::get(&r, c.id).unwrap().state, from, "unchanged from {from:?}");
+    }
+
+    // Reopened as any landed card is.
+    cards::update(&r, c.id, CardPatch { state: Some(CardState::Done), ..Default::default() }).unwrap();
+    assert_eq!(mv(&r, c.id, Backlog, false).unwrap().0.state, CardState::Ready);
+    assert_eq!(cards::MoveTo::parse("done").unwrap(), Done);
+}
+
+#[test]
 fn decisions_survive_odd_files() {
     let (_t, r) = repo();
     let c = cards::add(

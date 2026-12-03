@@ -247,14 +247,16 @@ pub enum CardCmd {
         #[arg(long)]
         json: bool,
     },
-    /// Move a card by hand: to the Backlog, to Run all's queue, or hold it in the Backlog.
+    /// Move a card by hand: to the Backlog, to Run all's queue, hold it in the Backlog, or mark it done.
     Move {
         id: u32,
-        /// backlog, queue, or hold (held in the Backlog; say why with --reason).
+        /// backlog, queue, hold (held in the Backlog; say why with --reason), or done.
         to: String,
         #[arg(long)]
         reason: Option<String>,
     },
+    /// Mark a card done: its work was finished outside Pitlane (the same as `move <id> done`).
+    Done { id: u32 },
     /// Ask a question about a card, with options; mark the one you recommend.
     Ask {
         id: u32,
