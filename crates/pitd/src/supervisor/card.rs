@@ -88,6 +88,27 @@ pub(super) fn add_to_briefing(briefing: &mut String, text: &str) {
     briefing.insert_str(at, text);
 }
 
+/// Run all's Into branch is Pitlane's to make: a delivery's next round can find it gone (shipped
+/// and cleaned), so a missing one starts again from a freshly fetched base, as on its first round.
+/// One at a time, since a round starts all its cards together.
+fn ensure_into(r: &Repo, into: &str, note: &impl Fn(String)) -> Result<()> {
+    static MAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = MAKING.lock().unwrap_or_else(|e| e.into_inner());
+    let exists = |r: &Repo| -> Result<bool> {
+        Ok(r.git.rev_parse(&format!("refs/heads/{into}"))?.is_some() || r.git.rev_parse(&r.remote_ref(into))?.is_some())
+    };
+    if exists(r)? {
+        return Ok(());
+    }
+    r.fetch()?;
+    if exists(r)? {
+        return Ok(());
+    }
+    note(format!("Creating {into} from {}/{}", r.flow.flow.remote, r.flow.flow.base));
+    pit_core::related::ensure_branch(r, into, None)?;
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare(
     repo: &Path,
@@ -125,6 +146,9 @@ pub(super) fn prepare(
                 &format!("{}{}-{}", r.flow.run.branch_prefix, c.id, cards::slug(&c.title)),
             )?;
             let from = into.filter(|t| !r.flow.flow.is_trunk(t));
+            if let Some(f) = from {
+                ensure_into(&r, f, &note)?;
+            }
             match from {
                 Some(f) => note(format!("Creating lane {branch} from {f}")),
                 None => note(format!(
