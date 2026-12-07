@@ -11,6 +11,7 @@ import { activeTab, AGENTS_H, closePane, DEFAULT_FONT, equal, focusPane, fontSiz
 import { drag } from "./drag";
 import { TabMark, TabRow } from "./tabs";
 import { FindBar, NodeView, PaneView } from "./panes";
+import { termChord, termKeyLabel } from "../platform";
 
 /** The sidebar's width as its edge sets it; dragged well past its narrowest, it folds to the rail. */
 const SIDE: Size = { ...SIDE_W, set: (px) => (px < SIDE_W.min - 90 ? toggleFold(true) : SIDE_W.set(px)) };
@@ -18,7 +19,7 @@ const SIDE: Size = { ...SIDE_W, set: (px) => (px < SIDE_W.min - 90 ? toggleFold(
 /** Folds the sidebar; ⌘\ or the rail's first button opens it again. */
 function FoldButton(props: { class: string }) {
   return (
-    <button type="button" class={props.class} aria-label={t("Hide the sidebar")} data-tip={`${t("Hide the sidebar")}  ⌘\\`} onClick={() => toggleFold(true)}>
+    <button type="button" class={props.class} aria-label={t("Hide the sidebar")} data-tip={`${t("Hide the sidebar")}  ${termKeyLabel("⌘\\")}`} onClick={() => toggleFold(true)}>
       <Icon name="side-close" small />
     </button>
   );
@@ -62,9 +63,11 @@ export function TerminalScreen(props: { repo: string; repoName: string; lanes: L
   function onKey(e: KeyboardEvent) {
     // A sheet over the terminal owns the keys: ⌘W there must not close a pane and end its shell.
     if (document.querySelector("dialog[open]")) return;
-    if (!e.metaKey || e.ctrlKey && !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Equal"].includes(e.code)) return;
+    // Off a Mac, Ctrl+<letter> stays the shell's: termChord maps Ctrl+Shift+<key> onto the ⌘ keys.
+    const c = termChord(e);
+    if (!c || c.ctrl && !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Equal"].includes(e.code)) return;
     // An agent on screen: only the keys that leave it for a shell apply.
-    if (agentSelected() && !(e.key.toLowerCase() === "t" && !e.shiftKey) && !/^Digit[1-9]$/.test(e.code)) return;
+    if (agentSelected() && !(e.key.toLowerCase() === "t" && !c.shift) && !/^Digit[1-9]$/.test(e.code)) return;
     if (e.target instanceof HTMLInputElement && e.target.closest(".find")) {
       if (e.key.toLowerCase() !== "f") return;
     }
@@ -72,57 +75,57 @@ export function TerminalScreen(props: { repo: string; repoName: string; lanes: L
     const k = e.key.toLowerCase();
     const take = () => (e.preventDefault(), e.stopPropagation());
     const arrows: Record<string, Side> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "top", ArrowDown: "bottom" };
-    if (k === "t" && !e.shiftKey) {
+    if (k === "t" && !c.shift) {
       take();
       openHere();
     } else if (k === "d" && t) {
       take();
-      void split(e.shiftKey ? "col" : "row");
+      void split(c.shift ? "col" : "row");
     } else if (k === "w" && t) {
       take();
       closePane(t.focus);
-    } else if (e.ctrlKey && arrows[e.code] && t) {
+    } else if (c.ctrl && arrows[e.code] && t) {
       take();
       resizeFocused(arrows[e.code]!);
-    } else if (e.ctrlKey && e.code === "Equal" && t) {
+    } else if (c.ctrl && e.code === "Equal" && t) {
       take();
       setTab(t.id, (x) => ({ root: equal(x.root) }));
-    } else if (e.altKey && arrows[e.code] && t) {
+    } else if (c.alt && arrows[e.code] && t) {
       take();
       const n = neighbour(arrows[e.code]!);
       if (n != null) focusPane(n);
     } else if ((e.code === "BracketLeft" || e.code === "BracketRight") && t) {
       take();
       const step = e.code === "BracketRight" ? 1 : -1;
-      if (e.shiftKey) {
+      if (c.shift) {
         const i = st.tabs.findIndex((x) => x.id === t.id);
         selectTab(st.tabs[(i + step + st.tabs.length) % st.tabs.length]!.id);
       } else {
         const all = panesOf(t.root);
         focusPane(all[(all.indexOf(t.focus) + step + all.length) % all.length]!);
       }
-    } else if (/^Digit[1-9]$/.test(e.code) && !e.shiftKey && !e.altKey) {
+    } else if (/^Digit[1-9]$/.test(e.code) && !c.shift && !c.alt) {
       take();
       const n = Number(e.code.slice(5));
       const target = n === 9 ? st.tabs[st.tabs.length - 1] : st.tabs[n - 1];
       if (target) selectTab(target.id);
-    } else if (k === "enter" && e.shiftKey && t) {
+    } else if (k === "enter" && c.shift && t) {
       take();
       setTab(t.id, (x) => ({ zoom: !x.zoom }));
-    } else if ((e.code === "ArrowUp" || e.code === "ArrowDown") && !e.shiftKey && !e.altKey && !e.ctrlKey && t) {
+    } else if ((e.code === "ArrowUp" || e.code === "ArrowDown") && !c.shift && !c.alt && !c.ctrl && t) {
       // ⌘↑ / ⌘↓ walk the commands, as in Warp: the block is selected, so ⌘C copies it.
       if (live.get(t.focus)?.blocks.jump(e.code === "ArrowUp" ? -1 : 1)) take();
-    } else if (k === "k" && !e.shiftKey && t) {
+    } else if (k === "k" && !c.shift && t) {
       take();
       live.get(t.focus)?.term.clear();
     } else if (k === "f" && t) {
       take();
       setFinding(!finding());
       if (finding() === false) live.get(t.focus)?.term.focus();
-    } else if (k === "u" && e.shiftKey) {
+    } else if (k === "u" && c.shift) {
       take();
       jumpToWanting();
-    } else if ((k === "=" || k === "+") && !e.ctrlKey) {
+    } else if ((k === "=" || k === "+") && !c.ctrl) {
       take();
       fontSize(st.font + 1);
     } else if (k === "-") {
@@ -158,7 +161,7 @@ export function TerminalScreen(props: { repo: string; repoName: string; lanes: L
     >
       <Show when={filled() && folded()}>
         <nav class="terms-rail" aria-label={t("Agents and terminals")}>
-          <button type="button" class="rail-btn" aria-label={t("Show the sidebar")} data-tip={`${t("Show the sidebar")}  ⌘\\`} onClick={() => toggleFold(false)}>
+          <button type="button" class="rail-btn" aria-label={t("Show the sidebar")} data-tip={`${t("Show the sidebar")}  ${termKeyLabel("⌘\\")}`} onClick={() => toggleFold(false)}>
             <Icon name="side-open" small />
           </button>
           <div class="rail-scroll">
@@ -169,7 +172,7 @@ export function TerminalScreen(props: { repo: string; repoName: string; lanes: L
             </Show>
             <div class="rail-group" role="tablist" aria-label={t("Terminals")} aria-orientation="vertical">
               <For each={st.tabs}>{(x, i) => <TabMark tab={x} index={i()} />}</For>
-              <button type="button" class="rail-btn rail-add" aria-label={t("New terminal")} data-tip={t("New terminal (⌘T)")} onClick={openHere}>
+              <button type="button" class="rail-btn rail-add" aria-label={t("New terminal")} data-tip={termKeyLabel(t("New terminal (⌘T)"))} onClick={openHere}>
                 <Icon name="plus" small />
               </button>
             </div>
@@ -191,7 +194,7 @@ export function TerminalScreen(props: { repo: string; repoName: string; lanes: L
               <span class="terms-title">{t("Terminals")}</span>
             </Show>
             <div class="anchor" ref={menuBox}>
-              <button type="button" class="btn btn-ghost btn-icon" aria-label={t("New terminal")} aria-expanded={menu()} title={t("New terminal (⌘T)")} onClick={() => setMenu(!menu())}>
+              <button type="button" class="btn btn-ghost btn-icon" aria-label={t("New terminal")} aria-expanded={menu()} title={termKeyLabel(t("New terminal (⌘T)"))} onClick={() => setMenu(!menu())}>
                 <Icon name="plus" small />
               </button>
               <Show when={menu()}>
@@ -252,7 +255,7 @@ export function TerminalScreen(props: { repo: string; repoName: string; lanes: L
                 </For>
               </div>
               <p class="terms-empty-keys">
-                <span class="kbd">⌘T</span> {t("new tab")} <span class="kbd">⌘D</span> {t("split")} <span class="kbd">⌘⇧D</span> {t("split down")}
+                <span class="kbd">{termKeyLabel("⌘T")}</span> {t("new tab")} <span class="kbd">{termKeyLabel("⌘D")}</span> {t("split")} <span class="kbd">{termKeyLabel("⌘⇧D")}</span> {t("split down")}
               </p>
             </div>
           }

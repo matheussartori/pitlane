@@ -13,8 +13,7 @@ const MAX_DEPTH: usize = 64;
 /// its ancestors, or it is still in the process group of a session (a command that left the tree
 /// by letting its parent end stays in its group unless it makes a new one).
 pub fn from_agent(peer: i32, daemon: i32, groups: &HashSet<i32>) -> bool {
-    // SAFETY: getpgid reads the group of a pid; it takes no pointers.
-    let group = unsafe { libc::getpgid(peer) };
+    let group = pit_core::sys::getpgid(peer);
     if group > 1 && groups.contains(&group) {
         return true;
     }
@@ -32,8 +31,7 @@ pub fn from_agent(peer: i32, daemon: i32, groups: &HashSet<i32>) -> bool {
 /// Which of `sessions` (their pids, each its own process group) `peer` belongs to: it is in that
 /// session's process group, or the session is among its ancestors.
 pub fn session_of(peer: i32, sessions: &HashSet<i32>) -> Option<i32> {
-    // SAFETY: getpgid reads the group of a pid; it takes no pointers.
-    let group = unsafe { libc::getpgid(peer) };
+    let group = pit_core::sys::getpgid(peer);
     if group > 1 && sessions.contains(&group) {
         return Some(group);
     }
@@ -59,7 +57,37 @@ fn parent(pid: i32) -> Option<i32> {
     (n == size).then_some(info.pbi_ppid as i32)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+fn parent(pid: i32) -> Option<i32> {
+    pit_core::sys::process_table().into_iter().find(|p| p.0 == pid).map(|p| p.1)
+}
+
+/// The pid of the process on the other end of a loopback connection, from the system's table of
+/// TCP connections and the processes that own them.
+#[cfg(windows)]
+pub fn tcp_peer_pid(stream: &tokio::net::TcpStream) -> Option<i32> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_CONNECTIONS};
+    use windows_sys::Win32::Networking::WinSock::AF_INET;
+    let (ours, theirs) = (stream.local_addr().ok()?.port(), stream.peer_addr().ok()?.port());
+    let mut size = 0u32;
+    // SAFETY: the first call only asks for the size; the second fills a buffer of that size,
+    // read as the table it is, within the row count it gives.
+    unsafe {
+        GetExtendedTcpTable(std::ptr::null_mut(), &mut size, 0, AF_INET as u32, TCP_TABLE_OWNER_PID_CONNECTIONS, 0);
+        let mut buf = vec![0u64; (size as usize).div_ceil(8) + 1];
+        if GetExtendedTcpTable(buf.as_mut_ptr().cast(), &mut size, 0, AF_INET as u32, TCP_TABLE_OWNER_PID_CONNECTIONS, 0) != 0 {
+            return None;
+        }
+        let table = &*(buf.as_ptr() as *const MIB_TCPTABLE_OWNER_PID);
+        let rows = std::slice::from_raw_parts(table.table.as_ptr(), table.dwNumEntries as usize);
+        let port = |p: u32| u16::from_be(p as u16);
+        rows.iter()
+            .find(|r: &&MIB_TCPROW_OWNER_PID| port(r.dwLocalPort) == theirs && port(r.dwRemotePort) == ours)
+            .map(|r| r.dwOwningPid as i32)
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 fn parent(pid: i32) -> Option<i32> {
     // /proc/<pid>/stat: "pid (comm) state ppid ...", where comm may hold spaces and parens.
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;

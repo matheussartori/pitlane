@@ -17,6 +17,7 @@
 //! resumes it first so it can end cleanly.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+#[cfg(target_os = "macos")]
 use std::ffi::CString;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -575,10 +576,7 @@ impl Perf {
         let keep_awake = self.enabled() && mode == Mode::Full && !sessions.is_empty();
         match (keep_awake, s.caffeinate.is_some()) {
             (true, false) => {
-                s.caffeinate = std::process::Command::new("/usr/bin/caffeinate")
-                    .args(["-i", "-w", &std::process::id().to_string()])
-                    .spawn()
-                    .ok();
+                s.caffeinate = keep_awake_process();
             }
             (false, true) => {
                 if let Some(mut c) = s.caffeinate.take() {
@@ -722,6 +720,7 @@ struct System {
     load: f64,
 }
 
+#[cfg(target_os = "macos")]
 fn system(procs: &HashMap<i32, Proc>) -> System {
     let mem_total: u64 = sysctl("hw.memsize").unwrap_or(0);
     let level: i32 = sysctl("kern.memorystatus_level").unwrap_or(100);
@@ -757,6 +756,7 @@ fn system(procs: &HashMap<i32, Proc>) -> System {
     }
 }
 
+#[cfg(target_os = "macos")]
 unsafe extern "C" {
     fn mach_host_self() -> libc::mach_port_t;
 }
@@ -765,6 +765,7 @@ unsafe extern "C" {
 /// (user, system, idle, nice). Like Activity Monitor it counts a busy efficiency core the same
 /// as a busy performance core and ignores clock speed, so it says how occupied the Mac is, not
 /// how much more it could do.
+#[cfg(target_os = "macos")]
 fn cpu_busy() -> Option<f64> {
     static HOST: std::sync::OnceLock<libc::mach_port_t> = std::sync::OnceLock::new();
     static LAST: Mutex<Option<[u32; 4]>> = Mutex::new(None);
@@ -786,6 +787,7 @@ fn cpu_busy() -> Option<f64> {
     (total > 0).then(|| (total - idle) as f64 * 100.0 / total as f64)
 }
 
+#[cfg(target_os = "macos")]
 fn sysctl<T: Copy>(name: &str) -> Option<T> {
     let c = CString::new(name).ok()?;
     let mut v = std::mem::MaybeUninit::<T>::zeroed();
@@ -805,6 +807,7 @@ fn sysctl<T: Copy>(name: &str) -> Option<T> {
 }
 
 /// Every process: parent, CPU (% of one core), resident memory, name and the app it belongs to.
+#[cfg(target_os = "macos")]
 fn processes() -> HashMap<i32, Proc> {
     let Ok(out) = std::process::Command::new("/bin/ps")
         .args(["-axo", "pid=,ppid=,pcpu=,rss=,comm="])
@@ -842,6 +845,7 @@ fn processes() -> HashMap<i32, Proc> {
 }
 
 /// The text after the first `n` whitespace-separated fields (a command path may hold spaces).
+#[cfg(target_os = "macos")]
 fn skip_fields(line: &str, n: usize) -> Option<&str> {
     let mut rest = line.trim_start();
     for _ in 0..n {
@@ -870,6 +874,7 @@ fn tree(root: i32, procs: &HashMap<i32, Proc>) -> Vec<i32> {
 }
 
 /// Memory as Activity Monitor counts it (compressed and swapped pages included).
+#[cfg(target_os = "macos")]
 fn footprint(pid: i32) -> Option<u64> {
     let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
     // SAFETY: proc_pid_rusage fills a rusage_info_v4 for flavor RUSAGE_INFO_V4; we read it only on success.
@@ -880,24 +885,20 @@ fn footprint(pid: i32) -> Option<u64> {
 /// SIGSTOP the session first (so it starts nothing new), then what it runs.
 fn freeze(pids: &[i32]) {
     for p in pids {
-        // SAFETY: kill(2) on processes of our own agent's tree; a stale id only yields ESRCH.
-        unsafe {
-            libc::kill(*p, libc::SIGSTOP);
-        }
+        // Processes of our own agent's tree; a stale id only yields ESRCH. (Not on Windows.)
+        pit_core::sys::kill(*p, pit_core::sys::SIGSTOP);
     }
 }
 
 /// SIGCONT what it runs first, then the session.
 fn thaw(pids: &[i32]) {
     for p in pids.iter().rev() {
-        // SAFETY: as in `freeze`.
-        unsafe {
-            libc::kill(*p, libc::SIGCONT);
-        }
+        pit_core::sys::kill(*p, pit_core::sys::SIGCONT);
     }
 }
 
 /// Background priority: efficiency cores and throttled disk on Apple silicon (`taskpolicy -b`).
+#[cfg(target_os = "macos")]
 fn set_background(pid: i32, on: bool) {
     // SAFETY: setpriority on a process we own; failure (it ended) is harmless.
     unsafe {
@@ -908,6 +909,91 @@ fn set_background(pid: i32, on: bool) {
         );
     }
 }
+
+/// Keeps the computer from sleeping while this process lives: `caffeinate` on the Mac,
+/// `systemd-inhibit` on Linux (when there is one); none on Windows.
+fn keep_awake_process() -> Option<std::process::Child> {
+    #[cfg(target_os = "macos")]
+    return std::process::Command::new("/usr/bin/caffeinate").args(["-i", "-w", &std::process::id().to_string()]).spawn().ok();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return std::process::Command::new("systemd-inhibit")
+        .args(["--what=idle:sleep", "--who=Pitlane", "--why=Agents are working", "--mode=block", "sleep", "infinity"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok();
+    #[cfg(windows)]
+    return None;
+}
+
+/// Linux and Windows: the same picture, read through `sysinfo`. Memory pressure is the share in
+/// use (warn from 80 %, critical from 92 %); a process's footprint is its resident memory.
+#[cfg(not(target_os = "macos"))]
+mod other {
+    use super::{HashMap, Mutex, Proc, System};
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, UpdateKind};
+
+    fn sys() -> &'static Mutex<sysinfo::System> {
+        static SYS: std::sync::OnceLock<Mutex<sysinfo::System>> = std::sync::OnceLock::new();
+        SYS.get_or_init(|| Mutex::new(sysinfo::System::new_with_specifics(RefreshKind::nothing())))
+    }
+
+    pub(super) fn system(_procs: &HashMap<i32, Proc>) -> System {
+        let mut s = sys().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        s.refresh_memory();
+        s.refresh_cpu_usage();
+        let mem_total = s.total_memory();
+        let mem_used = s.used_memory().min(mem_total);
+        let used_pct = if mem_total > 0 { mem_used as f64 * 100.0 / mem_total as f64 } else { 0.0 };
+        let cores = s.cpus().len().max(1) as u32;
+        System {
+            mem_total,
+            mem_used,
+            free_pct: 100.0 - used_pct,
+            pressure: if used_pct >= 92.0 { 4 } else if used_pct >= 80.0 { 2 } else { 1 },
+            swap_used: s.used_swap(),
+            swap_total: s.total_swap(),
+            cpu: f64::from(s.global_cpu_usage()).clamp(0.0, 100.0),
+            cores,
+            p_cores: sysinfo::System::physical_core_count().map_or(cores, |n| n.max(1) as u32),
+            load: sysinfo::System::load_average().one,
+        }
+    }
+
+    pub(super) fn processes() -> HashMap<i32, Proc> {
+        let mut s = sys().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cpu().with_memory().with_exe(UpdateKind::OnlyIfNotSet));
+        s.processes()
+            .iter()
+            .map(|(pid, p)| {
+                let name = p.name().to_string_lossy().into_owned();
+                let name = name.strip_suffix(".exe").unwrap_or(&name).to_owned();
+                (
+                    pid.as_u32() as i32,
+                    Proc { ppid: p.parent().map_or(0, |q| q.as_u32() as i32), cpu: f64::from(p.cpu_usage()), rss: p.memory(), app: name.clone(), name },
+                )
+            })
+            .collect()
+    }
+
+    pub(super) fn footprint(_pid: i32) -> Option<u64> {
+        None
+    }
+
+    /// A lower priority (nice 10) on Linux; Windows is left as it is.
+    pub(super) fn set_background(pid: i32, on: bool) {
+        #[cfg(unix)]
+        // SAFETY: setpriority on a process we own; failure (it ended) is harmless.
+        unsafe {
+            libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, if on { 10 } else { 0 });
+        }
+        #[cfg(windows)]
+        let _ = (pid, on);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+use other::{footprint, processes, set_background, system};
 
 #[cfg(target_os = "macos")]
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -943,6 +1029,7 @@ mod tests {
         assert_eq!(me[0], std::process::id() as i32);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn cpu_comes_from_the_kernel_ticks() {
         // Ticks come at 100 Hz per core: spin long enough for some to land. Another test sampling
@@ -968,6 +1055,7 @@ mod tests {
         String::from_utf8_lossy(&o.stdout).trim().to_owned()
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pause_freezes_the_whole_tree_and_resume_thaws_it() {
         let home = tempfile::tempdir().unwrap();

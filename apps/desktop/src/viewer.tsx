@@ -6,6 +6,7 @@ import { api } from "./api";
 import { t } from "./i18n";
 import { Icon } from "./icons";
 import { msg } from "./format";
+import { keyLabel } from "./platform";
 
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 const PAD = 32;
@@ -273,10 +274,10 @@ export function ImageViewer(props: {
               1:1
             </button>
             <span class="viewer-sep" />
-            <button type="button" class="pane-btn" aria-label={t("Copy the image")} data-tip={`${t("Copy the image")}  ⌘C`} onClick={() => void copy()}>
+            <button type="button" class="pane-btn" aria-label={t("Copy the image")} data-tip={`${t("Copy the image")}  ${keyLabel("⌘C")}`} onClick={() => void copy()}>
               <Icon name="copy" small />
             </button>
-            <button type="button" class="pane-btn" aria-label={t("Download")} data-tip={`${t("Download")}  ⌘S`} onClick={() => void save()}>
+            <button type="button" class="pane-btn" aria-label={t("Download")} data-tip={`${t("Download")}  ${keyLabel("⌘S")}`} onClick={() => void save()}>
               <Icon name="download" small />
             </button>
             <span class="viewer-sep" />

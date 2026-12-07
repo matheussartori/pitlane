@@ -30,7 +30,8 @@ body { overflow: clip; cursor: default; -webkit-user-select: none; user-select: 
 /* ---------- The shell: a dark frame (a drag strip on top, the rail at the side) around one inset panel ---------- */
 body { background: var(--color-frame); }
 .app { display: grid; grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: 38px minmax(0, 1fr); height: 100vh; background: var(--color-frame); }
-.strip { grid-column: 1 / -1; grid-row: 1; display: flex; align-items: center; padding-left: 84px; min-width: 0; }
+.strip { grid-column: 1 / -1; grid-row: 1; display: flex; align-items: center; padding-left: var(--space-s); min-width: 0; }
+:root[data-platform="mac"] .strip { padding-left: 84px; }
 /* The repository, right after the traffic lights: its name, a chevron, the menu below. */
 .strip-repo { min-width: 0; }
 .strip-repo-btn { display: inline-flex; align-items: center; gap: var(--space-2xs); max-width: 320px; height: 26px; padding-inline: var(--space-xs); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--color-ink-2); font: var(--weight-strong) var(--text-md)/1 var(--font-body); cursor: pointer; }

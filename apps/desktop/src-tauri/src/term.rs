@@ -109,8 +109,28 @@ impl Terms {
         let pair = native_pty_system()
             .openpty(PtySize { rows: rows.max(2), cols: cols.max(10), pixel_width: 0, pixel_height: 0 })
             .context("could not open a terminal")?;
-        let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".into());
+        let shell = default_shell();
         let session = program.as_ref().and_then(|p| p.session.clone());
+        #[cfg(windows)]
+        let mut cmd = match &program {
+            None => {
+                let mut c = CommandBuilder::new(&shell);
+                c.arg("-NoLogo");
+                c
+            }
+            // The program, then PowerShell in the same folder; each word quoted as a literal.
+            Some(p) => {
+                let quoted: Vec<String> = p.args.iter().map(|a| format!("'{}'", a.replace('\'', "''"))).collect();
+                let mut c = CommandBuilder::new(&shell);
+                c.args(["-NoLogo", "-NoExit", "-Command"]);
+                c.arg(format!("& {}", quoted.join(" ")));
+                for (k, v) in &p.env {
+                    c.env(k, v);
+                }
+                c
+            }
+        };
+        #[cfg(unix)]
         let mut cmd = match &program {
             None => {
                 let mut c = CommandBuilder::new(&shell);
@@ -128,6 +148,7 @@ impl Terms {
                 c
             }
         };
+        #[cfg(unix)]
         cmd.env("SHELL", &shell);
         // Pitlane opened from inside a Claude Code would hand its markers down: a claude typed or
         // resumed here would think it is that one's child (and stop saving its transcript).
@@ -321,16 +342,33 @@ fn end(mut terms: Vec<Term>) {
         return;
     }
     let sids: Vec<i32> = terms.iter().filter_map(|t| t.child.process_id()).map(|p| p as i32).collect();
-    signal_sessions(&sids, libc::SIGHUP);
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    signal_sessions(&sids, libc::SIGKILL);
+    #[cfg(unix)]
+    {
+        signal_sessions(&sids, libc::SIGHUP);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        signal_sessions(&sids, libc::SIGKILL);
+    }
+    // No sessions on Windows: the shell's whole tree goes.
+    #[cfg(windows)]
+    for pid in &sids {
+        pit_core::sys::kill(*pid, pit_core::sys::SIGKILL);
+    }
     for t in &mut terms {
         let _ = t.child.kill();
     }
 }
 
+/// Your shell: $SHELL (zsh when unset) on Unix, PowerShell on Windows.
+fn default_shell() -> String {
+    #[cfg(unix)]
+    return std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".into());
+    #[cfg(windows)]
+    return "powershell.exe".into();
+}
+
 /// Every process in these sessions (macOS's pkill has no -s): each process's session id, by getsid.
 /// A program that started a session of its own (a daemon) has left on purpose and is not followed.
+#[cfg(unix)]
 fn signal_sessions(sids: &[i32], sig: i32) {
     if sids.is_empty() {
         return;

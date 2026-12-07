@@ -76,7 +76,7 @@ fn move_board(old: &Path, new: &Path) -> Result<()> {
         return Ok(());
     }
     fs::rename(old, new).with_context(|| format!("could not move {} to {}", old.display(), new.display()))?;
-    std::os::unix::fs::symlink(new, old).with_context(|| format!("could not link {}", old.display()))?;
+    crate::sys::link_dir(new, old).with_context(|| format!("could not link {}", old.display()))?;
     Ok(())
 }
 

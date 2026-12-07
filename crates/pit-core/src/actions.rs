@@ -326,9 +326,7 @@ struct Shell {
 /// so, and what it printed comes back for the error.
 fn shell(cmd: &str, dir: &Path) -> Result<Shell> {
     let Some(cancelled) = crate::procs::watch() else {
-        let ok = Command::new("sh")
-            .arg("-c")
-            .arg(cmd)
+        let ok = crate::sys::shell_command(cmd)
             .current_dir(dir)
             .status()
             .with_context(|| format!("could not run {cmd:?}"))?

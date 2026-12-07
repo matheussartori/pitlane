@@ -21,6 +21,7 @@ import { t } from "../i18n";
 import { toast } from "../ui";
 import { size } from "../layout";
 import { msg, cssHex } from "../format";
+import { isMac, keyLabel, mod } from "../platform";
 
 /** The sidebar's width, and how much of it the agents take above the terminals (most of it). */
 export const SIDE_W = size("terms.side", { def: 260, min: 180, max: () => Math.round(window.innerWidth * 0.45) });
@@ -318,6 +319,8 @@ export const findColours = () => ({
 /** What Warp sends for the editing keys of a Mac: ⌘ moves or deletes to the line's ends,
  *  ⌥ by words, ⇧↵ a new line (Claude Code reads ESC-CR as one). Anything else stays xterm's. */
 function editKey(e: KeyboardEvent): string | null {
+  // Off a Mac the keys are the platform's own (Home, End, Ctrl+arrows reach xterm as they are): only ⇧↵ is ours.
+  if (!isMac) return e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey && e.key === "Enter" ? "\x1b\r" : null;
   const only = (m: boolean) => m && !(e.metaKey && e.altKey);
   if (only(e.metaKey) && !e.shiftKey) {
     if (e.key === "ArrowLeft") return "\x01"; // start of line
@@ -563,9 +566,9 @@ function linkFiles(term: Terminal, id: number) {
             text: m[0],
             decorations: { pointerCursor: true, underline: true },
             activate: (e: MouseEvent) => {
-              if (e.metaKey) openInCode(hit.root, hit.rel, ln, col, true);
+              if (mod(e)) openInCode(hit.root, hit.rel, ln, col, true);
             },
-            hover: (e: MouseEvent) => e.target instanceof HTMLElement && (e.target.title = t("⌘-click to open in Code")),
+            hover: (e: MouseEvent) => e.target instanceof HTMLElement && (e.target.title = keyLabel(t("⌘-click to open in Code"))),
             leave: (e: MouseEvent) => e.target instanceof HTMLElement && e.target.removeAttribute("title"),
           };
         }),
@@ -606,12 +609,27 @@ function make(info: TermInfo, run?: string): Live {
   term.loadAddon(new Unicode11Addon());
   term.unicode.activeVersion = "11";
   // ⌘-click, as in iTerm2 and VS Code: a plain click selects text.
-  term.loadAddon(new WebLinksAddon((e, uri) => e.metaKey && void openExternal(uri).catch(() => {})));
+  term.loadAddon(new WebLinksAddon((e, uri) => mod(e) && void openExternal(uri).catch(() => {})));
   linkFiles(term, info.id);
   const l: Live = { term, fit, search, blocks: new Blocks(term), el: document.createElement("div"), opened: false, first: 0, last: 0, typed: 0 };
   l.el.className = "term-surface";
   // Warp's (and macOS's) text keys, sent as the readline keys every shell and TUI knows.
   term.attachCustomKeyEventHandler((e) => {
+    // Off a Mac, the terminal's own copy and paste: Ctrl+C copies a selection (else it is the shell's
+    // interrupt), Ctrl+Shift+C / Ctrl+Shift+V always copy and paste.
+    if (!isMac && e.type === "keydown" && e.ctrlKey && !e.altKey && !e.metaKey) {
+      const k = e.key.toLowerCase();
+      if (k === "c" && (e.shiftKey || term.hasSelection())) {
+        if (term.hasSelection()) void navigator.clipboard.writeText(term.getSelection()).catch(() => {});
+        e.preventDefault();
+        return false;
+      }
+      if (k === "v" && e.shiftKey) {
+        e.preventDefault();
+        void navigator.clipboard.readText().then((s) => s && term.paste(s)).catch(() => {});
+        return false;
+      }
+    }
     if (e.type !== "keydown" || e.ctrlKey) return true;
     const seq = editKey(e);
     if (seq == null) return true;

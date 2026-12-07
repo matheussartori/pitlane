@@ -6,6 +6,7 @@ import { tilde } from "../format";
 import { Icon, type IconName } from "../icons";
 import { closeTab, type Meta, meta, panesOf, selectTab, setTab, st, type Status, type Tab } from "./model";
 import { drag, startDrag } from "./drag";
+import { termKeyLabel } from "../platform";
 
 
 function statusOf(tab: Tab): { s: Status; note: string } {
@@ -40,7 +41,7 @@ export function TabMark(props: { tab: Tab; index: number }) {
     const where = m() ? (m()!.title && m()!.title !== name() ? m()!.title : tilde(m()!.cwd)) : "";
     const s = status().s;
     const word = s === "idle" ? "" : t(STATUS[s].word);
-    return [name(), where, [word, props.index < 9 ? `⌘${props.index + 1}` : ""].filter(Boolean).join(" · ")].filter(Boolean).join("\n");
+    return [name(), where, [word, props.index < 9 ? termKeyLabel(`⌘${props.index + 1}`) : ""].filter(Boolean).join(" · ")].filter(Boolean).join("\n");
   };
   return (
     <button type="button" role="tab" class="rail-btn" aria-selected={active()} data-active={active() ? "" : undefined} data-tip={tip()} aria-label={name()} onClick={() => selectTab(props.tab.id)}>
@@ -102,7 +103,7 @@ export function TabRow(props: { tab: Tab; index: number }) {
           role="tab"
           class="tt-main"
           aria-selected={st.active === props.tab.id}
-          title={`${focusMeta()?.cwd ?? ""}${props.index < 9 ? `  ⌘${props.index + 1}` : ""}\n${t("Double-click to rename")}`}
+          title={`${focusMeta()?.cwd ?? ""}${props.index < 9 ? `  ${termKeyLabel(`⌘${props.index + 1}`)}` : ""}\n${t("Double-click to rename")}`}
           onPointerDown={(e) => startDrag(e, { kind: "tab", id: props.tab.id })}
           onClick={() => selectTab(props.tab.id)}
           onDblClick={() => setEditing(true)}

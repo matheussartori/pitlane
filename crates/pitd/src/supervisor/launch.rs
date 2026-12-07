@@ -11,6 +11,8 @@ use pit_core::runs::{self, RunEvent};
 use serde_json::Value;
 use tokio::process::Command;
 
+use crate::OwnGroup as _;
+
 use super::card::Prepared;
 use super::side::Side;
 use super::{Supervisor, home_dir};
@@ -52,7 +54,7 @@ impl Supervisor {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .process_group(0)
+            .own_group()
             .kill_on_drop(true);
         if let Some(dir) = choice.and_then(|c| c.config_dir.as_ref()) {
             cmd.env("CLAUDE_CONFIG_DIR", dir);
@@ -192,7 +194,7 @@ impl Supervisor {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .process_group(0)
+            .own_group()
             .kill_on_drop(false);
         Ok(cmd)
     }
@@ -258,7 +260,7 @@ impl Supervisor {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .process_group(0)
+            .own_group()
             .kill_on_drop(true);
         Ok(cmd)
     }

@@ -222,6 +222,7 @@ pub fn run() {
         .expect("Pitlane failed to start")
         .run(|app, event| {
             // A click on the Dock icon brings the hidden window back.
+            #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {
                 menu::show_main(app);
             }
@@ -241,7 +242,10 @@ pub fn run() {
                 // ggml aborts and macOS shows "Pitlane quit unexpectedly". If a transcription
                 // still holds it, leave without running that teardown at all.
                 if !app.state::<dictate::Dictation>().release() {
+                    #[cfg(unix)]
                     unsafe { libc::_exit(0) };
+                    #[cfg(windows)]
+                    std::process::exit(0);
                 }
             }
         });

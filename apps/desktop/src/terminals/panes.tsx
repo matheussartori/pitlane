@@ -7,6 +7,7 @@ import { Icon } from "../icons";
 import { clock, closePane, findColours, focusPane, gpu, live, meta, type Node, type Pane, save, setSt, setTab, st, type Split, type Status, type Tab, tabOf } from "./model";
 import { drag, startDrag } from "./drag";
 import { STATUS } from "./tabs";
+import { keyLabel, termKeyLabel } from "../platform";
 
 export function PaneView(props: { term: number; tab: Tab; alone: boolean }) {
   let host!: HTMLDivElement;
@@ -62,14 +63,14 @@ export function PaneView(props: { term: number; tab: Tab; alone: boolean }) {
             type="button"
             class="pane-btn"
             aria-label={props.tab.zoom ? t("Show all panes") : t("Zoom this pane")}
-            title={props.tab.zoom ? t("Show all panes (⌘⇧↩)") : t("Zoom (⌘⇧↩)")}
+            title={props.tab.zoom ? termKeyLabel(t("Show all panes (⌘⇧↩)")) : termKeyLabel(t("Zoom (⌘⇧↩)"))}
             aria-pressed={props.tab.zoom}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => setTab(props.tab.id, (x) => ({ zoom: !x.zoom, focus: props.term }))}
           >
             <Icon name={props.tab.zoom ? "unzoom" : "zoom"} small />
           </button>
-          <button type="button" class="pane-btn" aria-label={t("Close pane")} title={t("Close pane (⌘W)")} onPointerDown={(e) => e.stopPropagation()} onClick={() => closePane(props.term)}>
+          <button type="button" class="pane-btn" aria-label={t("Close pane")} title={termKeyLabel(t("Close pane (⌘W)"))} onPointerDown={(e) => e.stopPropagation()} onClick={() => closePane(props.term)}>
             <Icon name="close" small />
           </button>
         </div>
@@ -207,7 +208,7 @@ export function FindBar(props: { term: number; onClose: () => void }) {
       <span class="find-count" aria-live="polite">
         {res() ? (res()!.n ? t("{i} of {n}", { i: res()!.i, n: res()!.n }) : t("No match")) : ""}
       </span>
-      <button type="button" class="pane-btn" aria-label={t("Previous match")} title={t("Previous (⇧↩)")} onClick={() => go(true)}>
+      <button type="button" class="pane-btn" aria-label={t("Previous match")} title={keyLabel(t("Previous (⇧↩)"))} onClick={() => go(true)}>
         <Icon name="up" small />
       </button>
       <button type="button" class="pane-btn" aria-label={t("Next match")} title={t("Next (↩)")} onClick={() => go()}>

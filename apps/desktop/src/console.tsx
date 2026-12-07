@@ -16,6 +16,7 @@ import { highlight, langOf } from "./highlight";
 import { TERMINAL_FACES, terminalPrefs } from "./terminals/model";
 import { STEP, selectAgent, sessions } from "./store/agents";
 import { holdTimeline, timelineOf } from "./store/timelines";
+import { keyLabel } from "./platform";
 
 type Done = Extract<RunEvent, { kind: "tool-done" }>;
 type StepDone = Extract<RunEvent, { kind: "step-done" }>;
@@ -490,7 +491,7 @@ export function AgentConsole(props: {
           <span class="ag-bar-fill" />
           <Show when={live()}>
             <span class="ag-status-hint">
-              <span class="kbd">⌃C</span> {t("stops")}
+              <span class="kbd">{keyLabel("⌃C")}</span> {t("stops")}
             </span>
           </Show>
         </div>
@@ -531,7 +532,7 @@ export function AgentConsole(props: {
               ? props.sub
                 ? t("Message the agent that opened this subagent (Enter). Ctrl+C stops it")
                 : asksAside()
-                  ? t("Tell the run more, without stopping it (Enter) · ask on the side (⌘Enter). Ctrl+C stops it")
+                  ? keyLabel(t("Tell the run more, without stopping it (Enter) · ask on the side (⌘Enter). Ctrl+C stops it"))
                   : t("Tell the agent more: context, a check to make… (Enter). Ctrl+C stops it")
               : resumesRun()
                 ? t("Write to pick this session back up where it stopped (Enter)")
@@ -592,7 +593,7 @@ export function AgentConsole(props: {
         <Show when={live()}>
           <span class="ag-status-hint">
             <span class="kbd">/</span> {t("for commands")}
-            <span class="kbd">⌃C</span> {t("stops")}
+            <span class="kbd">{keyLabel("⌃C")}</span> {t("stops")}
           </span>
         </Show>
       </div>

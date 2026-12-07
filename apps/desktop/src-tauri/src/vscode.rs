@@ -6,7 +6,7 @@
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::os::unix::process::CommandExt as _;
+use pit_core::sys::OwnGroup as _;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -58,7 +58,7 @@ pub fn ensure(resources: Option<&Path>, pitlane_home: &Path) -> Result<PathBuf> 
     });
     let Some((version, archive)) = bundled else {
         return std::env::var_os("PATH")
-            .and_then(|p| std::env::split_paths(&p).map(|d| d.join("code-server")).find(|f| f.is_file()))
+            .and_then(|p| std::env::split_paths(&p).flat_map(|d| [d.join("code-server"), d.join("code-server.cmd")]).find(|f| f.is_file()))
             .context("code-server is missing from this build");
     };
     let root = dir(pitlane_home);
@@ -255,7 +255,7 @@ impl Vscode {
             .stdout(log.try_clone()?)
             .stderr(log)
             // A group of its own: its extension host, language servers and watchers end with it.
-            .process_group(0)
+            .own_group()
             .spawn()
             .with_context(|| format!("could not start {}", bin.display()))?;
         let pid = child.id();

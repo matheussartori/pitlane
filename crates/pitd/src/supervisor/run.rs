@@ -563,7 +563,7 @@ impl Supervisor {
                 stdin.close().await;
                 // Paused by Performance, it would not hear the end.
                 if let Some(pid) = pid {
-                    signal(pid, libc::SIGCONT);
+                    signal(pid, pit_core::sys::SIGCONT);
                 }
                 tokio::time::sleep(leave).await;
                 let lingering = live

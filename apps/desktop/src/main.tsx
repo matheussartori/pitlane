@@ -9,6 +9,9 @@ import "../../../design/base.css";
 import "../../../design/components.css";
 import "./app.css";
 import App from "./App";
+import { isMac } from "./platform";
+
+document.documentElement.dataset.platform = isMac ? "mac" : "pc";
 
 // The window takes file drops itself (dragDropEnabled is off), so a file let go
 // outside a drop zone must not open in the webview in place of the app.

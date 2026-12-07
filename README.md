@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-lightgrey">
+  <img alt="Platform: macOS, Linux, Windows" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey">
   <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange">
   <img alt="Built with Rust and Tauri" src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri-b7410e">
 </p>
@@ -31,7 +31,7 @@
 You write cards on a board. Pitlane asks you every question about them up front, gives each card its own branch and worktree, runs Claude Code on it, has the work checked, and merges it through a queue. Every agent it starts shows up live, and you can stop any of them.
 
 > [!NOTE]
-> **Pre-release (v0.0.1).** macOS on Apple Silicon only for now. The [first release](https://github.com/matheussartori/pitlane/releases/latest) is an unsigned build, or you can build it from source. This first version supports Claude Code only. The macOS version still has rough edges; once it is stable, support follows for other agents (Codex and Antigravity first) and for Linux and Windows.
+> **Pre-release (v0.0.2).** Builds for macOS (Apple Silicon), Linux and Windows (x86_64). The [latest release](https://github.com/matheussartori/pitlane/releases/latest) has unsigned builds, or you can build it from source. This version supports Claude Code only. It still has rough edges, and Linux and Windows are newer than macOS; support for other agents (Codex and Antigravity first) follows.
 
 ## Contents
 
@@ -142,8 +142,8 @@ Also included:
 
 - **Approvals in the app.** Agent permission prompts come to Pitlane. You can allow once, for the rest of the run, or always (saved to `flow.toml`), or deny with a reason.
 - **Accounts and routing.** Use several Claude profiles and switch between them yourself. When a model hits its usage limit, the run can fall back to another model or to an API key, and the API key always asks you first.
-- **On-device dictation.** Whisper large-v3-turbo runs locally with Metal. Audio never leaves the machine.
-- **Your phone, through Telegram (opt-in).** A bot you create with @BotFather brings what a run asks you and the permissions it waits on to your phone, one topic per repository, with a button per option. Each message turns into how it ended once it is answered, there or on the Mac. From the chat you also add cards, start or queue them, approve or send back a review, message or stop a run, and switch Presence. The bot obeys one chat, paired with a code from the Mac, and stops when Pitlane closes. Set it up in Settings → Telegram or with `pit telegram`.
+- **On-device dictation.** Whisper large-v3-turbo runs locally (with Metal on a Mac, on the CPU on Linux and Windows). Audio never leaves the machine.
+- **Your phone, through Telegram (opt-in).** A bot you create with @BotFather brings what a run asks you and the permissions it waits on to your phone, one topic per repository, with a button per option. Each message turns into how it ended once it is answered, there or on the computer. From the chat you also add cards, start or queue them, approve or send back a review, message or stop a run, and switch Presence. The bot obeys one chat, paired with a code from the app, and stops when Pitlane closes. Set it up in Settings → Telegram or with `pit telegram`.
 - **Nothing runs after you close the app.** Quitting stops every agent and shell and pauses the merge queue.
 
 ## Architecture
@@ -176,7 +176,8 @@ flowchart LR
 
 ## Requirements
 
-- macOS on Apple Silicon (dictation uses Metal; the release build is Apple Silicon only)
+- macOS on Apple Silicon, Linux (x86_64, WebKitGTK 4.1) or Windows 10/11 (x86_64)
+  - On Windows the Code tab needs `code-server` on your `PATH` (code-server publishes no Windows build to bundle), and the Performance governor cannot pause or deprioritize agents.
 - `git` 2.38 or newer (needed for `merge-tree --write-tree`)
 - [Claude Code](https://docs.claude.com/claude-code) installed and signed in (`claude auth login`)
 - Optional: `gh`, to detect merged PRs
@@ -188,7 +189,9 @@ flowchart LR
 
 ### From a release
 
-Download the `.dmg` from [Releases](https://github.com/matheussartori/pitlane/releases/latest) (Apple Silicon) and drag Pitlane to Applications. The build is not signed or notarized yet, so macOS blocks it as downloaded from the internet. Clear that flag once:
+Download your build from [Releases](https://github.com/matheussartori/pitlane/releases/latest).
+
+**macOS (Apple Silicon).** Open the `.dmg` and drag Pitlane to Applications. The build is not signed or notarized yet, so macOS blocks it as downloaded from the internet. Clear that flag once:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Pitlane.app
@@ -198,6 +201,22 @@ The app bundles the `pit` CLI. Put it on your `PATH`:
 
 ```bash
 sudo mkdir -p /usr/local/bin && sudo ln -sf /Applications/Pitlane.app/Contents/MacOS/pit /usr/local/bin/pit
+```
+
+**Linux (x86_64).** Install the `.deb` (Debian, Ubuntu), which also puts `pit` at `/usr/bin/pit`, or run the `.AppImage`:
+
+```bash
+sudo apt install ./Pitlane_*_amd64.deb
+# or
+chmod +x Pitlane_*_amd64.AppImage && ./Pitlane_*_amd64.AppImage
+```
+
+With the AppImage, install the CLI with `cargo install --git https://github.com/matheussartori/pitlane pit`.
+
+**Windows (x86_64).** Run `Pitlane_*_x64-setup.exe`. It is not signed yet, so SmartScreen asks first: More info, then Run anyway. It installs for your user in `%LOCALAPPDATA%\Pitlane`, with `pit.exe` beside the app; put that folder on your `PATH`:
+
+```powershell
+[Environment]::SetEnvironmentVariable("Path", "$env:LOCALAPPDATA\Pitlane;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
 ```
 
 ### From source
@@ -226,6 +245,19 @@ npx tauri build
 ```
 
 The bundle includes the `pit` sidecar, code-server and the Whisper model. It is not signed or notarized yet, so it runs without a Gatekeeper warning only on the machine that built it.
+
+The Linux and Windows installers build on a Mac too, in Docker (Docker Desktop running), with `scripts/dist.sh`:
+
+```bash
+cd apps/desktop
+scripts/dist.sh linux   # .deb and .AppImage for x86_64
+scripts/dist.sh win     # the setup .exe for x86_64, cross-compiled with cargo-xwin
+scripts/dist.sh mac     # the .dmg, on this Mac
+scripts/dist.sh all
+# → target/dist/<platform>/ at the repository root
+```
+
+The Windows build downloads the MSVC CRT and Windows SDK through xwin, which accepts Microsoft's licence for them. Cargo, npm and the build folders stay in Docker volumes (`pitlane-dist-*`), so later builds are incremental.
 
 ### Set up a repository
 
@@ -360,12 +392,10 @@ tools/screenshots.sh  retakes the README screenshots in .github/assets
 
 ## Roadmap
 
-- A stable macOS version. It still has known issues, and they come first.
-- Signed and notarized macOS builds.
+- Stable macOS, Linux and Windows versions. They still have known issues, and they come first.
+- Signed builds: notarized on macOS, signed on Windows.
+- Apple Silicon Linux and ARM Windows builds.
 - Other agents: Codex (`codex app-server`) and Antigravity first, then more.
-- Linux and Windows.
-
-The new agents and platforms start once the macOS version is stable.
 
 ## Contributing
 

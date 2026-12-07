@@ -10,6 +10,7 @@ import { group, groupOrder, groupTitle, laneView, next, pad2, shipTarget, syncVi
 import { ErrorLine, Spinner } from "./ui";
 import { Grip, TOWER_W } from "./layout";
 import { lang, plural, t, tx } from "./i18n";
+import { keyLabel } from "./platform";
 
 interface LanesProps {
   /** The repository open: the graph reads its project. */
@@ -110,7 +111,7 @@ export function LanesView(props: LanesProps) {
           onClick={props.onRefresh}
           disabled={props.fetching}
           aria-busy={props.fetching}
-          title={t("Fetch the remote and check every lane again (⌘R)")}
+          title={keyLabel(t("Fetch the remote and check every lane again (⌘R)"))}
         >
           <Show when={props.fetching} fallback={<Icon name="refresh" small />}>
             <Spinner />

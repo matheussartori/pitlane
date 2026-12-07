@@ -15,12 +15,7 @@ pub(crate) fn is_zero(n: &u32) -> bool {
 /// The day `secs` falls on where you are (`2026-11-20`): a decision taken at 22:00 in São
 /// Paulo is dated that day, not the next one as in UTC.
 pub fn local_day(secs: u64) -> String {
-    let t = secs as libc::time_t;
-    // SAFETY: localtime_r writes into the zeroed tm we own and reads only `t`.
-    let offset = unsafe {
-        let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&t, &mut tm).is_null() { 0 } else { tm.tm_gmtoff }
-    };
+    let offset = crate::sys::utc_offset(secs);
     let local = (secs as i64 + offset).max(0) as u64;
     timestamp(local)[..10].to_owned()
 }

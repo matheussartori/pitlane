@@ -10,6 +10,7 @@ import { localServers } from "./terminals/model";
 import { openExternal } from "./api";
 import { msg } from "./format";
 import { keepUnchanged } from "./keep";
+import { keyLabel } from "./platform";
 
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 const KEY = "pitlane.preview.url";
@@ -174,7 +175,7 @@ export function PreviewScreen(props: { onTerminal: () => void }) {
                   <Show when={inTauri}>
                     <button type="button" class="btn" onClick={props.onTerminal}>
                       <Icon name="term" small />
-                      {t("Terminal where you are")} <span class="kbd">⌘J</span>
+                      {t("Terminal where you are")} <span class="kbd">{keyLabel("⌘J")}</span>
                     </button>
                   </Show>
                 </>

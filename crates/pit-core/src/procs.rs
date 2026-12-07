@@ -54,18 +54,22 @@ const OUTPUT_KEPT: u64 = 64 * 1024;
 /// that is killed whole when the command ends, when it takes longer than `limit`, or when
 /// `cancelled` says so: a watcher or server it starts never lingers. Blocks until then.
 pub fn run_shell(dir: &Path, command: &str, limit: Duration, cancelled: &dyn Fn() -> bool) -> std::io::Result<Ran> {
-    use std::os::unix::process::CommandExt;
+    use crate::sys::OwnGroup as _;
     let t = Instant::now();
     // Output to a file, not a pipe: a child that keeps the pipe open cannot hold the caller.
     let mut out = tempfile::tempfile()?;
-    let mut child = Command::new("sh")
-        .arg("-c")
-        // Grouped, so stderr of every part of a compound command lands in the output.
-        .arg(format!("{{ {command}\n}} 2>&1"))
+    // Grouped, so stderr of every part of a compound command lands in the output.
+    #[cfg(unix)]
+    let mut cmd = crate::sys::shell_command(&format!("{{ {command}\n}} 2>&1"));
+    #[cfg(windows)]
+    let mut cmd = crate::sys::shell_command(command);
+    #[cfg(windows)]
+    cmd.stderr(out.try_clone()?);
+    let mut child = cmd
         .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(out.try_clone()?)
-        .process_group(0)
+        .own_group()
         .spawn()?;
     let group = child.id();
     SHELLS.lock().unwrap().push(group);
@@ -81,11 +85,11 @@ pub fn run_shell(dir: &Path, command: &str, limit: Duration, cancelled: &dyn Fn(
     // Whatever it left behind goes with it, in its group (which keeps its id for as long as
     // anything is in it) or out of it.
     let left = reach(group);
-    signal_all(&left, libc::SIGTERM);
+    signal_all(&left, crate::sys::SIGTERM);
     if status.is_none() {
         std::thread::sleep(Duration::from_millis(500));
     }
-    signal_all(&left, libc::SIGKILL);
+    signal_all(&left, crate::sys::SIGKILL);
     let _ = child.wait();
     SHELLS.lock().unwrap().retain(|g| *g != group);
     let len = out.metadata().map(|m| m.len()).unwrap_or(0);
@@ -101,7 +105,7 @@ pub fn run_shell(dir: &Path, command: &str, limit: Duration, cancelled: &dyn Fn(
 /// close: nothing they started stays behind.
 pub fn end_shells() {
     for group in SHELLS.lock().unwrap().iter() {
-        signal_all(&reach(*group), libc::SIGKILL);
+        signal_all(&reach(*group), crate::sys::SIGKILL);
     }
 }
 
@@ -109,8 +113,8 @@ pub fn end_shells() {
 /// with everything it started. For a quick question to a program that may hang (the agent's
 /// CLI asked whether it is signed in, with the network down).
 pub fn output_within(cmd: &mut Command, limit: Duration) -> std::io::Result<Option<Vec<u8>>> {
-    use std::os::unix::process::CommandExt as _;
-    let mut child = cmd.stdout(Stdio::piped()).process_group(0).spawn()?;
+    use crate::sys::OwnGroup as _;
+    let mut child = cmd.stdout(Stdio::piped()).own_group().spawn()?;
     let mut pipe = child.stdout.take();
     let reader = std::thread::spawn(move || {
         let mut out = Vec::new();
@@ -143,13 +147,7 @@ pub struct Proc {
 
 /// The process table as `ps` gives it now. Empty when `ps` cannot be run.
 pub fn table() -> Vec<Proc> {
-    let out = Command::new("ps").args(["-axo", "pid=,ppid=,pgid="]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    out.lines()
-        .filter_map(|l| {
-            let mut f = l.split_whitespace().map(str::parse::<i32>);
-            Some(Proc { pid: f.next()?.ok()?, parent: f.next()?.ok()?, group: f.next()?.ok()? })
-        })
-        .collect()
+    crate::sys::process_table().into_iter().map(|(pid, parent, group)| Proc { pid, parent, group }).collect()
 }
 
 /// What `pid` started that is no longer in its group, in `table`: a server run with `setsid` or
@@ -184,8 +182,7 @@ pub fn reach(pid: u32) -> Vec<i32> {
     if pid <= 1 {
         return Vec::new();
     }
-    // SAFETY: getpgid takes no pointers.
-    let own = if unsafe { libc::getpgid(pid) } == pid { -pid } else { pid };
+    let own = if crate::sys::getpgid(pid) == pid { -pid } else { pid };
     let mut targets = vec![own];
     targets.extend(escaped(&table(), pid));
     targets
@@ -194,8 +191,8 @@ pub fn reach(pid: u32) -> Vec<i32> {
 /// Sends `sig` to each of `targets` (as `reach` gives them).
 pub fn signal_all(targets: &[i32], sig: i32) {
     for t in targets.iter().filter(|t| t.abs() > 1) {
-        // SAFETY: kill takes no pointers; a negative pid names a group.
-        unsafe { libc::kill(*t, sig) };
+        // A negative pid names a group.
+        crate::sys::kill(*t, sig);
     }
 }
 
@@ -203,17 +200,16 @@ pub fn signal_all(targets: &[i32], sig: i32) {
 /// SIGKILL to what is still there after `grace`. Blocks for at most `grace`.
 pub fn end_group(pid: u32, grace: Duration) {
     let targets = reach(pid);
-    signal_all(&targets, libc::SIGTERM);
+    signal_all(&targets, crate::sys::SIGTERM);
     let t = Instant::now();
     while t.elapsed() < grace {
         // Signal 0 only asks whether anything is left to signal.
-        // SAFETY: kill takes no pointers.
-        if targets.iter().all(|target| unsafe { libc::kill(*target, 0) } != 0) {
+        if targets.iter().all(|target| crate::sys::kill(*target, 0) != 0) {
             return;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    signal_all(&targets, libc::SIGKILL);
+    signal_all(&targets, crate::sys::SIGKILL);
 }
 
 /// Where the desktop app keeps its code-server (the VS Code in the Code tab).
@@ -235,11 +231,7 @@ pub fn end_code_server(pitlane_home: &Path) -> bool {
     let Some(pid) = std::fs::read_to_string(&pidfile).ok().and_then(|p| p.trim().parse::<u32>().ok()) else {
         return false;
     };
-    let cmd = Command::new("ps")
-        .args(["-o", "command=", "-p", &pid.to_string()])
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default();
+    let cmd = crate::sys::command_line(pid);
     let ours = cmd.contains("code-server") && cmd.contains(code_server_dir(pitlane_home).to_string_lossy().as_ref());
     if ours {
         end_group(pid, Duration::from_secs(1));

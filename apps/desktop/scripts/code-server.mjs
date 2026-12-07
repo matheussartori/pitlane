@@ -12,9 +12,14 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const pinFile = join(here, "..", "code-server.version");
 const res = join(here, "..", "src-tauri", "resources");
-const arch = { arm64: "arm64", x64: "amd64" }[process.arch];
-if (process.platform !== "darwin" || !arch) {
-  console.error(`code-server: no macOS build for ${process.platform}/${process.arch}`);
+// The platform Tauri builds for (a Windows or Linux build made in Docker), else this machine.
+const platform = process.env.TAURI_ENV_PLATFORM || { darwin: "darwin", linux: "linux", win32: "windows" }[process.platform];
+const arch = { arm64: "arm64", x64: "amd64", aarch64: "arm64", x86_64: "amd64" }[process.env.TAURI_ENV_ARCH || process.arch];
+const os = { darwin: "macos", linux: "linux" }[platform];
+// code-server publishes no Windows build: there the Code tab uses one on the PATH, if any
+// (tauri.windows.conf.json bundles no archive).
+if (platform !== "windows" && (!os || !arch)) {
+  console.error(`code-server: no build for ${platform}/${arch}`);
   process.exit(1);
 }
 
@@ -81,9 +86,10 @@ for (const [ns, name, ver] of extensions) {
   }
 }
 
+if (platform === "windows") process.exit(0);
 const archive = join(res, "code-server.tar.gz");
 const stamp = join(res, "code-server.version");
-const want = `${version}-macos-${arch}`;
+const want = `${version}-${os}-${arch}`;
 if (existsSync(archive) && existsSync(stamp) && readFileSync(stamp, "utf8").trim() === want) process.exit(0);
 
 mkdirSync(res, { recursive: true });

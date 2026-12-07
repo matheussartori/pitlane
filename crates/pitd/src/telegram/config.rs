@@ -101,6 +101,7 @@ mod tests {
         assert!(!plausible_token("123:AAFakeTokenForTestsOnly0123456\"q"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_file_is_yours_alone() {
         use std::os::unix::fs::PermissionsExt;

@@ -15,7 +15,6 @@ pub mod supervisor;
 pub mod telegram;
 mod temps;
 
-use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
@@ -27,10 +26,24 @@ use pit_core::runs::{self, RunEvent};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::broadcast::error::RecvError;
 
 pub use supervisor::{Config, Supervisor};
+
+/// `pit_core::sys::OwnGroup` for the daemon's async commands: a process group of their own (on
+/// Windows a new process group and no console window).
+pub(crate) trait OwnGroup {
+    fn own_group(&mut self) -> &mut Self;
+}
+
+impl OwnGroup for tokio::process::Command {
+    fn own_group(&mut self) -> &mut Self {
+        #[cfg(unix)]
+        return self.process_group(0);
+        #[cfg(windows)]
+        return self.creation_flags(pit_core::sys::OWN_GROUP_FLAGS);
+    }
+}
 
 /// Binds the socket and serves until the process ends. Refuses to start twice.
 pub async fn serve(cfg: Config) -> Result<()> {
@@ -40,12 +53,7 @@ pub async fn serve(cfg: Config) -> Result<()> {
     // started at once (the app and the CLI) would otherwise both bind, and the second's
     // recovery would end the first one's agents. Held for as long as `serve` runs.
     let _single = single_instance(&cfg.home)?;
-    if UnixStream::connect(&sock).await.is_ok() {
-        bail!("a Pitlane daemon is already running on {}", sock.display());
-    }
-    let _ = std::fs::remove_file(&sock);
-    let listener = UnixListener::bind(&sock).with_context(|| format!("could not listen on {}", sock.display()))?;
-    std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600))?;
+    let listener = Listener::bind(&sock).await?;
 
     let sup = Supervisor::new(cfg);
     sup.start_queue();
@@ -57,20 +65,17 @@ pub async fn serve(cfg: Config) -> Result<()> {
     eprintln!("pitd: listening on {} ({recovered} interrupted run(s) recovered)", sock.display());
     // Asked to end (kill, a closed terminal, Ctrl+C), it stops what it started first: agents are
     // in groups of their own and would otherwise go on with nobody watching.
-    use tokio::signal::unix::{SignalKind, signal};
-    let (mut term, mut int, mut hup) = (signal(SignalKind::terminate())?, signal(SignalKind::interrupt())?, signal(SignalKind::hangup())?);
+    let mut end = EndSignals::new()?;
     loop {
         let accepted = tokio::select! {
             a = listener.accept() => a,
-            _ = term.recv() => break,
-            _ = int.recv() => break,
-            _ = hup.recv() => break,
+            _ = end.recv() => break,
         };
         match accepted {
-            Ok((stream, _)) => {
+            Ok(stream) => {
                 let sup = Arc::clone(&sup);
                 tokio::spawn(async move {
-                    if let Err(e) = connection(sup, stream).await {
+                    if let Err(e) = listener_connection(sup, stream).await {
                         eprintln!("pitd: connection: {e:#}");
                     }
                 });
@@ -89,25 +94,128 @@ pub async fn serve(cfg: Config) -> Result<()> {
 
 /// Takes `pitd.lock` in `home` for good, or fails when another daemon holds it.
 fn single_instance(home: &std::path::Path) -> Result<std::fs::File> {
-    use std::os::fd::AsRawFd;
     let path = home.join("pitd.lock");
     let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).with_context(|| format!("could not open {}", path.display()))?;
-    // SAFETY: flock on a descriptor this function owns; it takes no pointers.
-    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+    if !pit_core::sys::try_lock(&f) {
         bail!("a Pitlane daemon is already running for {}", home.display());
     }
     Ok(f)
 }
 
-async fn connection(sup: Arc<Supervisor>, stream: UnixStream) -> Result<()> {
+/// What a request's answer is written to.
+type Writer = Box<dyn tokio::io::AsyncWrite + Unpin + Send>;
+
+/// Where clients connect: a Unix socket only this user can open.
+#[cfg(unix)]
+struct Listener(tokio::net::UnixListener);
+
+#[cfg(unix)]
+impl Listener {
+    async fn bind(sock: &std::path::Path) -> Result<Self> {
+        if tokio::net::UnixStream::connect(sock).await.is_ok() {
+            bail!("a Pitlane daemon is already running on {}", sock.display());
+        }
+        let _ = std::fs::remove_file(sock);
+        let l = tokio::net::UnixListener::bind(sock).with_context(|| format!("could not listen on {}", sock.display()))?;
+        pit_core::sys::make_private(sock)?;
+        Ok(Self(l))
+    }
+
+    async fn accept(&self) -> std::io::Result<tokio::net::UnixStream> {
+        self.0.accept().await.map(|(s, _)| s)
+    }
+}
+
+#[cfg(unix)]
+async fn listener_connection(sup: Arc<Supervisor>, stream: tokio::net::UnixStream) -> Result<()> {
     // Asked once per connection: a process does not leave a session while it holds a socket.
-    // A peer whose pid cannot be read is treated as one of the sessions'.
     let pid = stream.peer_cred().ok().and_then(|c| c.pid());
+    let (read, write) = stream.into_split();
+    connection(sup, pid, read, Box::new(write)).await
+}
+
+/// Where clients connect on Windows: a loopback port, written with a secret into the socket file
+/// (`pit_core::sys::connect` reads both); a client that does not send the secret first is dropped.
+#[cfg(windows)]
+struct Listener(tokio::net::TcpListener, String);
+
+#[cfg(windows)]
+impl Listener {
+    async fn bind(sock: &std::path::Path) -> Result<Self> {
+        let l = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.context("could not listen on the loopback")?;
+        let secret = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+        pit_core::fsutil::write_private(sock, format!("{} {secret}\n", l.local_addr()?.port()))?;
+        Ok(Self(l, secret))
+    }
+
+    async fn accept(&self) -> std::io::Result<(tokio::net::TcpStream, String)> {
+        self.0.accept().await.map(|(s, _)| (s, self.1.clone()))
+    }
+}
+
+#[cfg(windows)]
+async fn listener_connection(sup: Arc<Supervisor>, (stream, secret): (tokio::net::TcpStream, String)) -> Result<()> {
+    let pid = peer::tcp_peer_pid(&stream);
+    let _ = stream.set_nodelay(true);
+    let (read, mut write) = stream.into_split();
+    let mut read = BufReader::new(read);
+    let mut line = String::new();
+    let got = tokio::time::timeout(std::time::Duration::from_secs(5), read.read_line(&mut line)).await;
+    if !matches!(got, Ok(Ok(n)) if n > 0) || line.trim() != secret {
+        bail!("a client without the daemon's secret was turned away");
+    }
+    write.write_all(b"ok\n").await?;
+    connection(sup, pid, read, Box::new(write)).await
+}
+
+/// What ends the daemon: kill, a closed terminal, Ctrl+C (on Windows: Ctrl+C, Ctrl+Break, a
+/// closed console, logging off, shutting down).
+#[cfg(unix)]
+struct EndSignals([tokio::signal::unix::Signal; 3]);
+
+#[cfg(unix)]
+impl EndSignals {
+    fn new() -> std::io::Result<Self> {
+        use tokio::signal::unix::{SignalKind, signal};
+        Ok(Self([signal(SignalKind::terminate())?, signal(SignalKind::interrupt())?, signal(SignalKind::hangup())?]))
+    }
+
+    async fn recv(&mut self) {
+        let [a, b, c] = &mut self.0;
+        tokio::select! {
+            _ = a.recv() => {},
+            _ = b.recv() => {},
+            _ = c.recv() => {},
+        }
+    }
+}
+
+#[cfg(windows)]
+struct EndSignals(tokio::signal::windows::CtrlC, tokio::signal::windows::CtrlBreak, tokio::signal::windows::CtrlClose, tokio::signal::windows::CtrlShutdown);
+
+#[cfg(windows)]
+impl EndSignals {
+    fn new() -> std::io::Result<Self> {
+        use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown};
+        Ok(Self(ctrl_c()?, ctrl_break()?, ctrl_close()?, ctrl_shutdown()?))
+    }
+
+    async fn recv(&mut self) {
+        tokio::select! {
+            _ = self.0.recv() => {},
+            _ = self.1.recv() => {},
+            _ = self.2.recv() => {},
+            _ = self.3.recv() => {},
+        }
+    }
+}
+
+async fn connection<R: tokio::io::AsyncRead + Unpin>(sup: Arc<Supervisor>, pid: Option<i32>, read: R, mut write: Writer) -> Result<()> {
+    // A peer whose pid cannot be read is treated as one of the sessions'.
     let agent = match pid {
         Some(pid) => peer::from_agent(pid, std::process::id() as i32, &sup.session_groups()),
         None => true,
     };
-    let (read, mut write) = stream.into_split();
     let mut lines = Requests::new(BufReader::new(read));
     while let Some(line) = lines.next_line().await? {
         let req: Value = match serde_json::from_str(&line) {
@@ -236,7 +344,7 @@ impl<R: tokio::io::AsyncBufRead + Unpin> Requests<R> {
     }
 }
 
-async fn send(w: &mut tokio::net::unix::OwnedWriteHalf, v: &Value) -> Result<()> {
+async fn send(w: &mut Writer, v: &Value) -> Result<()> {
     w.write_all(format!("{v}\n").as_bytes()).await?;
     w.flush().await?;
     Ok(())
@@ -357,7 +465,7 @@ pub(crate) async fn handle(sup: &Arc<Supervisor>, req: Request) -> Result<Value>
     }
 }
 
-async fn follow(sup: &Arc<Supervisor>, run: &str, from: usize, w: &mut tokio::net::unix::OwnedWriteHalf) -> Result<()> {
+async fn follow(sup: &Arc<Supervisor>, run: &str, from: usize, w: &mut Writer) -> Result<()> {
     let id = match run_arg(run) {
         Ok(id) => id.to_owned(),
         Err(e) => return send(w, &json!({ "error": e.to_string() })).await,

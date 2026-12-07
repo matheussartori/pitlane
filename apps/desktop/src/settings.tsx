@@ -11,6 +11,7 @@ import { t } from "./i18n";
 import { Seg, toast, ok } from "./ui";
 import { resetLayout } from "./layout";
 import { msg, tilde } from "./format";
+import { keyLabel, termKeyLabel } from "./platform";
 
 
 type Section = "general" | "repositories" | "agents" | "accounts" | "telegram" | "terminal" | "code" | "shortcuts" | "about";
@@ -38,7 +39,7 @@ function Row(props: { label: string; help?: JSX.Element; children: JSX.Element; 
           {t(props.label)}
         </label>
         <Show when={props.help}>
-          <div class="set-help">{typeof props.help === "string" ? t(props.help) : props.help}</div>
+          <div class="set-help">{typeof props.help === "string" ? keyLabel(t(props.help)) : props.help}</div>
         </Show>
       </div>
       <div class="set-control">{props.children}</div>
@@ -626,7 +627,7 @@ function Shortcuts() {
               {([k, what]) => (
                 <div class="set-row set-row-tight">
                   <span class="set-label">{t(what)}</span>
-                  <span class="kbd set-kbd">{k}</span>
+                  <span class="kbd set-kbd">{g.area === "Terminal" ? termKeyLabel(k) : keyLabel(k)}</span>
                 </div>
               )}
             </For>

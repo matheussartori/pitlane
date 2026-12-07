@@ -19,8 +19,8 @@ static POLLING: AtomicU32 = AtomicU32::new(0);
 pub fn kill_poll() {
     let pid = POLLING.swap(0, Ordering::SeqCst);
     if pid != 0 {
-        // SAFETY: a signal to a pid this process spawned; no pointers.
-        unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+        // A pid this process spawned.
+        pit_core::sys::kill(pid as i32, pit_core::sys::SIGTERM);
     }
 }
 

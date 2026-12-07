@@ -14,6 +14,7 @@ import { age, clock, elapsed, money, msg } from "./format";
 import { MiniTrack } from "./track";
 import { ForgetSheet, deleteCard, hasMemory, unblockCard } from "./cardactions";
 import { analyseCards, analysing, stopAnalysing } from "./store/analysis";
+import { keyLabel } from "./platform";
 
 /**
  * Run all's questions, one at a time, each with its card as context and Claude to talk it over
@@ -620,7 +621,7 @@ export function CardSheet(props: {
                     e.currentTarget.value = "";
                   }}
                 />
-                <span class="note-keys">⌘↩</span>
+                <span class="note-keys">{keyLabel("⌘↩")}</span>
                 <button type="button" class="btn btn-primary btn-sm" disabled={noting() || (!note().trim() && !pending().length)} aria-busy={noting()} onClick={() => void addNote()}>
                   <Show when={noting()} fallback={<Icon name="plus" small />}>
                     <Spinner />

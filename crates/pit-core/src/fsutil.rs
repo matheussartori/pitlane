@@ -25,7 +25,6 @@ pub fn write_private(path: &Path, bytes: impl AsRef<[u8]>) -> Result<()> {
 }
 
 fn write_atomic_mode(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir).with_context(|| format!("could not create {}", dir.display()))?;
@@ -38,7 +37,9 @@ fn write_atomic_mode(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let written = (|| {
-        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(&tmp)?;
+        let mut o = std::fs::OpenOptions::new();
+        crate::sys::private_mode(o.write(true).create(true).truncate(true), mode);
+        let mut f = o.open(&tmp)?;
         f.write_all(bytes.as_ref())?;
         std::fs::rename(&tmp, path)
     })();

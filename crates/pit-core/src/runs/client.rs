@@ -4,21 +4,21 @@ use super::*;
 
 /// A blocking connection to the daemon. Starts it when nobody answers.
 pub struct Client {
-    stream: BufReader<UnixStream>,
+    stream: BufReader<crate::sys::Stream>,
 }
 
 impl Client {
     /// `pit_bin` is the `pit` executable to start `pit daemon` with, if it is not running.
     pub fn connect(pitlane_home: &Path, pit_bin: Option<&Path>) -> Result<Self> {
         let sock = socket_path(pitlane_home);
-        if let Ok(s) = UnixStream::connect(&sock) {
+        if let Ok(s) = crate::sys::connect(&sock) {
             return Ok(Self { stream: BufReader::new(s) });
         }
         let Some(bin) = pit_bin else { bail!("the Pitlane daemon is not running (start it with: pit daemon)") };
         spawn_daemon(bin, pitlane_home)?;
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            if let Ok(s) = UnixStream::connect(&sock) {
+            if let Ok(s) = crate::sys::connect(&sock) {
                 return Ok(Self { stream: BufReader::new(s) });
             }
             if Instant::now() > deadline {
@@ -54,7 +54,7 @@ impl Client {
     /// One request, one answer. A daemon-side error becomes an `Err`.
     /// The connection itself, for another thread to hang it up (`shutdown`) while this one waits
     /// on an answer: the daemon then drops what it was waiting on (an approval, a question).
-    pub fn hangup_handle(&self) -> std::io::Result<UnixStream> {
+    pub fn hangup_handle(&self) -> std::io::Result<crate::sys::Stream> {
         self.stream.get_ref().try_clone()
     }
 
@@ -353,7 +353,7 @@ impl Client {
 }
 
 pub(super) fn spawn_daemon(bin: &Path, pitlane_home: &Path) -> Result<()> {
-    use std::os::unix::process::CommandExt;
+    use crate::sys::OwnGroup as _;
     std::fs::create_dir_all(pitlane_home)?;
     let log = std::fs::OpenOptions::new().create(true).append(true).open(pitlane_home.join("pitd.log"))?;
     std::process::Command::new(bin)
@@ -361,7 +361,7 @@ pub(super) fn spawn_daemon(bin: &Path, pitlane_home: &Path) -> Result<()> {
         .stdin(std::process::Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log)
-        .process_group(0) // its own group: a Ctrl-C in the terminal that started it does not reach it
+        .own_group() // its own group: a Ctrl-C in the terminal that started it does not reach it
         .spawn()
         .with_context(|| format!("could not start {} daemon", bin.display()))?;
     Ok(())

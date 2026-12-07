@@ -56,9 +56,7 @@ pub(crate) async fn capacity() -> CmdResult<Capacity> {
         let prefs = load_settings().prefs;
         let max = prefs.max_agents.clamp(1, 16);
         let cores = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(8);
-        let mut avg = [0f64; 3];
-        // SAFETY: getloadavg writes at most `nelem` doubles into the buffer we pass.
-        let load = if unsafe { libc::getloadavg(avg.as_mut_ptr(), 3) } >= 1 { avg[0] } else { 0.0 };
+        let load = load_average();
         let free_memory = free_memory_share();
         let mut agents = max;
         if prefs.adaptive_agents {
@@ -83,7 +81,41 @@ pub(crate) async fn capacity() -> CmdResult<Capacity> {
     .await
 }
 
+/// The 1-minute load average (none on Windows: 0).
+fn load_average() -> f64 {
+    #[cfg(unix)]
+    {
+        let mut avg = [0f64; 3];
+        // SAFETY: getloadavg writes at most `nelem` doubles into the buffer we pass.
+        if unsafe { libc::getloadavg(avg.as_mut_ptr(), 3) } >= 1 { avg[0] } else { 0.0 }
+    }
+    #[cfg(windows)]
+    0.0
+}
+
+/// Free plus reclaimable memory over the total, from /proc/meminfo (MemAvailable).
+#[cfg(target_os = "linux")]
+fn free_memory_share() -> Option<f64> {
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let kb = |key: &str| -> Option<f64> { text.lines().find(|l| l.starts_with(key))?.split_whitespace().nth(1)?.parse().ok() };
+    let (total, free) = (kb("MemTotal:")?, kb("MemAvailable:")?);
+    (total > 0.0).then(|| (free / total).clamp(0.0, 1.0))
+}
+
+/// Free memory over the total, from GlobalMemoryStatusEx.
+#[cfg(windows)]
+fn free_memory_share() -> Option<f64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: fills a struct we own, whose length we set first.
+    unsafe {
+        let mut m: MEMORYSTATUSEX = std::mem::zeroed();
+        m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        (GlobalMemoryStatusEx(&mut m) != 0 && m.ullTotalPhys > 0).then(|| m.ullAvailPhys as f64 / m.ullTotalPhys as f64)
+    }
+}
+
 /// Free plus reclaimable memory over the total, from `vm_stat` and `hw.memsize`.
+#[cfg(target_os = "macos")]
 fn free_memory_share() -> Option<f64> {
     let total: f64 = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "hw.memsize"]).output().ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())?;
     let out = std::process::Command::new("/usr/bin/vm_stat").output().ok()?;

@@ -10,6 +10,7 @@ import { Grip, REVIEW_SIDE_W } from "./layout";
 import { clock, elapsed, money, msg } from "./format";
 import { highlight, langOf } from "./highlight";
 import { parsePatch, type DiffFile } from "./diffview";
+import { keyLabel, mod } from "./platform";
 
 
 // ---------------------------------------------------------------- the diff
@@ -73,7 +74,7 @@ function NoteEditor(props: { text: string; onSave: (text: string) => void; onCan
         placeholder={t("What should change here?")}
         onKeyDown={(e) => {
           e.stopPropagation();
-          if (e.key === "Enter" && e.metaKey) (e.preventDefault(), props.onSave(box.value));
+          if (e.key === "Enter" && mod(e)) (e.preventDefault(), props.onSave(box.value));
           if (e.key === "Escape") (e.preventDefault(), props.onCancel());
         }}
       />
@@ -82,7 +83,7 @@ function NoteEditor(props: { text: string; onSave: (text: string) => void; onCan
           {t("Cancel")}
         </button>
         <button type="button" class="btn" onClick={() => props.onSave(box.value)}>
-          {t("Comment")} <span class="kbd">⌘↵</span>
+          {t("Comment")} <span class="kbd">{keyLabel("⌘↵")}</span>
         </button>
       </div>
     </div>

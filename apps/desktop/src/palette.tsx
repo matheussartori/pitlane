@@ -5,6 +5,7 @@
 import { createMemo, createSignal, For, onMount, Show, untrack } from "solid-js";
 import { Icon, type IconName } from "./icons";
 import { t } from "./i18n";
+import { keyLabel, mod } from "./platform";
 
 export interface Command {
   id: string;
@@ -123,7 +124,7 @@ export function Palette(props: { commands: () => Command[]; onClose: () => void 
           onKeyDown={(e) => {
             if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) (e.preventDefault(), move(1));
             else if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) (e.preventDefault(), move(-1));
-            else if (e.key === "Enter") (e.preventDefault(), go(current(), e.metaKey));
+            else if (e.key === "Enter") (e.preventDefault(), go(current(), mod(e)));
           }}
         />
         <span class="kbd">esc</span>
@@ -143,7 +144,7 @@ export function Palette(props: { commands: () => Command[]; onClose: () => void 
                       data-i={i()}
                       aria-selected={i() === Math.min(active(), flat().length - 1)}
                       onPointerMove={() => setActive(i())}
-                      onClick={(e) => go(c, e.metaKey)}
+                      onClick={(e) => go(c, mod(e))}
                     >
                       <Icon name={c.icon} small />
                       <span class="palette-title">{c.title}</span>
@@ -151,7 +152,7 @@ export function Palette(props: { commands: () => Command[]; onClose: () => void 
                         <span class="palette-sub">{c.sub}</span>
                       </Show>
                       <Show when={c.keys}>
-                        <span class="palette-keys">{c.keys}</span>
+                        <span class="palette-keys">{keyLabel(c.keys!)}</span>
                       </Show>
                     </div>
                   );
@@ -175,7 +176,7 @@ export function Palette(props: { commands: () => Command[]; onClose: () => void 
         <Show when={current()?.alt}>
           {(a) => (
             <span>
-              <span class="kbd">⌘↵</span> {a().label}
+              <span class="kbd">{keyLabel("⌘↵")}</span> {a().label}
             </span>
           )}
         </Show>

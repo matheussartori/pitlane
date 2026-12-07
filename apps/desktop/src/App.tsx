@@ -36,6 +36,7 @@ import { money, msg, tilde } from "./format";
 import { cards, dropCardPoll, dropLoads, error, fetchedAt, fetching, jobs, load, loadCards, loadQueue, loadReports, loadRuns, problems, queueAll, dequeue, quota, reports, repo, runs, setCards, setError, setFetchedAt, setFetching, setJobs, setProblems, setQuota, setRepo, setReports, setRuns, setYard, yard } from "./store/repo";
 import { createRunAll, batchIds, phaseIn, agentShare } from "./runall";
 import { shortcuts } from "./shortcuts";
+import { inTerminal, isMac, keyLabel, onlyMod } from "./platform";
 
 export type Tab = "inbox" | "board" | "lanes" | "ledger" | "reports" | "performance" | "code" | "preview" | "terminal" | "settings";
 export type SheetState =
@@ -545,13 +546,16 @@ export default function App() {
     // while capturing, so no field that keeps its keys (an agent's prompt, a terminal) hides it.
     const onPaletteKey = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if (e.metaKey && k === "j" && !e.shiftKey && !e.altKey && !e.ctrlKey) {
+      // Off a Mac, Ctrl+J / Ctrl+P in a terminal are the shell's: there the app takes Ctrl+Shift.
+      const shellKey = !isMac && inTerminal(e);
+      const shiftOk = shellKey ? e.shiftKey : !e.shiftKey;
+      if (onlyMod(e) && k === "j" && shiftOk && !e.altKey) {
         e.preventDefault();
         e.stopPropagation();
         void terminalHere();
         return;
       }
-      if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey || !(k === "p" || (k === "k" && !here("terminal")))) return;
+      if (!onlyMod(e) || !shiftOk || e.altKey || !(k === "p" || (k === "k" && !here("terminal")))) return;
       e.preventDefault();
       e.stopPropagation();
       setPalette((p) => !p);
@@ -838,7 +842,7 @@ export default function App() {
           <button type="button" class="strip-search" onClick={() => setPalette(true)} aria-keyshortcuts="Meta+K">
             <Icon name="search" small />
             <span class="strip-search-text">{current() ? t("Search {name}", { name: current()!.name }) : t("Search")}</span>
-            <span class="strip-search-keys">⌘K</span>
+            <span class="strip-search-keys">{keyLabel("⌘K")}</span>
           </button>
       </div>
       <nav class="navrail" aria-label="Pitlane">
@@ -1269,7 +1273,7 @@ function RailItem(props: { icon: IconName; label: string; keys?: string; current
       class="navrail-item"
       aria-current={props.current ? "page" : undefined}
       aria-label={[t(props.label), props.count ? t("{n} waiting", { n: props.count }) : "", props.live ? props.liveLabel ?? t("working") : ""].filter(Boolean).join(", ")}
-      data-tip={[props.keys ? `${t(props.label)}  ${t(props.keys)}` : t(props.label), props.live ? props.liveLabel : ""].filter(Boolean).join(" · ")}
+      data-tip={[props.keys ? `${t(props.label)}  ${keyLabel(t(props.keys))}` : t(props.label), props.live ? props.liveLabel : ""].filter(Boolean).join(" · ")}
       onClick={props.onClick}
     >
       <Icon name={props.icon} />

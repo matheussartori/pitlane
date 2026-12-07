@@ -7,6 +7,7 @@ import { Spinner, toast } from "./ui";
 import { ImageViewer } from "./viewer";
 import { t } from "./i18n";
 import { msg } from "./format";
+import { keyLabel } from "./platform";
 
 const EDGE = 1568;
 export const TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -181,7 +182,7 @@ export function CardImages(props: { repo: string; card: Card; onChanged: () => v
       <Show when={images().length > 0} fallback={
           <button type="button" class="img-drop" disabled={busy()} onClick={() => picker?.click()}>
             <Icon name="plus" small />
-            {t("Drop screenshots here, pick them with Add, or paste with ⌘V. Claude gets them with the spec.")}
+            {keyLabel(t("Drop screenshots here, pick them with Add, or paste with ⌘V. Claude gets them with the spec."))}
           </button>
         }>
         <ul class="img-list">

@@ -13,6 +13,7 @@ import { ForgetSheet, deleteCard, hasMemory, unblockCard } from "./cardactions";
 import { ErrorLine, Sheet, Spinner, toast } from "./ui";
 import { plural, t } from "./i18n";
 import { clock, elapsed, msg } from "./format";
+import { keyLabel, mod } from "./platform";
 
 
 /**
@@ -114,7 +115,7 @@ function BoardAsk(props: { repo: string }) {
       />
       {/* The keys show only while you write, so the empty bar reads as one short line. */}
       <span class="board-ask-keys" aria-hidden="true">
-        <span class="kbd">↵</span> {t("sends")} <span class="kbd">⇧↵</span> {t("new line")}
+        <span class="kbd">↵</span> {t("sends")} <span class="kbd">{keyLabel("⇧↵")}</span> {t("new line")}
       </span>
       <Dictate field={() => field} value={text} onChange={(v) => ((recall = null), setText(v), requestAnimationFrame(fit))} />
       <button type="button" class="btn btn-ghost" disabled={busy() || !text().trim()} aria-busy={busy()} onClick={() => void send()}>
@@ -701,7 +702,7 @@ export function BoardView(props: {
                           onClick={() => !dragged && props.onOpen(card.id)}
                           onKeyDown={(e) => {
                             // ⌘⌫ deletes the focused card, with an undo.
-                            if (e.metaKey && (e.key === "Backspace" || e.key === "Delete") && props.repo && !liveRun(card.id)) {
+                            if (mod(e) && (e.key === "Backspace" || e.key === "Delete") && props.repo && !liveRun(card.id)) {
                               e.preventDefault();
                               void deleteCard(props.repo, card, props.onChanged);
                               return;
@@ -968,7 +969,7 @@ export function NewCardSheet(props: { repo: string; onDone: (id: number) => void
               }}
             />
           </div>
-          <Show when={pending().length > 0} fallback={<span class="field-help">{t("Drop screenshots here, pick them with Add, or paste with ⌘V.")}</span>}>
+          <Show when={pending().length > 0} fallback={<span class="field-help">{keyLabel(t("Drop screenshots here, pick them with Add, or paste with ⌘V."))}</span>}>
             <ul class="img-pending">
               <For each={pending()}>
                 {(f, i) => (

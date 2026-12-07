@@ -16,14 +16,15 @@ AI coding-agent orchestrator: terminal + editor + kanban in one local desktop ap
 
 ## Layout
 - `crates/pit-core`: all logic, no UI. Git via the `git` CLI, not libgit2/gix.
-- `crates/pitd`: daemon (tokio), run supervisor, Unix socket `~/.pitlane/pitd.sock`.
+- `crates/pitd`: daemon (tokio), run supervisor, Unix socket `~/.pitlane/pitd.sock` (on Windows a loopback port plus a secret, written into that file).
+- `pit_core::sys`: everything that differs between macOS, Linux and Windows (signals, process groups, the process table, the socket). Platform code goes there or behind `cfg`, never a bare `libc` call.
 - `crates/pit`: CLI and the stdio MCP server (`pit mcp`, no SDK).
 - `apps/desktop`: Tauri 2 + Solid + Vite. `src/` one file per screen; `src-tauri/` backend; `src/dev/` browser fixtures.
 
 ## Commands
 - `cargo test` / `cargo clippy --workspace` (keep clippy clean); narrow with `-p pit-core` etc.
 - `cd apps/desktop && npm run build` type-checks the UI; `npm run dev` previews it in a browser with fixtures (`?state=loading|empty|error`).
-- `cd apps/desktop && npx tauri dev` / `npx tauri build`. After changing `pit`, `cargo install --path crates/pit` so Claude Code's MCP uses the new binary.
+- `cd apps/desktop && npx tauri dev` / `npx tauri build`. Installers for every platform from this Mac: `scripts/dist.sh mac|linux|win|all` (Linux and Windows in Docker, Windows through cargo-xwin) → `target/dist/`. After changing `pit`, `cargo install --path crates/pit` so Claude Code's MCP uses the new binary.
 - Homebrew rustup is keg-only: `/opt/homebrew/opt/rustup/bin` must be on `PATH`.
 
 ## Conventions

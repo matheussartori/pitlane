@@ -256,11 +256,11 @@ impl Supervisor {
         for (id, pid) in &pids {
             // A paused session hears nothing until it runs again.
             self.perf.release(id, Some(*pid));
-            signal(*pid, libc::SIGINT);
+            signal(*pid, pit_core::sys::SIGINT);
         }
         let me = Arc::clone(self);
         tokio::spawn(async move {
-            for (after, sig) in [(ESCALATE_AFTER_SECS, libc::SIGTERM), (ESCALATE_AFTER_SECS, libc::SIGKILL)] {
+            for (after, sig) in [(ESCALATE_AFTER_SECS, pit_core::sys::SIGTERM), (ESCALATE_AFTER_SECS, pit_core::sys::SIGKILL)] {
                 tokio::time::sleep(Duration::from_secs(after)).await;
                 // Only a session still on the same process: a run that moved on to its checks has
                 // no agent any more, and its old group id may belong to someone else by now.
@@ -316,7 +316,7 @@ impl Supervisor {
         let one_shots: Vec<u32> = self.one_shots.lock().unwrap().drain().collect();
         let _ = tokio::task::spawn_blocking(move || {
             for pid in left.into_iter().chain(one_shots) {
-                pit_core::procs::signal_all(&pit_core::procs::reach(pid), libc::SIGKILL);
+                pit_core::procs::signal_all(&pit_core::procs::reach(pid), pit_core::sys::SIGKILL);
             }
         })
         .await;
@@ -350,7 +350,7 @@ impl Supervisor {
         // Still preparing its worktree, or being checked: `drive` and `verify` see the request.
         let Some(pid) = pid else { return Ok(()) };
         self.perf.release(id, Some(pid));
-        signal(pid, libc::SIGINT);
+        signal(pid, pit_core::sys::SIGINT);
         let me = Arc::clone(self);
         let run = id.to_owned();
         tokio::spawn(async move {
@@ -382,11 +382,7 @@ impl Drop for Release<'_> {
 /// Claude Code included, and its whole group would be ended.
 pub(super) fn still_agent(pid: u32, session: &str) -> bool {
     !session.is_empty()
-        && std::process::Command::new("ps")
-            .args(["-o", "command=", "-p", &pid.to_string()])
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).contains(session))
-            .unwrap_or(false)
+        && pit_core::sys::command_line(pid).contains(session)
 }
 
 /// Ends the agent `pid` and everything it started, in its group or out of it (a server run with
@@ -404,11 +400,8 @@ pub(super) fn signal_tree(pid: u32, sig: i32) {
 /// Signals the agent's whole process group, like Ctrl-C in a terminal: the agent and the
 /// command it is running both hear it.
 pub(super) fn signal(pid: u32, sig: i32) {
-    // SAFETY: kill(2) on the group of a process we spawned with its own group; a stale id only
-    // yields ESRCH.
-    unsafe {
-        libc::kill(-(pid as i32), sig);
-    }
+    // A process we spawned with its own group; a stale id only yields ESRCH.
+    pit_core::sys::kill(-(pid as i32), sig);
 }
 
 /// What the agent gets for a message sent while its turn runs. Claude Code folds it into the

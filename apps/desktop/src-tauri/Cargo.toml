@@ -24,8 +24,16 @@ tauri = { version = "2", features = ["unstable", "tray-icon", "image-png"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 portable-pty = "0.9"
-whisper-rs = { version = "0.16", features = ["metal"] }
+whisper-rs = "0.16"
 cpal = "0.18"
+
+# Dictation runs on the GPU through Metal on the Mac; on the CPU elsewhere.
+[target.'cfg(target_os = "macos")'.dependencies.whisper-rs]
+version = "0.16"
+features = ["metal"]
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
 
 # The Code tab cuts holes in VS Code's view for the app's tooltips and toasts (see `holes.rs`).
 [target.'cfg(target_os = "macos")'.dependencies]

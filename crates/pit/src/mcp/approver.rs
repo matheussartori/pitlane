@@ -138,7 +138,7 @@ pub(super) struct Waits(std::sync::Arc<std::sync::Mutex<std::collections::HashMa
 
 #[derive(Default)]
 pub(super) struct Wait {
-    conn: Option<std::os::unix::net::UnixStream>,
+    conn: Option<pit_core::sys::Stream>,
     cancelled: bool,
 }
 

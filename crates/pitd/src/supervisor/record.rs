@@ -57,9 +57,9 @@ impl Supervisor {
                 if let Some(pid) = m.pid
                     && still_agent(pid, &m.session_id)
                 {
-                    signal(pid, libc::SIGTERM);
+                    signal(pid, pit_core::sys::SIGTERM);
                     std::thread::sleep(LEFT_BEHIND_GRACE);
-                    signal(pid, libc::SIGKILL);
+                    signal(pid, pit_core::sys::SIGKILL);
                 }
                 if m.kind == SessionKind::Run {
                     // The agent had started (it was running, or had finished and its work was
