@@ -267,6 +267,22 @@ body { background: var(--color-frame); }
 .ask .option:hover { background: var(--color-paper-3); }
 .ask .option[data-recommended] small, .ask .option[data-recommended] .kbd { color: var(--color-accent-text); }
 .ask .approval { border: 0; padding: 0; background: none; box-shadow: none; }
+.ask .option[data-chosen] { box-shadow: var(--ring-strong); background: var(--color-paper-3); }
+.option-chosen { display: inline-flex; align-items: center; gap: var(--space-3xs); color: var(--color-done); }
+/* What you answered here lately, over the question: a chip each, ⌘Z or a click goes back to it. */
+.ask-trail { display: flex; align-items: center; gap: var(--space-2xs); flex-wrap: wrap; min-width: 0; }
+.ask-trail-label { margin-right: var(--space-2xs); font-size: var(--text-sm); color: var(--color-muted); }
+.ask-trail-item, .ask-trail-more { display: inline-flex; align-items: center; gap: var(--space-2xs); min-width: 0; max-width: 32ch; height: 26px; padding-inline: var(--space-xs); border: 0; border-radius: var(--radius-md); font: var(--weight-regular) var(--text-sm)/1 var(--font-body); cursor: pointer; }
+.ask-trail-item { background: var(--color-paper-2); box-shadow: var(--ring); color: var(--color-ink-2); }
+.ask-trail-item:hover { background: var(--color-paper-3); color: var(--color-ink); }
+.ask-trail-item[aria-current] { box-shadow: var(--ring-strong); color: var(--color-ink); }
+.ask-trail-item > .icon { flex-shrink: 0; color: var(--color-done); }
+.ask-trail-item .card-id { flex-shrink: 0; font-family: var(--font-mono); color: var(--color-muted); }
+.ask-trail-a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-trail-more { background: none; color: var(--color-muted); }
+.ask-trail-more:hover { color: var(--color-ink); }
+.ask-trail-item:focus-visible, .ask-trail-more:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ask-trail-key { margin-left: auto; }
 .ask-decided { border-top: 1px solid var(--color-rule); padding-top: var(--space-sm); }
 .ask-decided > summary { cursor: pointer; font-size: var(--text-sm); color: var(--color-muted); }
 .ask-decided > summary:hover { color: var(--color-ink); }

@@ -4,13 +4,20 @@ import { For, Show, createEffect, createMemo, createResource, createSignal, on, 
 import { api, isLive, type Approval, type Card, type RunMeta } from "./api";
 import { ApprovalBlock } from "./approvals";
 import { inline } from "./prose";
-import { DecisionItem, LiveMark, QuestionAbout, QuestionBlock, QuestionTalk, talking } from "./questions";
+import { DecisionItem, LiveMark, QuestionAbout, QuestionBlock, QuestionTalk, askedAgain, talking } from "./questions";
 import { openQuestions, type OpenQuestion } from "./cards";
 import { Icon } from "./icons";
 import { plural, t } from "./i18n";
 import { Spinner, toast, ownsKey } from "./ui";
 import { age, clock, elapsed, msg } from "./format";
 import { kindLabel } from "./store/agents";
+import { keyLabel, mod } from "./platform";
+
+/** What you answered here lately, oldest first, by repository: ⌘Z goes back through it. Answers
+ *  an agent took mid-run are not in it: it has them already. Outlives leaving the screen. */
+const [answered, setAnswered] = createSignal<readonly { repo: string; card: number; q: number }[]>([]);
+/** How many of the latest the trail shows before "n earlier". */
+const TRAIL = 4;
 
 
 const MCP_INSTALL = "claude mcp add pitlane -- pit mcp";
@@ -95,11 +102,38 @@ export function InboxView(props: {
   // A new item in view starts at its top.
   createEffect(
     on(
-      () => current()?.key,
+      () => `${current()?.key}|${back()?.card}-${back()?.q}`,
       () => root?.closest<HTMLElement>(".main")?.scrollTo({ top: 0 }),
       { defer: true },
     ),
   );
+
+  // Going back to an answer: the one in view, until you choose again, keep it, or leave (Esc).
+  const [back, setBack] = createSignal<{ card: number; q: number } | null>(null);
+  const [allTrail, setAllTrail] = createSignal(false);
+  /** The trail as it stands: answered questions still on their cards. */
+  const trail = createMemo(() =>
+    answered()
+      .filter((x) => x.repo === props.repo)
+      .flatMap((x) => {
+        const card = (props.cards ?? []).find((c) => c.id === x.card);
+        const q = card?.questions?.find((y) => y.id === x.q && y.answer != null);
+        return card && q ? [{ card, q }] : [];
+      }),
+  );
+  const revisit = createMemo(() => {
+    const b = back();
+    return b ? trail().find((x) => x.card.id === b.card && x.q.id === b.q) : undefined;
+  });
+  const isBack = (x: { card: Card; q: { id: number } }) => back()?.card === x.card.id && back()?.q === x.q.id;
+  /** One answer further back than the one in view (or the latest). */
+  const stepBack = () => {
+    const list = trail();
+    const r = revisit();
+    const i = (r ? list.indexOf(r) : list.length) - 1;
+    const x = list[i];
+    if (x) setBack({ card: x.card.id, q: x.q.id });
+  };
 
   async function answer(q: OpenQuestion, text: string) {
     if (busy()) return;
@@ -107,6 +141,10 @@ export function InboxView(props: {
     try {
       // You see it go: the next one takes its place. A notice would only repeat what you did.
       await api.cardAnswer(props.repo, q.card.id, q.id, text);
+      if (!q.live) {
+        const repo = props.repo;
+        setAnswered((l) => [...l.filter((x) => !(x.repo === repo && x.card === q.card.id && x.q === q.id)), { repo, card: q.card.id, q: q.id }].slice(-50));
+      }
       props.onChanged();
     } catch (e) {
       toast({ tone: "fail", title: t("Not recorded"), body: msg(e) });
@@ -115,11 +153,48 @@ export function InboxView(props: {
     }
   }
 
+  /** Chooses again on an answer gone back to; then back to where you were. */
+  async function change(card: Card, q: number, text: string) {
+    if (busy()) return;
+    setBusy(true);
+    try {
+      await api.cardReanswer(props.repo, card.id, q, text);
+      setBack(null);
+      props.onChanged();
+    } catch (e) {
+      toast({ tone: "fail", title: t("The decision did not change"), body: msg(e) }, 0);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!props.active || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!props.active) return;
       if (ownsKey(e)) return;
       if (document.querySelector("dialog[open]")) return;
+      if (mod(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
+        if (trail().length === 0 || busy()) return;
+        e.preventDefault();
+        stepBack();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const r = revisit();
+      if (r) {
+        if (e.key === "Escape" || e.key === "Enter") {
+          e.preventDefault();
+          setBack(null);
+        } else if (/^[1-9]$/.test(e.key) && !talking(props.repo, r.card.id, r.q.id)) {
+          const o = (r.q.options ?? [])[Number(e.key) - 1];
+          if (o) {
+            e.preventDefault();
+            if (o === r.q.answer) setBack(null);
+            else void change(r.card, r.q.id, o);
+          }
+        }
+        return;
+      }
       const a = current();
       if (!a) return;
       if (e.key === "ArrowDown" || e.key === "ArrowRight" || e.key === "j") {
@@ -203,6 +278,38 @@ export function InboxView(props: {
       </header>
 
       <Show when={props.cards} fallback={<div class="loading-line"><Spinner /> {t("Reading the cards")}</div>}>
+        <Show when={trail().length > 0 && (current() || revisit())}>
+          <nav class="ask-trail" aria-label={t("Answered just now")}>
+            <span class="ask-trail-label">{t("Answered")}</span>
+            <Show when={!allTrail() && trail().length > TRAIL}>
+              <button type="button" class="ask-trail-more" onClick={() => setAllTrail(true)}>
+                {t("{n} earlier", { n: trail().length - TRAIL })}
+              </button>
+            </Show>
+            <For each={allTrail() ? trail() : trail().slice(-TRAIL)}>
+              {(x) => (
+                <button
+                  type="button"
+                  class="ask-trail-item"
+                  aria-current={isBack(x) ? "true" : undefined}
+                  title={`${x.q.text.replace(/`/g, "")}\n→ ${x.q.answer}`}
+                  onClick={() => setBack(isBack(x) ? null : { card: x.card.id, q: x.q.id })}
+                >
+                  <Icon name="done" small />
+                  <span class="card-id">#{x.card.id}</span>
+                  <span class="ask-trail-a">{x.q.answer}</span>
+                </button>
+              )}
+            </For>
+            <span class="ask-trail-key" data-tip={t("Previous answer")}>
+              <span class="kbd">{keyLabel("⌘Z")}</span>
+            </span>
+          </nav>
+        </Show>
+        <Show
+          when={revisit()}
+          keyed
+          fallback={
         <Show
           when={current()}
           keyed
@@ -290,6 +397,51 @@ export function InboxView(props: {
                   <Show when={a.kind === "question"} fallback={<><span class="kbd">1</span> {t("to")} <span class="kbd">4</span> {t("answers")}</>}>
                     <span class="kbd">1</span> {t("to")} <span class="kbd">9</span> {t("answers,")} <span class="kbd">↵</span> {t("takes the recommended")}
                   </Show>
+                  <Show when={trail().length > 0}>
+                    {", "}
+                    <span class="kbd">{keyLabel("⌘Z")}</span> {t("goes back")}
+                  </Show>
+                </p>
+              </div>
+            </>
+          )}
+        </Show>
+          }
+        >
+          {(r) => (
+            <>
+              <article class="ask" data-revisit="" aria-label={t("Card {id}: {title}", { id: r.card.id, title: r.card.title })}>
+                <div class="ask-from">
+                  <button type="button" class="card-link" onClick={() => props.onOpenCard(r.card.id)} title={t("Open card #{id}", { id: r.card.id })}>
+                    <span class="card-id">#{r.card.id}</span>
+                    <span class="card-link-title">{r.card.title}</span>
+                  </button>
+                  <span class="caption">{t("Changing an answer")}</span>
+                  <Show when={r.q.decision}>
+                    <span class="tag">{r.q.decision}</span>
+                  </Show>
+                </div>
+                <h2 class="ask-q">{inline(r.q.text)}</h2>
+                <QuestionAbout q={askedAgain(r.card, r.q)} />
+                <QuestionBlock
+                  q={askedAgain(r.card, r.q)}
+                  selected
+                  chosen={r.q.answer}
+                  busy={busy() || talking(props.repo, r.card.id, r.q.id)}
+                  onAnswer={(x) => (x === r.q.answer ? setBack(null) : void change(r.card, r.q.id, x))}
+                />
+                <QuestionTalk repo={props.repo} card={r.card} q={r.q.id} talk={r.q.talk ?? []} answer={r.q.answer} onUse={(o) => void change(r.card, r.q.id, o)} onChanged={props.onChanged} />
+              </article>
+              <div class="ask-foot">
+                <button type="button" class="ask-next" onClick={() => setBack(null)}>
+                  <Icon name="chev" small class="chev-prev" />
+                  <span class="ask-next-what">{current() ? t("Back to where you were") : t("Back")}</span>
+                  <span class="kbd">Esc</span>
+                </button>
+                <span class="spacer" />
+                <p class="keys">
+                  <span class="kbd">1</span> {t("to")} <span class="kbd">9</span> {t("changes it,")} <span class="kbd">↵</span> {t("keeps it,")}{" "}
+                  <span class="kbd">{keyLabel("⌘Z")}</span> {t("goes further back")}
                 </p>
               </div>
             </>

@@ -47,10 +47,13 @@ export function QuestionBlock(props: {
   selected: boolean;
   busy: boolean;
   onAnswer: (answer: string) => void;
+  /** The answer it has now, when it is chosen again: marked, or in the field when your own words. */
+  chosen?: string;
 }) {
   // By repository too: card numbers start at 1 in each one.
   const draft = `${currentRepo()}|${props.q.card.id}-${props.q.id}`;
-  const [other, setOther] = createSignal(drafts.get(draft) ?? "");
+  const own = props.chosen != null && !props.q.options.includes(props.chosen) ? props.chosen : "";
+  const [other, setOther] = createSignal(drafts.get(draft) ?? own);
   const write = (v: string) => {
     setOther(v);
     if (v) drafts.set(draft, v);
@@ -65,12 +68,20 @@ export function QuestionBlock(props: {
             type="button"
             class="option"
             data-recommended={props.q.recommended === i() ? "" : undefined}
+            data-chosen={props.chosen === o ? "" : undefined}
+            aria-pressed={props.chosen != null ? props.chosen === o : undefined}
             disabled={props.busy}
             onClick={() => props.onAnswer(o)}
           >
             <span class="kbd">{i() + 1}</span>
             <span>{o}</span>
-            <Show when={props.q.recommended === i()}>
+            <Show when={props.chosen === o}>
+              <small class="option-chosen">
+                <Icon name="done" small />
+                {t("Current")}
+              </small>
+            </Show>
+            <Show when={props.q.recommended === i() && props.chosen !== o}>
               <small>{t("Recommended")}</small>
             </Show>
           </button>
@@ -80,7 +91,7 @@ export function QuestionBlock(props: {
         class="other"
         onSubmit={(e) => {
           e.preventDefault();
-          if (other().trim()) {
+          if (other().trim() && other().trim() !== props.chosen) {
             props.onAnswer(other().trim());
             drafts.delete(draft);
           }
@@ -100,7 +111,7 @@ export function QuestionBlock(props: {
           onInput={(e) => write(e.currentTarget.value)}
         />
         <Dictate field={() => field} value={other} onChange={write} />
-        <button type="submit" class="btn" disabled={props.busy || !other().trim()}>
+        <button type="submit" class="btn" disabled={props.busy || !other().trim() || other().trim() === props.chosen}>
           {t("Answer")}
         </button>
       </form>
@@ -386,6 +397,23 @@ export function QuestionTalk(props: {
   );
 }
 
+/** An answered question as one to choose again. */
+export function askedAgain(card: Card, q: NonNullable<Card["questions"]>[number]): OpenQuestion {
+  return {
+    card,
+    id: q.id,
+    text: q.text,
+    options: q.options ?? [],
+    recommended: q.recommended,
+    context: q.context,
+    images: q.images ?? [],
+    talk: q.talk ?? [],
+    live: false,
+    index: 0,
+    of: 0,
+  };
+}
+
 /**
  * An answered question. Change chooses again (the same decision takes the new answer); Talk
  * reopens it with Claude ("and if we did it like this?"), whose new recommendation can replace it.
@@ -402,19 +430,7 @@ export function DecisionItem(props: { repo: string; card: Card; q: NonNullable<C
       return n;
     });
   const [busy, setBusy] = createSignal(false);
-  const asked = (): OpenQuestion => ({
-    card: props.card,
-    id: props.q.id,
-    text: props.q.text,
-    options: props.q.options ?? [],
-    recommended: props.q.recommended,
-    context: props.q.context,
-    images: props.q.images ?? [],
-    talk: props.q.talk ?? [],
-    live: false,
-    index: 0,
-    of: 0,
-  });
+  const asked = () => askedAgain(props.card, props.q);
   const turns = () => (props.q.talk ?? []).length;
   const showTalk = () => talkOpen() || talking(props.repo, props.card.id, props.q.id);
   async function choose(text: string) {
@@ -487,7 +503,7 @@ export function DecisionItem(props: { repo: string; card: Card; q: NonNullable<C
         </div>
       </Show>
       <Show when={editing()}>
-        <QuestionBlock q={asked()} selected busy={busy()} onAnswer={(a) => void choose(a)} />
+        <QuestionBlock q={asked()} selected busy={busy()} chosen={props.q.answer} onAnswer={(a) => void choose(a)} />
       </Show>
     </div>
   );
