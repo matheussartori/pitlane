@@ -17,10 +17,10 @@ uuid = { version = "1", features = ["v4"] }
 
 # Everywhere but the Mac (which is read through its own kernel calls): processes, memory and CPU.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock"] }
 
 [dev-dependencies]
 tempfile.workspace = true

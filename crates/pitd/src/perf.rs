@@ -933,13 +933,18 @@ mod other {
     use super::{HashMap, Mutex, Proc, System};
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, UpdateKind};
 
-    fn sys() -> &'static Mutex<sysinfo::System> {
-        static SYS: std::sync::OnceLock<Mutex<sysinfo::System>> = std::sync::OnceLock::new();
-        SYS.get_or_init(|| Mutex::new(sysinfo::System::new_with_specifics(RefreshKind::nothing())))
+    /// None where sysinfo cannot read this system: the screen then shows nothing rather than the
+    /// daemon stopping.
+    fn sys() -> Option<&'static Mutex<sysinfo::System>> {
+        static SYS: std::sync::OnceLock<Option<Mutex<sysinfo::System>>> = std::sync::OnceLock::new();
+        SYS.get_or_init(|| sysinfo::System::new_with_specifics(RefreshKind::nothing()).ok().map(Mutex::new)).as_ref()
     }
 
     pub(super) fn system(_procs: &HashMap<i32, Proc>) -> System {
-        let mut s = sys().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(sys) = sys() else {
+            return System { mem_total: 0, mem_used: 0, free_pct: 100.0, pressure: 1, swap_used: 0, swap_total: 0, cpu: 0.0, cores: 1, p_cores: 1, load: 0.0 };
+        };
+        let mut s = sys.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.refresh_memory();
         s.refresh_cpu_usage();
         let mem_total = s.total_memory();
@@ -956,12 +961,13 @@ mod other {
             cpu: f64::from(s.global_cpu_usage()).clamp(0.0, 100.0),
             cores,
             p_cores: sysinfo::System::physical_core_count().map_or(cores, |n| n.max(1) as u32),
-            load: sysinfo::System::load_average().one,
+            load: sysinfo::System::load_average().map_or(0.0, |l| l.one),
         }
     }
 
     pub(super) fn processes() -> HashMap<i32, Proc> {
-        let mut s = sys().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(sys) = sys() else { return HashMap::new() };
+        let mut s = sys.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cpu().with_memory().with_exe(UpdateKind::OnlyIfNotSet));
         s.processes()
             .iter()
