@@ -245,6 +245,15 @@ fn shipped(repo: &Repo, r: &Report, d: &Delivery) -> Option<String> {
     in_production(repo, &d.branch, d.tip.as_deref())
 }
 
+/// A delivery someone merged into production and cleaned up outside Pitlane: its branch is gone
+/// from every repository of the project and none of its rounds or cards is still at work. There
+/// is nothing left to send or conclude, so it concludes by itself instead of showing empty counts.
+fn merged_outside(repo: &Repo, r: &Report, d: &Delivery) -> bool {
+    let idle = d.rounds.iter().all(|x| x.ended_at.is_some())
+        && !r.cards.iter().any(|c| matches!(c.state.as_str(), "queued" | "running" | "verifying"));
+    idle && project(repo).iter().all(|rr| tip_of(rr, &d.branch).is_none())
+}
+
 fn with(mut r: Report, d: Delivery) -> Report {
     r.delivery = Some(d);
     r
@@ -298,6 +307,14 @@ pub fn list(repo: &Repo, pitlane_home: &Path) -> Vec<Report> {
             }
         }
         d.shipped = shipped(repo, r, &d);
+        if d.shipped.is_some() && merged_outside(repo, r, &d) {
+            let now = now_secs();
+            d.closed_at = Some(now);
+            r.ended_at = now;
+            if report::save(pitlane_home, r).is_err() || store(pitlane_home, &d).is_err() {
+                d.closed_at = None;
+            }
+        }
         r.delivery = Some(d);
     }
     reports.sort_by_key(|r| std::cmp::Reverse(r.ended_at));

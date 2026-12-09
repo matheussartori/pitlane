@@ -656,3 +656,32 @@ fn a_related_lane_the_run_never_touched_goes() {
     let direct = vec![RelatedLane { branch: "feat/x".into(), ..lanes[1].clone() }];
     assert!(related::prune_untouched(&repo, &direct, Some("feat/x")).is_empty());
 }
+
+#[test]
+fn a_delivery_merged_and_cleaned_outside_pitlane_concludes_by_itself() {
+    use pit_core::cards::{self, CardPatch, CardState, NewCard};
+    use pit_core::delivery;
+    let fx = Fx::new();
+    let ph = fx.tmp.path().join(".pitlane");
+    let repo = fx.repo();
+    fx.sh(&["switch", "--quiet", "-c", "feat/x", "main"]);
+    fx.write("x.txt", "x\n");
+    fx.commit("x");
+    fx.sh(&["switch", "--quiet", "main"]);
+    let c = cards::add(&repo, NewCard { title: "x".into(), ..Default::default() }).unwrap();
+    cards::update(&repo, c.id, CardPatch { target: Some(Some("feat/x".into())), state: Some(CardState::Done), ..Default::default() }).unwrap();
+    let r = delivery::begin(&repo, &ph, "feat/x", false, "", &[c.id]).unwrap();
+    delivery::end_round(&repo, &ph, &r.id, &[c.id]).unwrap();
+    let open = |id: &str| delivery::list(&repo, &ph).into_iter().find(|x| x.id == id).unwrap().delivery.unwrap();
+    assert!(open(&r.id).closed_at.is_none());
+
+    // Merged into production by hand: still open while its branch is there to send or clean.
+    fx.sh(&["merge", "--quiet", "--no-ff", "-m", "Merge feat/x into main", "feat/x"]);
+    fx.sh(&["push", "--quiet", "origin", "main"]);
+    let d = open(&r.id);
+    assert_eq!((d.closed_at, d.shipped.as_deref()), (None, Some("main")));
+
+    // Its branch deleted too: nothing is left to do, so it concludes.
+    fx.sh(&["branch", "--quiet", "-D", "feat/x"]);
+    assert!(open(&r.id).closed_at.is_some());
+}
