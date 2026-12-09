@@ -54,14 +54,15 @@ impl Supervisor {
             }));
         }
         let mut results = Vec::new();
-        // Sibling repositories the cards' code lives in: what the analysts named, and what their
-        // notes mention, that exist next to this one and are not configured yet.
+        // Sibling repositories the cards change: only what the analysts named as changed, that
+        // exists next to this one and is not configured yet. A repository the notes only mention
+        // (a source a game is ported from, a reference) is read, never worked in.
         let mut found: Vec<String> = Vec::new();
         for t in tasks {
             let Ok((id, out)) = t.await else { continue };
             results.push(match out.and_then(|(a, cost)| {
                 let (q, n) = (a.questions.len(), a.notes.len());
-                let text = format!("{}\n{}", a.repos.join(" "), a.notes.join("\n"));
+                let text = a.repos.join(" ");
                 for rel in pit_core::related::mentioned(&r, &text) {
                     if !found.contains(&rel) {
                         found.push(rel);
