@@ -654,7 +654,7 @@ dialog.sheet-wide { width: min(720px, calc(100% - 48px)); }
 .caption { color: var(--color-muted); font-size: var(--text-sm); }
 
 /* ---------- Toasts ---------- */
-.toasts { position: fixed; right: var(--space-md); bottom: var(--space-md); display: grid; justify-items: end; gap: var(--space-xs); z-index: 500; }
+.toasts { position: fixed; right: var(--space-md); bottom: var(--space-md); display: grid; justify-items: end; gap: var(--space-xs); z-index: 500; max-height: calc(100vh - 2 * var(--space-md)); overflow-y: auto; overscroll-behavior: contain; }
 .toasts-more { display: flex; align-items: center; gap: var(--space-sm); padding-inline: var(--space-xs); font-size: var(--text-xs); color: var(--color-muted); }
 .toasts-more .link-btn { font-size: var(--text-xs); }
 .toast { width: 380px; animation: toast-in 220ms var(--ease-out); }
@@ -664,7 +664,8 @@ dialog.sheet-wide { width: min(720px, calc(100% - 48px)); }
 .toast .icon { margin-top: var(--space-3xs); }
 .toast[data-tone="done"] > .icon { color: var(--color-done); }
 .toast[data-tone="fail"] > .icon { color: var(--color-fail); }
-.toast-body { -webkit-user-select: text; user-select: text; overflow-wrap: anywhere; }
+/* A long body (a session's whole account, say) scrolls inside the toast: its title and its close button stay in view. */
+.toast-body { -webkit-user-select: text; user-select: text; overflow-wrap: anywhere; white-space: pre-line; max-height: calc(8 * 1.45em); overflow-y: auto; overscroll-behavior: contain; padding-right: var(--space-3xs); }
 .row-actions { display: flex; justify-content: flex-end; gap: var(--space-2xs); }
 
 /* Reduced motion: state changes land at once; the spinner and skeleton keep their own slow loop (base.css). */

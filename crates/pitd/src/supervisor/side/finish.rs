@@ -400,33 +400,48 @@ impl Supervisor {
                 } else {
                     steps.end(&st, "ok", "");
                 }
-                // The related repositories ship with it: what conflicts there holds it all.
+                // The related repositories ship with it. One with nothing of its own to ship stays
+                // out; what conflicts with the stage there is resolved there by Claude, as here.
                 for root in pit_core::related::roots(&r) {
-                    let (ph, t2, s2) = (self.cfg.home.clone(), t.to_owned(), s.to_owned());
-                    let seen = tokio::task::spawn_blocking(move || -> Result<Option<(String, Vec<String>, usize)>> {
-                        let rr = open_repo(&root, &ph)?;
+                    let (ph, t2, s2, root2) = (self.cfg.home.clone(), t.to_owned(), s.to_owned(), root.clone());
+                    let seen = tokio::task::spawn_blocking(move || -> Result<Option<RelatedShip>> {
+                        let rr = open_repo(&root2, &ph)?;
                         if rr.git.rev_parse(&format!("refs/heads/{t2}"))?.is_none() {
                             return Ok(None);
                         }
+                        let Some(at) = pit_core::related::stage_for(&rr, &t2, &s2)? else { return Ok(None) };
                         let p = actions::plan_ship(&rr, &t2, Some(&s2), true)?;
-                        Ok(Some((rr.name.clone(), if p.already.is_some() { Vec::new() } else { p.conflicts }, p.dirty)))
+                        Ok(Some((rr.name.clone(), at, if p.already.is_some() { Vec::new() } else { p.conflicts }, p.dirty)))
                     })
                     .await?;
+                    let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     match seen {
-                        Ok(Some((name, conflicts, dirty))) if dirty > 0 || !conflicts.is_empty() => {
+                        Ok(Some((name, _, _, dirty))) if dirty > 0 => {
                             let st = steps.begin("check", &format!("{name}: {t}"), s, None);
-                            if dirty > 0 {
-                                steps.end(&st, "fail", format!("{dirty} uncommitted change(s) in its worktree: commit or stash them"));
-                            } else {
-                                steps.end(&st, "fail", format!("conflicts in {}: merge {}/{s} into {t} in {name}, then conclude again", conflicts.join(", "), r.flow.flow.remote));
-                            }
+                            steps.end(&st, "fail", format!("{dirty} uncommitted change(s) in its worktree: commit or stash them"));
                             blocked.push(format!("{name} ({t} into {s})"));
+                        }
+                        Ok(Some((name, at, conflicts, _))) if !conflicts.is_empty() => {
+                            let st = steps.begin("check", &format!("{name}: {t}"), s, None);
+                            steps.end(&st, "conflict", conflicts.join(", "));
+                            let rr = if steps.stopped() { None } else { open_repo(&root, &self.cfg.home).ok() };
+                            let up = at.strip_prefix("refs/remotes/").unwrap_or(&at).to_owned();
+                            if let Some(rr) = rr.as_ref() {
+                                rel_sessions.push(self.closing_session(steps, "resolve", &r, Some(rr), &ids, "", Some(t), std::slice::from_ref(&up), Closing::Done { went: &[] }).await?);
+                            }
+                            match rr.as_ref() {
+                                Some(rr) if merged_in(rr, &up, t) => steps.end(&st, "ok", "resolved by Claude"),
+                                _ => {
+                                    steps.end(&st, "fail", format!("{up} conflicts with {t} in {name} and was not resolved"));
+                                    blocked.push(format!("{name} ({t} into {s})"));
+                                }
+                            }
                         }
                         Ok(_) => {}
                         Err(e) => {
-                            let st = steps.begin("check", t, s, None);
+                            let st = steps.begin("check", &format!("{name}: {t}"), s, None);
                             steps.end(&st, "fail", format!("{e:#}"));
-                            blocked.push(t.to_owned());
+                            blocked.push(format!("{name} ({t} into {s})"));
                         }
                     }
                 }
@@ -819,6 +834,9 @@ fn why_open(v: &Value, into: &str, to: &[String]) -> Option<String> {
 }
 
 /// Whether all of `branch` (a local branch, or a remote one as `origin/dev`) is in local `target`.
+/// A related repository's part of a ship: its name, where the stage is there, what conflicts, what is uncommitted.
+type RelatedShip = (String, String, Vec<String>, usize);
+
 fn merged_in(r: &Repo, branch: &str, target: &str) -> bool {
     r.git
         .raw(&["merge-base", "--is-ancestor", branch, &format!("refs/heads/{target}")])

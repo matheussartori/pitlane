@@ -69,6 +69,33 @@ pub fn ensure_branch(rr: &Repo, branch: &str, from: Option<&str>) -> Result<Path
     Ok(actions::new_lane_from(rr, branch, NewOptions { fetch: true, setup: true }, from)?.path)
 }
 
+/// Where `stage` is in related repository `rr`, to ship `branch` into it: its remote branch,
+/// else its local one. A repository that has `branch` but no `stage` yet gets the stage from its
+/// fresh base (pushed, so the merge queue finds it), unless `branch` has nothing of its own
+/// beyond that base: then there is nothing to ship from it, and `None` says so.
+pub fn stage_for(rr: &Repo, branch: &str, stage: &str) -> Result<Option<String>> {
+    if rr.remote_sha(stage)?.is_some() {
+        return Ok(Some(rr.remote_ref(stage)));
+    }
+    if rr.git.rev_parse(&format!("refs/heads/{stage}"))?.is_some() {
+        return Ok(Some(stage.to_owned()));
+    }
+    let base = rr.remote_ref(&rr.flow.flow.base);
+    if rr.git.rev_parse(&base)?.is_none() {
+        rr.fetch()?;
+    }
+    let from = if rr.git.rev_parse(&base)?.is_some() { base } else { rr.flow.flow.base.clone() };
+    let ahead = rr.git.run(&["rev-list", "--count", &format!("{from}..{branch}")])?;
+    if ahead.trim() == "0" {
+        return Ok(None);
+    }
+    rr.git
+        .run(&["push", "--quiet", &rr.flow.flow.remote, &format!("{from}:refs/heads/{stage}")])
+        .with_context(|| format!("creating {stage} in {}", rr.name))?;
+    rr.fetch()?;
+    Ok(Some(rr.remote_ref(stage)))
+}
+
 /// The run's branch in every related repository. `into` is Run all's Into branch: it is made in
 /// each repository too (from a fresh base) when missing, so the lane can start from and land in
 /// it. `direct` works in `into` itself. A repository that fails is reported and skipped.

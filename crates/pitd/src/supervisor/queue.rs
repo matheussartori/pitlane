@@ -133,13 +133,8 @@ impl Supervisor {
                 if rr.git.rev_parse(&format!("refs/heads/{branch}"))?.is_none() || self.in_line(&rr.root, branch) {
                     continue;
                 }
-                let into = if rr.remote_sha(&target)?.is_some() {
-                    rr.remote_ref(&target)
-                } else if rr.git.rev_parse(&format!("refs/heads/{target}"))?.is_some() {
-                    target.clone()
-                } else {
-                    bail!("{} has {branch} but no {target}: create {target} there first, so both repositories ship together", rr.name);
-                };
+                // Nothing of its own to ship (no stage there and nothing beyond its base): it stays out.
+                let Some(into) = pit_core::related::stage_for(&rr, branch, &target)? else { continue };
                 let ahead = rr.git.run(&["rev-list", "--count", &format!("{into}..{branch}")])?;
                 if ahead.trim() != "0" {
                     with.push(rr);
