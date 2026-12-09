@@ -29,6 +29,8 @@ impl Supervisor {
                 .filter(|c| busy.insert((r.root.clone(), c.id)))
                 .collect()
         };
+        // Read once for the batch: the same limit for every card of it.
+        let (limit, told) = self.ask_limit();
         let mut tasks = Vec::new();
         for card in todo {
             let (gate, me, root, choice, model) = (
@@ -38,7 +40,7 @@ impl Supervisor {
                 choice.clone(),
                 model.clone(),
             );
-            let prompt = pit_core::analyze::prompt(&r, &card, &batch);
+            let prompt = format!("{}{told}", pit_core::analyze::prompt(&r, &card, &batch));
             tasks.push(tokio::spawn(async move {
                 let _busy = Release(&me.analysing, (root.clone(), card.id));
                 let _slot = gate.acquire().await;
@@ -65,7 +67,7 @@ impl Supervisor {
                         found.push(rel);
                     }
                 }
-                pit_core::analyze::record(&r, id, a)?;
+                pit_core::analyze::record(&r, id, a, limit)?;
                 Ok((q, n, cost))
             }) {
                 Ok((q, n, cost)) => serde_json::json!({ "card": id, "questions": q, "notes": n, "cost_usd": cost }),

@@ -30,6 +30,16 @@ pub(super) enum Settled {
 }
 
 impl Supervisor {
+    /// How many questions an analysis may put to the person, and what the analyst is told of it.
+    /// Here, as many as a run may ask; away, one at most, and only one that would throw the work
+    /// away if guessed wrong. The rest go with their recommendation, as an assumption on the card.
+    pub(super) fn ask_limit(&self) -> (usize, String) {
+        let here = self.presence.effective(self.perf.config().away_minutes) == Mode::Here;
+        let n = if here { self.presence.config().per_run.max(1) as usize } else { 1 };
+        let who = if here { "The person is here" } else { "The person is away" };
+        (n, format!("\n\n{who}: ask {n} question(s) at most, the one(s) that matter most first; anything past that is decided by its recommendation.\n"))
+    }
+
     /// What the run's `ask` tool answers: the person's answer, or what to do without one.
     pub async fn consult(&self, run: &str, q: NewQuestion, costly: bool) -> String {
         self.settle_call(run, q, costly).await.0

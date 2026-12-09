@@ -146,6 +146,11 @@ pub(super) fn prepare(
                 &format!("{}{}-{}", r.flow.run.branch_prefix, c.id, cards::slug(&c.title)),
             )?;
             let from = into.filter(|t| !r.flow.flow.is_trunk(t));
+            // Where it lands is the card's before anything can fail (a fetch with the network
+            // down, say): a retry then still starts from it, never from the trunk.
+            if into.is_some() && c.target.as_deref() != into {
+                cards::update(&r, card, CardPatch { target: Some(into.map(str::to_owned)), ..Default::default() })?;
+            }
             if let Some(f) = from {
                 ensure_into(&r, f, &note)?;
             }
@@ -183,14 +188,25 @@ pub(super) fn prepare(
     let worktree = if r.git.rev_parse(&format!("refs/heads/{branch}"))?.is_some() {
         actions::ensure_worktree(&r, &branch)?
     } else {
-        note(format!("Checking out {branch} from {}", r.flow.flow.remote));
-        actions::new_lane(
+        // The lane went (it landed, and was dropped) and the card is worked again: it comes back
+        // from the remote when it is there, else from the branch it lands in, which holds its
+        // earlier work; from the trunk only when it lands there.
+        let from = c.target.as_deref().or(into).filter(|t| !r.flow.flow.is_trunk(t) && *t != branch);
+        match from {
+            Some(f) => {
+                ensure_into(&r, f, &note)?;
+                note(format!("Checking out {branch} from {}, else from {f}", r.flow.flow.remote));
+            }
+            None => note(format!("Checking out {branch} from {}", r.flow.flow.remote)),
+        }
+        actions::new_lane_from(
             &r,
             &branch,
             NewOptions {
                 fetch: true,
                 setup: true,
             },
+            from,
         )?
         .path
     };

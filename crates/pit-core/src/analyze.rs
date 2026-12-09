@@ -10,17 +10,18 @@ use crate::Repo;
 use crate::cards::{self, Card, NewQuestion};
 
 pub const RULES: &str = "You are Pitlane's analyst. You do not change anything: you read one card's spec and the \
-repository, and prepare the card so another session can work it without stopping. This is the time to ask: \
-once they press Run they may walk away, and then a run takes its own recommendation on anything left open and stops \
-only for what it cannot do or what would be costly to undo, so ask now everything that would otherwise stop a run \
-or be decided without them (where scope ends, whether related parts are in or out, which behaviour, which of several places \
-to change). Never ask how the work gets done or lands (worktrees, branches, commits, pushing, merging, tests): \
-Pitlane and the run decide that. Ask only what the code and the \
-spec cannot answer and what would change the work (scope, behaviour, a choice between real alternatives); never \
-ask what you can find out by reading. Each question gets two to four options, the one you recommend, and a context the person can answer from \
-without opening the card (they read the questions one after another, away from the spec). Notes say \
+repository, and prepare the card so another session can work it without stopping. Questions cost the person: every one waits \
+on them, and a batch of cards adds up fast, so most cards need none. Ask only when a wrong guess would throw the \
+run's work away or be costly to undo, and the spec and the code cannot settle it (which of two behaviours the person \
+wants, where scope ends when the spec truly leaves it open). Anything with a sensible default is not a question: \
+decide it and write the decision as a note that starts with \"Assumed:\", so the run follows it and the person \
+sees it and can change it later. Never ask how the work gets done or lands (worktrees, branches, commits, pushing, \
+merging, tests): Pitlane and the run decide that. Never ask what you can find out by reading, what the spec already \
+says, or to confirm what you would recommend anyway. Each question gets two to four options, the one you recommend, \
+and a context the person can answer from without opening the card (they read the questions one after another, away \
+from the spec). Notes say \
 what you found that the working session needs: where the code is (paths and symbols), how it fits together, \
-risks, and how to verify. Keep each note short and specific. If the card is clear and small, return no questions. \
+risks, and how to verify. Keep each note short and specific. If the card is clear enough to start, return no questions. \
 You also say how this card sits among the other cards of the same batch, because they run in parallel on branches \
 of their own: `after` lists the cards whose work this one needs in place first (it builds on them, or would \
 conflict with them badly enough that it must start from their result); `areas` names the shared parts of the code \
@@ -111,7 +112,8 @@ it helps, the repository, and say whether the work can go on. Ask again only wha
 leave open and would stop the work (scope, behaviour, a choice between real alternatives); never ask something \
 already answered, how the work gets done or lands, or what you can find out by reading. Each question gets two to four \
 options, the one you recommend, and a context the person can answer from without opening the card. Return no \
-questions when the work can go on, which is the usual case. Notes only for what is new and the session will need \
+questions when the work can go on, which is the usual case; anything with a sensible default is a note that \
+starts with \"Assumed:\", not a question. Notes only for what is new and the session will need \
 (an answer that changes where to look, say); usually none.";
 
 pub const TRIAGE_RULES: &str = "You are Pitlane's analyst. You do not change anything. The session working this \
@@ -148,11 +150,12 @@ fn push_why(p: &mut String, card: &Card) {
 }
 
 /// Writes a recheck on the card: its notes, and any question still open. True when nothing is.
-pub fn record_recheck(repo: &Repo, id: u32, a: Analysis) -> Result<bool> {
+/// `limit`: questions the person is asked at most (see [`keep_questions`]).
+pub fn record_recheck(repo: &Repo, id: u32, a: Analysis, limit: usize) -> Result<bool> {
     for n in a.notes.iter().filter(|n| !n.trim().is_empty()) {
         cards::note(repo, id, "claude", n)?;
     }
-    let qs: Vec<NewQuestion> = a.questions.into_iter().filter(|q| !q.text.trim().is_empty()).map(NewQuestion::sound).collect();
+    let qs = keep_questions(repo, id, a.questions, limit)?;
     let clear = qs.is_empty();
     if !clear {
         cards::ask(repo, id, qs)?;
@@ -248,11 +251,31 @@ fn structured<T: serde::de::DeserializeOwned>(stdout: &str, what: &str) -> Resul
 }
 
 /// Writes the analysis on the card: its notes, its questions, and the mark that it was analysed.
-pub fn record(repo: &Repo, id: u32, a: Analysis) -> Result<Card> {
+/// The questions worth the person's time, the first `limit` the analyst gave (it lists the ones
+/// that matter most first). The rest go with their recommendation, written on the card as an
+/// assumption the run follows and the person can still change.
+pub fn keep_questions(repo: &Repo, id: u32, questions: Vec<NewQuestion>, limit: usize) -> Result<Vec<NewQuestion>> {
+    let mut qs: Vec<NewQuestion> = questions.into_iter().filter(|q| !q.text.trim().is_empty()).map(NewQuestion::sound).collect();
+    for q in qs.split_off(limit.min(qs.len())) {
+        cards::note(repo, id, "pitlane", &assumed(&q))?;
+    }
+    Ok(qs)
+}
+
+fn assumed(q: &NewQuestion) -> String {
+    let pick = q.recommended.and_then(|i| q.options.get(i)).or(q.options.first());
+    match pick {
+        Some(o) => format!("Assumed: {} → {o} (the recommendation, taken without asking)", q.text.trim()),
+        None => format!("Assumed: {} (left to the run, without asking)", q.text.trim()),
+    }
+}
+
+/// `limit`: questions the person is asked at most (see [`keep_questions`]).
+pub fn record(repo: &Repo, id: u32, a: Analysis, limit: usize) -> Result<Card> {
     for n in a.notes.iter().filter(|n| !n.trim().is_empty()) {
         cards::note(repo, id, "claude", n)?;
     }
-    let qs: Vec<NewQuestion> = a.questions.into_iter().filter(|q| !q.text.trim().is_empty()).map(NewQuestion::sound).collect();
+    let qs = keep_questions(repo, id, a.questions, limit)?;
     if !qs.is_empty() {
         cards::ask(repo, id, qs)?;
     }

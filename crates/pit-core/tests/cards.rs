@@ -555,12 +555,12 @@ fn a_card_worked_over_several_runs_sets_its_own_rounds() {
         ..Default::default()
     };
     let a = pit_core::analyze::Analysis { rounds: Some(rounds()), ..Default::default() };
-    let c = pit_core::analyze::record(&r, c.id, a).unwrap();
+    let c = pit_core::analyze::record(&r, c.id, a, 3).unwrap();
     let q = c.questions.iter().find(|q| q.sets.as_deref() == Some("rounds")).expect("asked as the rounds question");
     assert_eq!(c.max_rounds(3), 3, "unanswered, the default stands");
     let qid = q.id;
     // Analysed again: asked once, never twice.
-    let c = pit_core::analyze::record(&r, c.id, pit_core::analyze::Analysis { rounds: Some(rounds()), ..Default::default() }).unwrap();
+    let c = pit_core::analyze::record(&r, c.id, pit_core::analyze::Analysis { rounds: Some(rounds()), ..Default::default() }, 3).unwrap();
     assert_eq!(c.questions.iter().filter(|q| q.sets.is_some()).count(), 1);
     cards::answer(&r, c.id, qid, "5").unwrap();
     assert_eq!(cards::get(&r, c.id).unwrap().max_rounds(3), 5);
@@ -569,6 +569,25 @@ fn a_card_worked_over_several_runs_sets_its_own_rounds() {
     assert_eq!(cards::get(&r, c.id).unwrap().max_rounds(3), cards::MAX_ROUNDS_CAP);
     // A card that did not ask for several runs is never asked.
     let plain = cards::add(&r, NewCard { title: "Copiar link".into(), ..Default::default() }).unwrap();
-    let plain = pit_core::analyze::record(&r, plain.id, pit_core::analyze::Analysis::default()).unwrap();
+    let plain = pit_core::analyze::record(&r, plain.id, pit_core::analyze::Analysis::default(), 3).unwrap();
     assert!(plain.questions.is_empty());
+}
+
+#[test]
+fn an_analysis_asks_at_most_its_limit_and_assumes_the_rest() {
+    let (_t, r) = repo();
+    let c = cards::add(&r, NewCard { title: "Tela de pulo".into(), ..Default::default() }).unwrap();
+    let q = |text: &str| NewQuestion {
+        text: text.into(),
+        options: vec!["A".into(), "B".into()],
+        recommended: Some(1),
+        ..Default::default()
+    };
+    let a = pit_core::analyze::Analysis { questions: vec![q("Primeira?"), q("Segunda?"), q("Terceira?")], ..Default::default() };
+    let c = pit_core::analyze::record(&r, c.id, a, 1).unwrap();
+    assert_eq!(c.questions.len(), 1, "one asked");
+    assert_eq!(c.questions[0].text, "Primeira?", "the first, which matters most");
+    let assumed: Vec<_> = c.notes.iter().filter(|n| n.text.starts_with("Assumed:")).collect();
+    assert_eq!(assumed.len(), 2, "the rest go with their recommendation");
+    assert!(assumed[0].text.contains("Segunda? → B"));
 }

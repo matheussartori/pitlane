@@ -60,6 +60,16 @@ impl Supervisor {
         // the Backlog yourself has left Run all.
         opts.autopilot |= c.state == CardState::Queued
             || (c.state != CardState::Ready && self.latest_run(&r.root, card).is_some_and(|m| m.autopilot));
+        // A card aimed at the branch of a Run all still open is that Run all's, however it is
+        // started again (reopened by a review, asked for changes, retried after a failure): it
+        // lands there by itself, its fix rounds and conflicts are its agent's, and a lane made
+        // again starts from that branch, never from the trunk.
+        if let Some(t) = open_delivery_branch(&self.cfg.home, &r.root, c.target.as_deref()) {
+            opts.autopilot = true;
+            if opts.into.is_none() && !opts.direct {
+                opts.into = Some(t);
+            }
+        }
         let mut resume = resume;
         // A card stopped mid-work picks its session up where it was left: the agent keeps all it
         // did and said. Unless the person starts over, or the session is gone.
@@ -602,4 +612,13 @@ impl Supervisor {
         self.end_session(id, RunState::Stopped, None, |_| {});
         Ok(true)
     }
+}
+
+/// `target`, when it is the branch of a Run all (a delivery) of `root` that is still open.
+pub(super) fn open_delivery_branch(home: &Path, root: &Path, target: Option<&str>) -> Option<String> {
+    let t = target.filter(|t| !t.trim().is_empty())?;
+    pit_core::delivery::of_repo(home, root)
+        .iter()
+        .any(|d| d.closed_at.is_none() && d.branch == t)
+        .then(|| t.to_owned())
 }

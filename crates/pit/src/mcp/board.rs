@@ -80,7 +80,8 @@ pub(super) fn tools() -> Value {
                 "title": { "type": "string" },
                 "body": { "type": "string" },
                 "tags": { "type": "array", "items": { "type": "string" } },
-                "questions": { "type": "array", "items": question_schema() }
+                "questions": { "type": "array", "items": question_schema() },
+                "into": { "type": "string", "description": "Branch the card's work lands in. Left out: the branch of the Run all in progress, if one is open; \"\" for the repository's own flow." }
             }, "required": ["title"] }
         },
         {
@@ -212,10 +213,18 @@ pub(super) fn call(name: &str, args: &Value, dir: &Path) -> Result<Value> {
         }
         "add_card" => {
             let title = str_arg("title").context("title is required")?;
-            let card = cards::add(
+            let mut card = cards::add(
                 &repo,
                 NewCard { title, body: str_arg("body").unwrap_or_default(), tags: tags().unwrap_or_default(), questions: questions()? },
             )?;
+            // A card made while a Run all is open lands where that Run all lands, unless told otherwise.
+            let into = match str_arg("into") {
+                Some(i) => Some(i.trim().to_owned()).filter(|i| !i.is_empty()),
+                None => open_run_all(&repo),
+            };
+            if into.is_some() {
+                card = cards::update(&repo, card.id, CardPatch { target: Some(into), ..Default::default() })?;
+            }
             pit_core::runs::Client::describe_if_up(&pit_core::default_homes().1, &repo.root, card.id);
             card_json(&card)
         }
@@ -252,7 +261,17 @@ pub(super) fn call(name: &str, args: &Value, dir: &Path) -> Result<Value> {
                     if matches!(card.state, CardState::Running | CardState::Verifying) {
                         bail!("card #{id} is running; stop it or move it in Pitlane");
                     }
-                    cards::move_rule(&card, to, false, None)?.patch
+                    // Sent back (reopened by a review) while its Run all is open: it goes back to
+                    // that Run all's queue, which works it again by itself. Only a card with
+                    // questions still open waits in the Backlog for the person.
+                    let back_to_batch = to == MoveTo::Backlog
+                        && card.open_questions() == 0
+                        && card.target.is_some()
+                        && card.target == open_run_all(&repo);
+                    match back_to_batch.then(|| cards::move_rule(&card, MoveTo::Queue, false, None)) {
+                        Some(Ok(m)) => m.patch,
+                        _ => cards::move_rule(&card, to, false, None)?.patch,
+                    }
                 }
             };
             let patch = CardPatch {
@@ -358,4 +377,14 @@ mod tests {
         let unknown = rpc(&dir, 8, "resources/list", json!({}));
         assert_eq!(unknown["error"]["code"], -32601);
     }
+}
+
+/// The branch of the one Run all (delivery) still open in this repository, if there is exactly one.
+fn open_run_all(repo: &pit_core::Repo) -> Option<String> {
+    let open: Vec<String> = pit_core::delivery::of_repo(&pit_core::default_homes().1, &repo.root)
+        .into_iter()
+        .filter(|d| d.closed_at.is_none())
+        .map(|d| d.branch)
+        .collect();
+    (open.len() == 1).then(|| open.into_iter().next()).flatten()
 }

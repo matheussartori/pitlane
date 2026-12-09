@@ -58,12 +58,14 @@ impl Supervisor {
             let out = async {
                 let choice = me.side_choice(&r.root)?;
                 let _slot = me.analysis_gate.acquire().await;
+                let (limit, told) = me.ask_limit();
                 let (prompt, rules) = match kind {
                     Reading::Recheck => (pit_core::analyze::recheck_prompt(&r, &card), pit_core::analyze::RECHECK_RULES),
                     Reading::Triage => (pit_core::analyze::triage_prompt(&r, &card), pit_core::analyze::TRIAGE_RULES),
                 };
+                let prompt = format!("{prompt}{told}");
                 let (a, _) = me.analyst(&r.root, &card, &prompt, rules, choice.as_ref(), r.flow.run.model.as_deref()).await?;
-                pit_core::analyze::record_recheck(&r, id, a)
+                pit_core::analyze::record_recheck(&r, id, a, limit)
             }
             .await;
             // Moved by hand meanwhile: what it is now stands.
