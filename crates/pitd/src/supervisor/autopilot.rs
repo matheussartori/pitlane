@@ -13,6 +13,9 @@ use super::verify::fix_request;
 /// Times a run that ran out of turns goes on in the same session.
 const MAX_EXTENSIONS: u32 = 2;
 
+/// Stages in a row a card that keeps handing off part of its work runs by itself before it waits.
+const MAX_STAGES: usize = 8;
+
 /// The run stopped at its turn limit without a handoff.
 pub(super) fn out_of_turns(m: &RunMeta, max_turns: u32) -> bool {
     m.handoff.is_none() && m.turns.is_some_and(|t| t + 1 >= max_turns)
@@ -154,9 +157,11 @@ impl Supervisor {
     }
 
     /// A Run all card whose work landed, but whose agent said more is needed (a partial handoff):
-    /// it is not done. It goes back to the queue with what is left on it, where the batch (or
-    /// the next one) works it again, instead of closing with part of its spec undone.
-    pub(super) fn reopen_unfinished(&self, repo: &Path, card: u32) {
+    /// it is not done. Its next stage starts at once, by itself, with what is left on the card;
+    /// nobody has to open it and press Run. Only when it cannot start (no account free, say) does
+    /// it go back to the queue, where the batch takes it; and past `MAX_STAGES` stages in a row it
+    /// waits for you, so a card that never finishes does not run forever.
+    pub(super) fn reopen_unfinished(self: &Arc<Self>, repo: &Path, card: u32) {
         let Ok(r) = self.repo(repo) else {
             return;
         };
@@ -190,6 +195,28 @@ impl Supervisor {
             );
             return;
         }
+        let stages = self
+            .list(Some(&r.root))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|m| m.card == card && m.kind == pit_core::runs::SessionKind::Run && m.state != RunState::Running)
+            .take_while(unfinished)
+            .count();
+        if stages >= MAX_STAGES {
+            let text = format!("Run {} landed what it did and said more is needed, {stages} stages in a row: the card waits for you to look at what is left.", last.id);
+            let _ = cards::update(
+                &r,
+                card,
+                CardPatch {
+                    state: Some(CardState::Blocked),
+                    blocked: Some(cards::Block::new(cards::BlockReason::Stuck, text.clone(), Some(last.id.clone()))),
+                    ..Default::default()
+                },
+            );
+            let _ = cards::note(&r, card, "pitlane", &text);
+            return;
+        }
+        // Never Done meanwhile: in the queue until the next stage's agent is up.
         let _ = cards::update(
             &r,
             card,
@@ -198,15 +225,32 @@ impl Supervisor {
                 ..Default::default()
             },
         );
-        let _ = cards::note(
-            &r,
-            card,
-            "pitlane",
-            &format!(
-                "Run {} landed what it did and said more is needed, so this card is not done: it is back in the queue for what is left (see the note above).",
-                last.id
-            ),
-        );
+        let into = super::run::open_delivery_branch(&self.cfg.home, &r.root, cards::get(&r, card).ok().and_then(|c| c.target).as_deref());
+        let opts = StartOpts { autopilot: true, into, ..Default::default() };
+        match self.start(r.root.clone(), card, None, opts) {
+            Ok(n) => {
+                let _ = cards::note(
+                    &r,
+                    card,
+                    "pitlane",
+                    &format!(
+                        "Run {} landed what it did and said more is needed, so this card is not done: run {} goes on with what is left (see the note above).",
+                        last.id, n.id
+                    ),
+                );
+            }
+            Err(e) => {
+                let _ = cards::note(
+                    &r,
+                    card,
+                    "pitlane",
+                    &format!(
+                        "Run {} landed what it did and said more is needed, so this card is not done. Its next stage could not start now ({e:#}): it is back in the queue for what is left.",
+                        last.id
+                    ),
+                );
+            }
+        }
     }
 
     /// A Run all card whose lane conflicts with its Into branch: its agent brings the branch in and

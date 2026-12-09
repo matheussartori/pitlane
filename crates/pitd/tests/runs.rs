@@ -1549,12 +1549,12 @@ async fn run_all_does_not_close_a_card_that_says_more_is_needed() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(reopened, "the card was told it is not done");
-    assert_eq!(
-        card_state(&fx, id).0,
-        CardState::Queued,
-        "back in the queue, not done"
-    );
+    assert_ne!(card_state(&fx, id).0, CardState::Done, "not done");
     let c = cards::get(&r, id).unwrap();
+    assert!(
+        c.notes.iter().any(|n| n.text.contains("goes on with what is left")),
+        "its next stage starts by itself, nobody presses Run"
+    );
     assert!(
         c.notes
             .iter()
@@ -1569,7 +1569,10 @@ async fn run_all_does_not_close_a_card_that_says_more_is_needed() {
         .status()
         .unwrap();
     assert!(merged.success(), "the stage it finished landed");
-    assert!(s.list(None).unwrap().iter().all(|m| !m.state.is_live()));
+    assert!(
+        s.list(None).unwrap().iter().filter(|m| m.card == id).count() >= 2,
+        "a second stage was started by Pitlane"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
