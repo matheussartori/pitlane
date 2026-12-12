@@ -249,7 +249,8 @@ fn shipped(repo: &Repo, r: &Report, d: &Delivery) -> Option<String> {
 /// from every repository of the project and none of its rounds or cards is still at work. There
 /// is nothing left to send or conclude, so it concludes by itself instead of showing empty counts.
 fn merged_outside(repo: &Repo, r: &Report, d: &Delivery) -> bool {
-    let idle = d.rounds.iter().all(|x| x.ended_at.is_some())
+    // Only the last round can still be going: one left open under a later round was cut short.
+    let idle = d.rounds.last().is_none_or(|x| x.ended_at.is_some())
         && !r.cards.iter().any(|c| matches!(c.state.as_str(), "queued" | "running" | "verifying"));
     idle && project(repo).iter().all(|rr| tip_of(rr, &d.branch).is_none())
 }
@@ -363,6 +364,10 @@ pub fn begin(repo: &Repo, pitlane_home: &Path, branch: &str, direct: bool, instr
     r.direct = direct;
     r.instructions = instructions.trim().to_owned();
     // The cards it takes are the delivery's from now on (a card another delivery had comes here).
+    // A round still open was cut short (the app closed mid Run all): it is over now.
+    for x in d.rounds.iter_mut().filter(|x| x.ended_at.is_none()) {
+        x.ended_at = Some(now);
+    }
     d.rounds.push(Round { started_at: now.saturating_sub(5), ended_at: None, cards: ids.to_vec() });
     report::save(pitlane_home, &r)?;
     store(pitlane_home, &d)?;

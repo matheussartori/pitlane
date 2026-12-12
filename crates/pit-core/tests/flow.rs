@@ -671,6 +671,9 @@ fn a_delivery_merged_and_cleaned_outside_pitlane_concludes_by_itself() {
     let c = cards::add(&repo, NewCard { title: "x".into(), ..Default::default() }).unwrap();
     cards::update(&repo, c.id, CardPatch { target: Some(Some("feat/x".into())), state: Some(CardState::Done), ..Default::default() }).unwrap();
     let r = delivery::begin(&repo, &ph, "feat/x", false, "", &[c.id]).unwrap();
+    // A first Run all cut short (the app closed) and a second one that finished.
+    let again = delivery::begin(&repo, &ph, "feat/x", false, "", &[c.id]).unwrap();
+    assert_eq!(again.id, r.id);
     delivery::end_round(&repo, &ph, &r.id, &[c.id]).unwrap();
     let open = |id: &str| delivery::list(&repo, &ph).into_iter().find(|x| x.id == id).unwrap().delivery.unwrap();
     assert!(open(&r.id).closed_at.is_none());
