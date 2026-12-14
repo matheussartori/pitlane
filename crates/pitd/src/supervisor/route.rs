@@ -14,8 +14,10 @@ use super::card::{block_card, checkpoint};
 use super::{NEEDS_API_KEY, StartOpts, Supervisor, home_dir};
 
 impl Supervisor {
-    /// Usage per account, in percent, from the last events seen.
+    /// Usage per account, in percent, from the last events seen. A window that has reset since
+    /// says nothing any more.
     fn usage(&self) -> HashMap<String, Usage> {
+        let now = pit_core::time::now_secs();
         self.quota
             .lock()
             .unwrap()
@@ -23,7 +25,9 @@ impl Supervisor {
             .map(|(acct, evs)| {
                 let mut u = Usage::default();
                 for e in evs {
-                    if let RunEvent::Quota { window, used, .. } = e {
+                    if let RunEvent::Quota { window, used, resets_at } = e
+                        && (*resets_at == 0 || *resets_at > now)
+                    {
                         match window.as_str() {
                             "five_hour" => u.five_hour = Some(used * 100.0),
                             "seven_day" => u.seven_day = Some(used * 100.0),

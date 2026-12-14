@@ -1080,8 +1080,8 @@ if [ "$1" = "-p" ] && [ -f {flag} ]; then
   IFS= read -r line
   echo '{{"type":"system","subtype":"init","session_id":"s-lim","model":"fake-model"}}'
   echo partial > partial.txt
-  echo '{{"type":"rate_limit_event","rate_limit_info":{{"status":"rejected","rateLimitType":"five_hour","resetsAt":99,"unifiedWindows":{{"five_hour":{{"utilization":1.0,"resetsAt":99}}}}}}}}'
-  echo '{{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Claude AI usage limit reached|99","num_turns":2,"duration_ms":50,"total_cost_usd":0.03,"usage":{{}}}}'
+  echo '{{"type":"rate_limit_event","rate_limit_info":{{"status":"rejected","rateLimitType":"five_hour","resetsAt":4102444800,"unifiedWindows":{{"five_hour":{{"utilization":1.0,"resetsAt":4102444800}}}}}}}}'
+  echo '{{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Claude AI usage limit reached|4102444800","num_turns":2,"duration_ms":50,"total_cost_usd":0.03,"usage":{{}}}}'
   cat > /dev/null
   exit 1
 fi
@@ -1139,7 +1139,7 @@ exec {fake} "$@"
         end.error
     );
     assert_eq!(end.next.as_deref(), Some("haiku on api"));
-    assert_eq!(end.resets_at, Some(99));
+    assert_eq!(end.resets_at, Some(4102444800));
     assert_eq!(
         card_state(&fx, id).0,
         CardState::Blocked,

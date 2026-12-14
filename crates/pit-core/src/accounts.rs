@@ -491,15 +491,29 @@ pub struct Situation<'a> {
 }
 
 /// The first option of the route that can run now. Every option passed over says why.
+///
+/// `switch_at` only moves work on to a later option that runs without asking: it never stops
+/// work on its own. When every other option is out, the first one passed over for its usage alone
+/// runs anyway, until Claude itself says the limit is hit (then the account is in `skip`).
 pub fn pick(choices: &[Choice], switch_at: &SwitchAt, s: &Situation) -> Pick {
     let mut passed: Vec<String> = Vec::new();
+    let mut near: Option<(&Choice, String)> = None;
     for c in choices {
         let why_not = if s.skip.contains(&c.account) {
             Some(format!("{} hit its usage limit", c.account))
         } else if !(s.logged_in)(c) {
             Some(format!("{} is not signed in (pit account login {})", c.account, c.account))
         } else if let Some(u) = s.usage.get(&c.account).and_then(|u| over(u, switch_at)) {
-            Some(format!("{} is at {u}", c.account))
+            let why = format!("{} is at {u}", c.account);
+            let free = !s.max_parallel.get(&c.account).is_some_and(|max| s.running.get(&c.account).copied().unwrap_or(0) >= *max as usize);
+            // At 100% Claude itself refused: that is its limit, not a threshold of Pitlane's.
+            let refused = |p: Option<f64>| p.is_some_and(|p| p >= 100.0);
+            let u = s.usage.get(&c.account);
+            let open = !u.is_some_and(|u| refused(u.five_hour) || refused(u.seven_day));
+            if near.is_none() && free && open && !c.kind.is_api_key() {
+                near = Some((c, why.clone()));
+            }
+            Some(why)
         } else if let (Some(max), n) = (s.max_parallel.get(&c.account), s.running.get(&c.account).copied().unwrap_or(0))
             && n >= *max as usize
         {
@@ -517,9 +531,15 @@ pub fn pick(choices: &[Choice], switch_at: &SwitchAt, s: &Situation) -> Pick {
             format!("{}: {}", c.label(), passed.join("; "))
         };
         if c.kind.is_api_key() && !s.allow_api_key {
+            if let Some((n, why)) = near {
+                return Pick::Run { choice: n.clone(), reason: format!("{}: {why}, and the next option is paid per token; it goes on until Claude says the limit is hit", n.label()) };
+            }
             return Pick::NeedsApiKey { choice: c.clone(), reason };
         }
         return Pick::Run { choice: c.clone(), reason };
+    }
+    if let Some((n, why)) = near {
+        return Pick::Run { choice: n.clone(), reason: format!("{}: {why}, and nothing else in the route can run; it goes on until Claude says the limit is hit", n.label()) };
     }
     Pick::Nothing {
         reason: if passed.is_empty() { "the route has no options".into() } else { format!("nothing in the route can run now: {}", passed.join("; ")) },
@@ -686,14 +706,19 @@ prefer = ["opus@repo", "sonnet@repo", "opus@api"]
 
         usage.insert("default".into(), Usage { five_hour: Some(93.0), seven_day: Some(40.0) });
         let p = pick(&c, &at, &Situation { usage: &usage, running: &none, max_parallel: &maxp, logged_in: &yes, allow_api_key: false, skip: &[] });
+        // Near the limit with only the API key after it: it goes on, until Claude says the limit is hit.
         match p {
-            Pick::NeedsApiKey { choice, reason } => {
-                assert_eq!(choice.account, "api");
-                assert!(reason.contains("93% of its 5-hour window"), "{reason}");
+            Pick::Run { choice, reason } => {
+                assert_eq!(choice.account, "default");
+                assert!(reason.contains("93% of its 5-hour window") && reason.contains("until Claude"), "{reason}");
             }
             other => panic!("{other:?}"),
         }
-        assert!(matches!(pick(&c, &at, &Situation { usage: &usage, running: &none, max_parallel: &maxp, logged_in: &yes, allow_api_key: true, skip: &[] }), Pick::Run { .. }));
+        // With your yes to the API key, the route moves on to it.
+        assert!(matches!(pick(&c, &at, &Situation { usage: &usage, running: &none, max_parallel: &maxp, logged_in: &yes, allow_api_key: true, skip: &[] }), Pick::Run { choice, .. } if choice.account == "api"));
+        // Even past every threshold, nothing in Pitlane stops it.
+        usage.insert("default".into(), Usage { five_hour: Some(99.0), seven_day: Some(99.0) });
+        assert!(matches!(pick(&c, &at, &Situation { usage: &usage, running: &none, max_parallel: &maxp, logged_in: &yes, allow_api_key: false, skip: &[] }), Pick::Run { choice, .. } if choice.account == "default"));
 
         let skipped = pick(&c, &at, &Situation { usage: &HashMap::new(), running: &none, max_parallel: &maxp, logged_in: &yes, allow_api_key: false, skip: &["default".into()] });
         assert!(matches!(skipped, Pick::NeedsApiKey { .. }));
