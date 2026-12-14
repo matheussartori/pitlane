@@ -228,6 +228,12 @@ pub struct RunCfg {
     /// Give agents a headless browser (Playwright's MCP server) to open what they change and take
     /// screenshots, shown in the run. Off by default: it starts Chrome and fetches the server with npx.
     pub browser: bool,
+    /// When a run gets Claude in Chrome (your own Chrome, with your sign-ins): `card` (the
+    /// default) only for a card the analysis says must look at the screen, `always`, or `never`.
+    pub chrome: String,
+    /// MCP servers of yours (from your Claude Code, by name) that this repository's sessions
+    /// also get. Sessions get only Pitlane's servers and the repository's `.mcp.json` otherwise.
+    pub mcp: Vec<String>,
     /// Run the agent's commands in Claude Code's sandbox (on by default; not under Run all): they
     /// write only to the worktree, the git repository and the usual package caches, and reach no
     /// local socket, Pitlane's included. Codex and Antigravity (`agy`) work inside it too.
@@ -241,7 +247,7 @@ pub struct RunCfg {
 
 impl Default for RunCfg {
     fn default() -> Self {
-        Self { allow: Vec::new(), max_turns: 150, model: None, branch_prefix: "feat/".into(), brief: true, permission_mode: "auto".into(), browser: false, sandbox: true, write: Vec::new(), ask_unsandboxed: false }
+        Self { allow: Vec::new(), max_turns: 150, model: None, branch_prefix: "feat/".into(), brief: true, permission_mode: "auto".into(), browser: false, chrome: "card".into(), mcp: Vec::new(), sandbox: true, write: Vec::new(), ask_unsandboxed: false }
     }
 }
 
@@ -377,6 +383,8 @@ branch_prefix = "feat/"     # a card without a lane runs on feat/<id>-<slug>
 brief = true                # tell the agent where to look, from Pitlane's index of the repository
 permission_mode = "auto"    # Claude Code's mode for every session: auto (asks rarely), acceptEdits or default
 browser = false             # a headless browser for agents: they open what they change and screenshot it
+chrome = "card"             # your Chrome for agents: card (when the analysis says it must look), always or never
+mcp = []                    # your own MCP servers these sessions also get, by name, e.g. ["blender"]
 sandbox = true              # agents' commands write only to the worktree, the repository and package caches
 write = []                  # more folders agents' commands may write to, e.g. ["~/.config/mytool"]
 ask_unsandboxed = false     # true: an agent may ask you to run a command outside the sandbox

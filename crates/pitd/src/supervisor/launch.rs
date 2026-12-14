@@ -90,9 +90,11 @@ impl Supervisor {
     ) -> Result<Command> {
         let session = self.get(id)?.session_id;
         let mut cmd = stream_json(&self.cfg.claude_bin);
-        // Claude in Chrome on from the start: a run that needs the browser finds it there,
-        // and one that never touches it pays nothing.
-        cmd.arg("--chrome");
+        // Claude in Chrome (your own Chrome) only for a card that must look at the screen, or
+        // where the repository asks for it always: Claude Code in -p finds Chrome only with it.
+        if prep.chrome {
+            cmd.arg("--chrome");
+        }
         if resuming {
             cmd.args(["--resume", &session]);
         } else {
@@ -151,6 +153,11 @@ impl Supervisor {
             let e = e.clone();
             self.update(id, move |m| m.effort = Some(e));
         }
+        // Paid per token, the cache lasts 5 minutes unless asked: a fix round after the judge, or
+        // a run paused by Performance, would read the whole conversation again at full price.
+        if choice.kind.is_api_key() {
+            cmd.env("CLAUDE_CODE_PROMPT_CACHE_TTL", "1h");
+        }
         // The account: its own Claude Code directory, where you signed in. Pitlane only points at it.
         if let Some(dir) = &choice.config_dir {
             fs::create_dir_all(dir)?;
@@ -180,11 +187,15 @@ impl Supervisor {
             if prep.browser {
                 mcp["mcpServers"]["browser"] = browser_server();
             }
+            add_project_servers(&mut mcp, &prep.worktree, repo, &prep.mcp, choice.config_dir.as_deref());
             ask_through_pitlane(&mut cmd, &mcp);
         }
         cmd.current_dir(&prep.worktree)
             // Tells the board tools (`pit mcp`) they serve an agent working a card.
             .env("PITLANE_RUN", id)
+            // What a run learns goes on its card and in the project's decisions, not into Claude
+            // Code's own memory, which would leak into other sessions, yours included.
+            .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
             .env_remove("CLAUDECODE")
             .env_remove("CLAUDE_CODE_CHILD_SESSION")
             // Performance may pause a session for a while: a request that went quiet then is
@@ -243,6 +254,8 @@ impl Supervisor {
                 mcp["mcpServers"]["pitlane"] =
                     serde_json::json!({ "command": pit, "args": ["mcp"] });
             }
+            let yours = self.repo(&side.repo).map(|r| r.flow.run.mcp.clone()).unwrap_or_default();
+            add_project_servers(&mut mcp, &side.cwd, &side.repo, &yours, side.config_dir.as_deref());
             ask_through_pitlane(&mut cmd, &mcp);
         } else {
             cmd.args(["--permission-prompts", "none"]);
@@ -251,6 +264,7 @@ impl Supervisor {
             cmd.env("CLAUDE_CONFIG_DIR", dir);
         }
         cmd.current_dir(&side.cwd)
+            .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
             .env_remove("CLAUDECODE")
             .env_remove("CLAUDE_CODE_CHILD_SESSION")
             // Performance may pause a session for a while: a request that went quiet then is
@@ -286,10 +300,46 @@ fn approval_servers(pit: &Path, id: &str) -> Value {
     serde_json::json!({ "mcpServers": { "pitlane_run": { "command": pit, "args": ["mcp", "--approve", id] } } })
 }
 
-/// Gives the session the MCP servers in `mcp` and sends its permission prompts to Pitlane's
-/// approval server, which waits for a person.
+/// Adds to `mcp` the servers a session of this repository gets beside Pitlane's: the project's
+/// own (`.mcp.json` where it works), and those of yours the repository names (`[run] mcp`), from
+/// your Claude Code's configuration (only its `mcpServers`, global and for this repository; nothing
+/// about the login). Pitlane's servers keep their names.
+fn add_project_servers(mcp: &mut Value, cwd: &Path, repo: &Path, yours: &[String], config_dir: Option<&Path>) {
+    let read = |p: PathBuf| fs::read_to_string(p).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    let mut add = |name: &str, server: &Value| {
+        if mcp["mcpServers"].get(name).is_none() {
+            mcp["mcpServers"][name] = server.clone();
+        }
+    };
+    if let Some(Value::Object(servers)) = read(cwd.join(".mcp.json")).and_then(|v| v.get("mcpServers").cloned()) {
+        for (name, server) in &servers {
+            add(name, server);
+        }
+    }
+    if yours.is_empty() {
+        return;
+    }
+    let file = config_dir
+        .map(|d| d.join(".claude.json"))
+        .or_else(|| std::env::var_os("CLAUDE_CONFIG_DIR").map(|d| PathBuf::from(d).join(".claude.json")))
+        .unwrap_or_else(|| home_dir().join(".claude.json"));
+    let Some(conf) = read(file) else { return };
+    let here = repo.to_string_lossy();
+    for name in yours {
+        let server = conf
+            .pointer(&format!("/projects/{}/mcpServers/{name}", here.replace('~', "~0").replace('/', "~1")))
+            .or_else(|| conf.get("mcpServers").and_then(|s| s.get(name.as_str())));
+        if let Some(s) = server {
+            add(name, s);
+        }
+    }
+}
+
+/// Gives the session the MCP servers in `mcp`, and only those (`--strict-mcp-config`: your
+/// global servers stay out unless the repository names them), and sends its permission prompts
+/// to Pitlane's approval server, which waits for a person.
 fn ask_through_pitlane(cmd: &mut Command, mcp: &Value) {
-    cmd.args(["--mcp-config", &mcp.to_string()])
+    cmd.args(["--strict-mcp-config", "--mcp-config", &mcp.to_string()])
         .args([
             "--permission-prompts",
             "host",

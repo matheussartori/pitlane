@@ -208,6 +208,8 @@ export interface Card {
   areas?: string[];
   /** The card whose lane it is worked in (both change the same code), after that card's run. */
   joins?: number;
+  /** Its run must look at the screen: it gets Claude in Chrome (from the analysis). */
+  chrome?: boolean;
   notes?: CardNote[];
   /** Attached screenshots, by file name; Claude gets them with the spec. */
   images?: string[];
@@ -829,7 +831,7 @@ export const DEFAULT_PREFS: Prefs = {
   code_prewarm: true,
   ui_language: "system",
   agent_language: "system",
-  max_agents: 3,
+  max_agents: 7,
   adaptive_agents: true,
 };
 

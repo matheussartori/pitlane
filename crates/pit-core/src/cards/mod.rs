@@ -71,6 +71,7 @@ mod tests {
             after: Vec::new(),
             areas: Vec::new(),
             joins: None,
+            chrome: false,
             images: Vec::new(),
             summary: None,
             paused: None,

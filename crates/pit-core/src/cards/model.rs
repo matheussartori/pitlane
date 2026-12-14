@@ -329,6 +329,10 @@ pub struct Card {
     /// code, so one branch carries both, and this card's run picks up where that one's ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub joins: Option<u32>,
+    /// Its run must look at the screen (a UI, a page, something visual): it gets Claude in
+    /// Chrome when the repository leaves that to the card (from the analysis).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chrome: bool,
     /// Images attached to the card (screenshots), by file name in its images folder. Runs and the
     /// analysis get them with the spec.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

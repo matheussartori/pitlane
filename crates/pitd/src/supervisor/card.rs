@@ -23,6 +23,10 @@ pub(super) struct Prepared {
     pub(super) model: Option<String>,
     /// The repository turned the headless browser on (`[run] browser`).
     pub(super) browser: bool,
+    /// The run gets Claude in Chrome (`[run] chrome`, else the card's analysis).
+    pub(super) chrome: bool,
+    /// Your own MCP servers this repository's sessions also get (`[run] mcp`).
+    pub(super) mcp: Vec<String>,
     /// The card's images, sent with the briefing.
     pub(super) images: Vec<(&'static str, Vec<u8>)>,
     /// The same branch in the project's related repositories.
@@ -290,6 +294,7 @@ pub(super) fn prepare(
     tools.push("mcp__pitlane_run__note".into());
     tools.push("mcp__pitlane_run__ask".into());
     tools.push("mcp__pitlane_run__tell".into());
+    tools.push("mcp__pitlane_run__decisions".into());
     tools.extend(r.flow.run.allow.iter().cloned());
     let the_card = cards::get(&r, card)?;
     // The same branch in each related repository, made and landed like this one.
@@ -378,6 +383,12 @@ pub(super) fn prepare(
         max_turns: r.flow.run.max_turns,
         model: r.flow.run.model.clone(),
         browser: r.flow.run.browser,
+        chrome: match r.flow.run.chrome.as_str() {
+            "always" => true,
+            "never" => false,
+            _ => the_card.chrome,
+        },
+        mcp: r.flow.run.mcp.clone(),
         sandbox: r.flow.run.sandbox,
         write: r.flow.run.write.clone(),
         ask_unsandboxed: r.flow.run.ask_unsandboxed,
