@@ -199,7 +199,8 @@ impl Supervisor {
         let prompt = (|| -> Result<String> {
             let c = cards::get(r, card)?;
             let diff = pit_core::verify::project_diff(r, &meta.branch, &meta.related, DIFF_BUDGET)?;
-            let decisions = fs::read_to_string(cards::decisions_path(r)).unwrap_or_default();
+            let (d, kept, total) = cards::decisions_for(r, &c, cards::DECISIONS_BUDGET);
+            let decisions = if kept < total { format!("The {kept} of the project's {total} decisions nearest this card (the decisions tool finds the others).\n\n{d}") } else { d };
             Ok(pit_core::verify::judge_prompt(
                 &c, &decisions, &diff, proofs,
             ))

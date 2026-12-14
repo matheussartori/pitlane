@@ -188,3 +188,137 @@ pub(super) fn entry_body(text: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+/// Above this many bytes, a session's briefing holds only the decisions nearest its card; the
+/// rest stay one search away (the run's `decisions` tool). Below it, every decision goes in.
+pub const DECISIONS_BUDGET: usize = 24_000;
+
+/// One `## D-xx:` entry of the decisions file: its id, the card it came from and its text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecisionEntry {
+    pub id: String,
+    pub card: Option<u32>,
+    /// The card's title as the entry names it.
+    pub title: String,
+    pub text: String,
+}
+
+/// The entries of a decisions file, in order.
+pub fn decision_entries(text: &str) -> Vec<DecisionEntry> {
+    let mut out: Vec<DecisionEntry> = Vec::new();
+    for line in text.split_inclusive('\n') {
+        if let Some(rest) = line.strip_prefix("## ")
+            && rest.starts_with("D-")
+        {
+            let id = rest.split(':').next().unwrap_or("").trim().to_owned();
+            out.push(DecisionEntry { id, card: None, title: String::new(), text: String::new() });
+        }
+        if let Some(e) = out.last_mut() {
+            e.text.push_str(line);
+        }
+    }
+    for e in &mut out {
+        if let Some(from) = e.text.rfind("From card #") {
+            let rest = &e.text[from + "From card #".len()..];
+            e.card = rest.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok());
+            if let (Some(a), Some(b)) = (rest.find('('), rest.rfind(')')) && a < b {
+                e.title = rest[a + 1..b].to_owned();
+            }
+        }
+        let t = e.text.trim_end().to_owned();
+        e.text = t;
+    }
+    out
+}
+
+/// Words worth matching on: lowercase, three letters or more (HUD, SMG), no bare numbers, without
+/// the most common ones.
+fn match_words(text: &str) -> std::collections::BTreeSet<String> {
+    const COMMON: &[&str] = &[
+        "the", "and", "for", "not", "are", "but", "you", "its", "que", "com", "uma", "por", "não", "nao", "dos", "das", "nos", "nas", "ele", "ela", "sem", "mas", "seu", "sua",
+        "that", "this", "with", "from", "when", "what", "which", "have", "should", "would", "there", "their", "them", "then",
+        "than", "into", "only", "also", "each", "every", "card", "cards", "keep", "make", "like", "does", "done", "will",
+        "para", "como", "quando", "porque", "sobre", "fazer", "isso", "isto", "esse", "essa", "este", "esta", "deve", "pode",
+        "seja", "entre", "depois", "antes", "mais", "menos", "muito", "ainda", "também", "todo", "toda", "todos", "cada",
+        "mesmo", "mesma", "outro", "outra", "agora", "fica", "ficar", "onde", "nada", "tudo", "assim", "pelo", "pela",
+    ];
+    text.split(|c: char| !c.is_alphanumeric())
+        .map(str::to_lowercase)
+        .filter(|w| w.chars().count() >= 3 && !w.chars().all(|c| c.is_ascii_digit()) && !COMMON.contains(&w.as_str()))
+        .collect()
+}
+
+/// The product a title names before its colon ("SIEGE PROTOCOL: …"), lowercase.
+fn title_head(title: &str) -> Option<String> {
+    title.split_once(':').map(|(h, _)| h.trim().to_lowercase()).filter(|h| !h.is_empty())
+}
+
+/// The project's decisions for a session on `card`: all of them while the file is small, else
+/// the ones nearest the card within `budget` bytes (its own, those of the cards it builds on,
+/// joins or shares a lane with, then the ones that share the most words with its title and
+/// spec). Answers the text, how many it holds and how many there are.
+pub fn decisions_for(repo: &Repo, card: &Card, budget: usize) -> (String, usize, usize) {
+    let text = crate::fsutil::read_optional(&decisions_path(repo)).ok().flatten().unwrap_or_default();
+    let all = decision_entries(&text);
+    if text.len() <= budget {
+        return (if all.is_empty() { String::new() } else { text.trim().to_owned() }, all.len(), all.len());
+    }
+    let mut near: Vec<u32> = vec![card.id];
+    near.extend(card.after.iter().copied());
+    near.extend(card.joins);
+    if let Some(lane) = &card.lane
+        && let Ok((cards, _)) = list(repo)
+    {
+        near.extend(cards.iter().filter(|c| c.lane.as_deref() == Some(lane)).map(|c| c.id));
+    }
+    let mine = match_words(&format!("{} {}", card.title, card.body));
+    let head = title_head(&card.title);
+    let mut scored: Vec<(usize, usize)> = all
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            if e.card.is_some_and(|c| near.contains(&c)) {
+                return Some((i, 1_000));
+            }
+            let shared = match_words(&e.text).intersection(&mine).count();
+            let product = head.is_some() && title_head(&e.title) == head;
+            let score = shared * 2 + usize::from(product) * 3;
+            (shared >= 3 || (product && shared >= 2)).then_some((i, score))
+        })
+        .collect();
+    // Best first; among equals the newer decision, which may have changed an older one.
+    scored.sort_by(|a, b| b.1.cmp(&a.1).then(b.0.cmp(&a.0)));
+    let mut kept: Vec<usize> = Vec::new();
+    let mut used = 0;
+    for (i, _) in scored {
+        let n = all[i].text.len() + 2;
+        if used + n > budget {
+            continue;
+        }
+        used += n;
+        kept.push(i);
+    }
+    kept.sort();
+    let out = kept.iter().map(|i| all[*i].text.as_str()).collect::<Vec<_>>().join("\n\n");
+    (out, kept.len(), all.len())
+}
+
+/// The decisions that answer `query`: an id (`D-12`) gives that one; words give the entries that
+/// share the most of them, newest first among equals, at most `limit`.
+pub fn search_decisions(repo: &Repo, query: &str, limit: usize) -> Vec<DecisionEntry> {
+    let text = crate::fsutil::read_optional(&decisions_path(repo)).ok().flatten().unwrap_or_default();
+    let all = decision_entries(&text);
+    let q = query.trim();
+    if let Some(e) = all.iter().find(|e| e.id.eq_ignore_ascii_case(q)) {
+        return vec![e.clone()];
+    }
+    let words = match_words(q);
+    let mut scored: Vec<(usize, &DecisionEntry)> = all
+        .iter()
+        .rev()
+        .map(|e| (match_words(&e.text).intersection(&words).count(), e))
+        .filter(|(n, _)| *n > 0)
+        .collect();
+    scored.sort_by_key(|s| std::cmp::Reverse(s.0));
+    scored.into_iter().take(limit).map(|(_, e)| e.clone()).collect()
+}

@@ -64,6 +64,12 @@ pub fn serve_approver(run: String) -> Result<()> {
                 "description": "Adds a note to the card you are working: context the next session needs (where the code is, what you found, a choice you made and why, what is left). Short markdown; one note per finding.",
                 "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] }
             }, {
+                "name": "decisions",
+                "description": "Looks up the project's decisions (answers the person gave on earlier cards): give words from what you are deciding, or an id such as D-12. The briefing holds the ones nearest your card; this finds the rest.",
+                "inputSchema": { "type": "object", "properties": {
+                    "query": { "type": "string", "description": "Words, or a decision id." } },
+                    "required": ["query"] }
+            }, {
                 "name": "tell",
                 "description": TELL_TOOL,
                 "inputSchema": { "type": "object", "properties": {
@@ -71,6 +77,13 @@ pub fn serve_approver(run: String) -> Result<()> {
                     "text": { "type": "string", "description": "What changes for it, short: files, symbols, what you did and why." } },
                     "required": ["card", "text"] }
             }] }),
+            ("tools/call", "decisions") => {
+                let query = params.pointer("/arguments/query").and_then(Value::as_str).unwrap_or_default();
+                match decisions_for_run(&run, query) {
+                    Ok(text) => json!({ "content": [{ "type": "text", "text": text }] }),
+                    Err(e) => json!({ "content": [{ "type": "text", "text": format!("{e:#}") }], "isError": true }),
+                }
+            }
             ("tools/call", "tell") => {
                 let card = params.pointer("/arguments/card").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
                 let text = params.pointer("/arguments/text").and_then(Value::as_str).unwrap_or_default();
@@ -133,6 +146,20 @@ pub fn serve_approver(run: String) -> Result<()> {
         send(&out, json!({ "jsonrpc": "2.0", "id": id, "result": result }));
     }
     Ok(())
+}
+
+/// The decisions of the run's repository that answer `query`.
+pub(super) fn decisions_for_run(run: &str, query: &str) -> Result<String> {
+    let (home, pitlane) = pit_core::default_homes();
+    let meta: pit_core::runs::RunMeta =
+        serde_json::from_slice(&std::fs::read(pit_core::runs::run_dir(&pitlane, run)?.join("meta.json")).context("no such run")?)?;
+    let repo = Repo::open(&meta.repo, &home, &pitlane)?;
+    let found = cards::search_decisions(&repo, query, 12);
+    Ok(if found.is_empty() {
+        "No decision matches; try other words.".to_owned()
+    } else {
+        found.into_iter().map(|e| e.text).collect::<Vec<_>>().join("\n\n")
+    })
 }
 
 /// A note from a run lands on the run's own card.

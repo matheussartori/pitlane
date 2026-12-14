@@ -74,6 +74,26 @@ As you learn something the next session on this \
 card would need (where the code is, a choice you made and why, what is left), add it with the note tool, short and \
 one finding per note. End every run with the structured handoff.";
 
+/// The project's decisions for a session on `card`: every one while there are few, else the ones
+/// nearest the card, with how to find the others (the run's `decisions` tool).
+pub fn decisions_section(repo: &Repo, card: &Card) -> String {
+    let (d, kept, total) = cards::decisions_for(repo, card, cards::DECISIONS_BUDGET);
+    if total == 0 {
+        return String::new();
+    }
+    let mut b = String::from("\n## Project decisions\n\n");
+    if kept < total {
+        b.push_str(&format!(
+            "The {kept} of the project's {total} decisions nearest this card. When a choice touches something earlier cards may have settled, look it up with the decisions tool (words, or an id such as D-12).\n\n"
+        ));
+    }
+    if !d.is_empty() {
+        b.push_str(&d);
+        b.push('\n');
+    }
+    b
+}
+
 /// The first message of a run: the card, its decisions and the repository's decisions file.
 pub fn briefing(repo: &Repo, card: &Card) -> String {
     let mut b = card_context(repo, card);
@@ -124,12 +144,6 @@ pub fn card_context(repo: &Repo, card: &Card) -> String {
         b.push_str(&ctx);
         b.push('\n');
     }
-    if let Ok(d) = std::fs::read_to_string(cards::decisions_path(repo))
-        && !d.trim().is_empty()
-    {
-        b.push_str("\n## Project decisions\n\n");
-        b.push_str(d.trim());
-        b.push('\n');
-    }
+    b.push_str(&decisions_section(repo, card));
     b
 }

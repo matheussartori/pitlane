@@ -28,7 +28,7 @@ mod reading;
 mod talk;
 
 /// What a read-only session may use: read and search the code, and look at its history.
-const READ_ONLY_TOOLS: &str = "Read,Grep,Glob,Bash(git log:*),Bash(git show:*),Bash(ls:*)";
+const READ_ONLY_TOOLS: &str = "Read,Grep,Glob,Bash(git log:*),Bash(git show:*),Bash(ls:*),mcp__pitlane_run__decisions";
 /// Turns an analysis may take.
 const ANALYSIS_MAX_TURNS: &str = "25";
 /// How long an analysis may take.

@@ -262,7 +262,7 @@ fn delete_and_restore() {
     let (_d, r) = repo();
     let a = cards::add(&r, NewCard { title: "First".into(), ..Default::default() }).unwrap();
     let b = cards::add(&r, NewCard { title: "Second".into(), ..Default::default() }).unwrap();
-    cards::mark_analyzed(&r, b.id, vec![a.id], vec!["engine".into()], None).unwrap();
+    cards::mark_analyzed(&r, b.id, vec![a.id], vec!["engine".into()], None, false).unwrap();
     cards::delete(&r, b.id).unwrap();
     assert!(cards::get(&r, b.id).is_err());
     // The number stays taken while the card is in the deleted folder.
@@ -282,7 +282,7 @@ fn delete_and_restore() {
     cards::ask(&r, b.id, vec![q("Open?", &["a", "b"], Some(0)), q("Answered?", &["a", "b"], Some(0))]).unwrap();
     let qid = cards::get(&r, b.id).unwrap().questions[1].id;
     cards::answer(&r, b.id, qid, "a").unwrap();
-    cards::mark_analyzed(&r, b.id, vec![], vec!["engine".into()], None).unwrap();
+    cards::mark_analyzed(&r, b.id, vec![], vec!["engine".into()], None, false).unwrap();
     let f = cards::forget(&r, &[b.id]).unwrap();
     assert_eq!((f.notes, f.questions), (1, 1));
     let left = cards::get(&r, b.id).unwrap();
@@ -590,4 +590,37 @@ fn an_analysis_asks_at_most_its_limit_and_assumes_the_rest() {
     let assumed: Vec<_> = c.notes.iter().filter(|n| n.text.starts_with("Assumed:")).collect();
     assert_eq!(assumed.len(), 2, "the rest go with their recommendation");
     assert!(assumed[0].text.contains("Segunda? → B"));
+}
+
+#[test]
+fn a_large_decisions_file_goes_in_by_what_is_near_the_card() {
+    let (_t, r) = repo();
+    let mine = cards::add(&r, NewCard { title: "KART: drift boost on the ice track".into(), body: "Tune the drift boost and the ice friction.".into(), ..Default::default() }).unwrap();
+    let mut text = String::from("# Decisions\n\nAnswers given while specifying cards. Agents read these before working.\n");
+    for i in 1..=400 {
+        let palette = if i == 7 { "neon" } else { "warm" };
+        text.push_str(&format!("\n## D-{i:02}: Which colour should menu panel {i} use?\n\nThe {palette} palette, panel {i} padding stays\n\nFrom card #{} (MENU: panel {i}), 2026-12-01.\n", 900 + i));
+    }
+    text.push_str("\n## D-401: How strong is the drift boost on ice?\n\nHalf the asphalt boost, friction lower on ice\n\nFrom card #77 (KART: ice track), 2026-12-02.\n");
+    text.push_str(&format!("\n## D-402: Own question\n\nYes\n\nFrom card #{} (KART: drift boost on the ice track), 2026-12-03.\n", mine.id));
+    fs::create_dir_all(cards::decisions_path(&r).parent().unwrap()).unwrap();
+    fs::write(cards::decisions_path(&r), &text).unwrap();
+    assert!(text.len() > cards::DECISIONS_BUDGET);
+
+    let (d, kept, total) = cards::decisions_for(&r, &mine, cards::DECISIONS_BUDGET);
+    assert_eq!(total, 402);
+    assert!(kept < total && d.len() <= cards::DECISIONS_BUDGET);
+    assert!(d.contains("## D-402:"), "its own decision");
+    assert!(d.contains("## D-401:"), "the one that shares its words");
+    assert!(!d.contains("## D-07:"), "unrelated ones stay out");
+
+    let found = cards::search_decisions(&r, "neon palette", 3);
+    assert!(found.iter().any(|e| e.id == "D-07"), "{found:?}");
+    assert_eq!(cards::search_decisions(&r, "D-401", 3)[0].card, Some(77));
+
+    // A small file goes in whole.
+    fs::write(cards::decisions_path(&r), "# Decisions\n\n## D-01: Q\n\nA\n\nFrom card #1 (X), 2026-12-01.\n").unwrap();
+    let (d, kept, total) = cards::decisions_for(&r, &mine, cards::DECISIONS_BUDGET);
+    assert_eq!((kept, total), (1, 1));
+    assert!(d.contains("## D-01:"));
 }
