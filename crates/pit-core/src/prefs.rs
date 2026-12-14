@@ -42,7 +42,7 @@ impl Default for Prefs {
             code_prewarm: true,
             ui_language: "system".into(),
             agent_language: "system".into(),
-            max_agents: 3,
+            max_agents: 7,
             adaptive_agents: true,
         }
     }
@@ -67,7 +67,7 @@ mod tests {
     #[test]
     fn what_is_missing_takes_its_default() {
         let d = tempfile::tempdir().unwrap();
-        assert_eq!(Prefs::load(d.path()).max_agents, 3);
+        assert_eq!(Prefs::load(d.path()).max_agents, 7);
         std::fs::write(d.path().join(FILE), r#"{"repos":[],"prefs":{"max_agents":5,"agent_language":"es"}}"#).unwrap();
         let p = Prefs::load(d.path());
         assert_eq!((p.max_agents, p.agent_language.as_str(), p.adaptive_agents), (5, "es", true));
