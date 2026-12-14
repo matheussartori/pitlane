@@ -277,8 +277,14 @@ function readTime(m: Omit<Toast, "id">): number {
 
 const [toasts, setToasts] = createSignal<Toast[]>([]);
 let nextId = 1;
-/** The toasts that stay until answered. */
+/** The toasts that stay until answered: only one with an action, which waits on a decision. */
 const sticky = new Set<number>();
+/** A notice that went (its time ran out, or you closed it) stays quiet for a while when the same
+ *  thing is told again, so a failure that repeats on every pass does not flood the screen. */
+const QUIET_AFTER_EXPIRY = 60_000;
+const QUIET_AFTER_DISMISS = 5 * 60_000;
+const quiet = new Map<string, number>();
+const said = (m: Omit<Toast, "id">) => `${m.key ?? ""}\u0000${m.tone}\u0000${m.title}\u0000${m.body ?? ""}`;
 /** Each passing toast's clock: what is left of its time, and the timer while it runs. */
 const clocks = new Map<number, { left: number; since: number; timer: number }>();
 /** Clocks stop while the pointer or focus is on the toasts, and while the window is hidden. */
@@ -296,12 +302,21 @@ function onScreen(all: Toast[]): Toast[] {
 
 /**
  * Shows a notice at the bottom right. `ms` is how long it stays (by default as long as it takes to
- * read); 0 keeps it until it is answered or dismissed, for anything that waits on a decision.
- * Those are never hidden by newer ones (some carry the only way to an action, such as resuming
- * the merge queue). The same notice again while it shows counts up instead of stacking.
+ * read); 0 keeps one with an action until it is answered or dismissed, for anything that waits on
+ * a decision. Those are never hidden by newer ones (some carry the only way to an action, such as
+ * resuming the merge queue). Without an action every notice passes, failures included. The same
+ * notice again while it shows counts up instead of stacking, without starting its time over; told
+ * again soon after it went, it stays quiet.
  */
 export function toast(msg: Omit<Toast, "id">, ms?: number) {
+  if (ms === 0 && !msg.action) ms = undefined;
+  const sig = said(msg);
+  if (!msg.action && (quiet.get(sig) ?? 0) > Date.now()) return;
   const was = msg.key ? toasts().find((x) => x.key === msg.key) : undefined;
+  if (was && said(was) === sig && !msg.action) {
+    setToasts((all) => all.map((x) => (x.id === was.id ? { ...x, count: (x.count ?? 1) + 1 } : x)));
+    return;
+  }
   if (was) {
     // The same thing, told anew: it takes the old one's place and its time starts over.
     const c = clocks.get(was.id);
@@ -316,8 +331,7 @@ export function toast(msg: Omit<Toast, "id">, ms?: number) {
   }
   const same = toasts().find((x) => !sticky.has(x.id) && x.tone === msg.tone && x.title === msg.title && x.body === msg.body && !x.action && !msg.action);
   if (same) {
-    const c = clocks.get(same.id);
-    if (c) c.left = Math.max(c.left, ms ?? readTime(msg));
+    // Counted, not kept longer: a notice repeated on every pass still goes in its time.
     setToasts((all) => [...all.filter((x) => x.id !== same.id), { ...same, count: (same.count ?? 1) + 1 }]);
     return;
   }
@@ -334,10 +348,17 @@ export const toastShown = (key: string) => toasts().some((x) => x.key === key);
 /** Takes away the notice with this key, when what it told is on screen anyway. */
 export function dropToast(key: string) {
   const x = toasts().find((y) => y.key === key);
-  if (x) dismiss(x.id);
+  if (x) dismiss(x.id, 0);
 }
 
-function dismiss(id: number) {
+/** `quietFor`: how long the same notice stays quiet after this one goes. */
+function dismiss(id: number, quietFor = QUIET_AFTER_DISMISS) {
+  const x = toasts().find((y) => y.id === id);
+  if (x && quietFor > 0 && !x.action) {
+    const now = Date.now();
+    for (const [k, until] of quiet) if (until <= now) quiet.delete(k);
+    quiet.set(said(x), now + quietFor);
+  }
   sticky.delete(id);
   const c = clocks.get(id);
   if (c) window.clearTimeout(c.timer);
@@ -355,7 +376,7 @@ createRoot(() =>
       const go = run && shown.has(id);
       if (go && !c.timer) {
         c.since = now;
-        c.timer = window.setTimeout(() => dismiss(id), c.left);
+        c.timer = window.setTimeout(() => dismiss(id, QUIET_AFTER_EXPIRY), c.left);
       } else if (!go && c.timer) {
         window.clearTimeout(c.timer);
         c.timer = 0;
@@ -369,7 +390,7 @@ export function Toasts() {
   const shown = () => onScreen(toasts());
   const waiting = () => toasts().length - shown().length;
   const clear = () => {
-    for (const x of toasts()) if (!sticky.has(x.id)) dismiss(x.id);
+    for (const x of toasts()) dismiss(x.id);
   };
   return (
     <section
@@ -382,7 +403,7 @@ export function Toasts() {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(false);
       }}
     >
-      <Show when={waiting() > 0 || shown().filter((x) => !sticky.has(x.id)).length > 1}>
+      <Show when={waiting() > 0 || shown().length > 1}>
         <div class="toasts-more">
           <Show when={waiting() > 0}>
             <span>{plural(waiting(), "{n} more", "{n} more")}</span>
