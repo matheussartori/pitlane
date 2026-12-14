@@ -113,16 +113,25 @@ fn in_a_stage(repo: &Repo, branch: &str) -> Result<bool> {
     Ok(false)
 }
 
-/// The card on this lane follows it: into integration → in-dev, into production → done.
-pub fn move_card(repo_path: &Path, home: &Path, pitlane_home: &Path, branch: &str, target: &str) -> Result<Option<u32>> {
+/// The cards on this lane follow it: into integration → in-dev, into production → done. A lane
+/// can carry several cards (Run all puts cards that change the same code in one lane): each of
+/// them whose work is through moves.
+pub fn move_card(repo_path: &Path, home: &Path, pitlane_home: &Path, branch: &str, target: &str) -> Result<Vec<u32>> {
     let repo = Repo::open(repo_path, home, pitlane_home)?;
     let (all, _) = cards::list(&repo)?;
-    // Cards worked directly in this branch already landed; they do not move with it.
-    let Some(card) = all.into_iter().find(|c| c.lane.as_deref() == Some(branch) && !c.direct()) else { return Ok(None) };
     let flow = &repo.flow.flow;
     let state = if target == flow.production || !flow.is_trunk(target) { CardState::Done } else { CardState::InDev };
-    cards::update(&repo, card.id, CardPatch { state: Some(state), ..Default::default() })?;
-    Ok(Some(card.id))
+    let mut moved = Vec::new();
+    // Cards worked directly in this branch already landed; they do not move with it.
+    let on_lane: Vec<cards::Card> = all.into_iter().filter(|c| c.lane.as_deref() == Some(branch) && !c.direct() && c.state != CardState::Done).collect();
+    // With several cards on the lane, one parked (blocked, back in the backlog) did not finish
+    // with it: its commits land, the card stays for you.
+    let several = on_lane.len() > 1;
+    for card in on_lane.into_iter().filter(|c| !several || matches!(c.state, CardState::Review | CardState::Verifying | CardState::Running | CardState::InDev)) {
+        cards::update(&repo, card.id, CardPatch { state: Some(state), ..Default::default() })?;
+        moved.push(card.id);
+    }
+    Ok(moved)
 }
 
 /// The queue pauses when Pitlane closes with work in it; nothing ships until a person resumes it.

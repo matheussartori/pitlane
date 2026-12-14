@@ -82,6 +82,7 @@ pub fn forget(repo: &Repo, ids: &[u32]) -> Result<Forgot> {
         card.analyzed = None;
         card.after.clear();
         card.areas.clear();
+        card.joins = None;
         card.updated = timestamp(now_secs());
         write(&card)?;
     }
@@ -142,6 +143,7 @@ pub fn add(repo: &Repo, new: NewCard) -> Result<Card> {
         target: None,
         after: Vec::new(),
         areas: Vec::new(),
+        joins: None,
         images: Vec::new(),
         summary: None,
         paused: None,
@@ -220,6 +222,7 @@ pub fn update(repo: &Repo, id: u32, patch: CardPatch) -> Result<Card> {
         card.analyzed = None;
         card.after.clear();
         card.areas.clear();
+        card.joins = None;
     }
     card.updated = timestamp(now_secs());
     write(&card)?;
@@ -244,12 +247,13 @@ pub fn reorder(repo: &Repo, ids: &[u32]) -> Result<()> {
 }
 
 /// Marks the card as analysed by Run all.
-pub fn mark_analyzed(repo: &Repo, id: u32, after: Vec<u32>, areas: Vec<String>) -> Result<Card> {
+pub fn mark_analyzed(repo: &Repo, id: u32, after: Vec<u32>, areas: Vec<String>, joins: Option<u32>) -> Result<Card> {
     let _lock = Lock::take(repo)?;
     let mut card = get(repo, id)?;
     card.analyzed = Some(timestamp(now_secs()));
     card.after = after.into_iter().filter(|a| *a != id).collect();
     card.areas = areas.into_iter().map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty()).collect();
+    card.joins = joins.filter(|j| *j != id);
     write(&card)?;
     Ok(card)
 }

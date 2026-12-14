@@ -204,8 +204,10 @@ export interface Card {
   target?: string;
   /** Cards that must land first (from the analysis). */
   after?: number[];
-  /** Shared parts of the code it changes; cards sharing one never run together. */
+  /** Shared parts of the code it changes; cards sharing one run side by side, told about each other. */
   areas?: string[];
+  /** The card whose lane it is worked in (both change the same code), after that card's run. */
+  joins?: number;
   notes?: CardNote[];
   /** Attached screenshots, by file name; Claude gets them with the spec. */
   images?: string[];

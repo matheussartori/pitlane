@@ -22,12 +22,7 @@ and a context the person can answer from without opening the card (they read the
 from the spec). Notes say \
 what you found that the working session needs: where the code is (paths and symbols), how it fits together, \
 risks, and how to verify. Keep each note short and specific. If the card is clear enough to start, return no questions. \
-You also say how this card sits among the other cards of the same batch, because they run in parallel on branches \
-of their own: `after` lists the cards whose work this one needs in place first (it builds on them, or would \
-conflict with them badly enough that it must start from their result); `areas` names the shared parts of the code \
-it changes that other cards may also change (an engine, a shared schema, a core module, a build config), as short \
-lowercase names; cards with an area in common never run at the same time. Leave both empty when the card is \
-independent. Never list a card in `after` without a concrete reason in a note. When the code this card changes lives \
+You also say how this card sits among the other cards at work or queued in this repository (listed below with the files each changes or will likely change). They all run at the same time, each on a branch of its own, and every branch merges into its target later, where Claude resolves what conflicts: touching the same files is never a reason to hold a card back. `after` lists only cards whose result this one cannot be built without (it calls code that card creates, it extends a feature that does not exist yet), never cards that merely touch the same files, and never without the concrete reason in a note. `joins` is for a card that changes the same code so closely that one branch should carry both (both rework the same function, component or asset; one fixes or tunes what the other builds; together they are one change): the id of that other card. This card is then worked in its lane, by a run that starts when that card's run ends and goes on from its work, and the two land together; nobody waits for a merge. Join only when one branch is clearly simpler than two that would conflict heavily, at most one card, never a card that joins this one, and say why in a note. `areas` names the shared parts of the code it changes that other cards may also change (an engine, a shared schema, a core module, a build config), as short lowercase names; cards with an area in common run side by side, and their agents are told about each other. When this card and another one change the same files without joining, write a note on what to coordinate with it (the shared files and symbols, what the other one changes there), so the run can tell that card's agent with its tell tool as it goes. Leave `after`, `joins` and `areas` empty when the card is independent. When the code this card changes lives \
 (also) in a sibling repository next to this one, name its folder in `repos`: Pitlane then gives the runs a worktree \
 there on the same branch. Only a repository the card changes: never one it only reads, such as the source a feature \
 is ported or copied from, which stays untouched. Never ask where the changes should be made. \
@@ -49,7 +44,8 @@ pub fn schema() -> Value {
                 "context": { "type": "string", "description": "One to three sentences so the person can answer without opening the card: what part of the work this is about, what you found, and what each option changes." }
             }, "required": ["text", "options", "context"] } },
             "notes": { "type": "array", "items": { "type": "string" }, "description": "Findings in markdown, one per item." },
-            "after": { "type": "array", "items": { "type": "integer" }, "description": "Ids of cards in this batch that must land first." },
+            "after": { "type": "array", "items": { "type": "integer" }, "description": "Ids of cards whose result this one cannot be built without. Never for sharing files." },
+            "joins": { "type": "integer", "description": "Only when this card and another change the same code so closely that one branch should carry both: that card's id. This card is then worked in its lane, after its run." },
             "areas": { "type": "array", "items": { "type": "string" }, "description": "Shared parts of the code this card changes, short lowercase names." },
             "repos": { "type": "array", "items": { "type": "string" }, "description": "Folder names of sibling git repositories (next to this one, e.g. amity-games) where this card commits changes. Never one it only reads (a source to port or copy from, a reference). Empty when it is all in this repository." },
             "rounds": { "type": "object", "description": "Only for a card the person asks to be worked over several runs: how many rounds of fixes each run may take. Each option starts with its number.",
@@ -74,6 +70,9 @@ pub struct Analysis {
     pub after: Vec<u32>,
     #[serde(default)]
     pub areas: Vec<String>,
+    /// The card whose lane this one is worked in: they change the same code.
+    #[serde(default)]
+    pub joins: Option<u32>,
     /// Sibling repositories (folder names next to this one) the card's code also lives in.
     #[serde(default)]
     pub repos: Vec<String>,
@@ -83,22 +82,37 @@ pub struct Analysis {
 }
 
 /// The card as the analyst sees it: spec, decisions so far, notes and the project's decisions.
-/// `batch` is every card of this Run all (this one included), so the analyst can order them.
-pub fn prompt(repo: &Repo, card: &Card, batch: &[Card]) -> String {
+/// `batch` is every other card it may run beside (this one may be among them): this Run all's,
+/// and the repository's at work or queued; `footprints` the planner's files for them, so the
+/// analyst sees where each works.
+pub fn prompt(repo: &Repo, card: &Card, batch: &[Card], footprints: &[crate::plan::Footprint]) -> String {
     let mut p = card_context(repo, card);
     let others: Vec<&Card> = batch.iter().filter(|c| c.id != card.id).collect();
     if !others.is_empty() {
-        p.push_str("\n\n## The other cards of this batch\n");
+        p.push_str("\n\n## The other cards at work or queued now\n\nEach runs at the same time as this one, on a branch of its own, unless it joins another's lane.\n");
         for c in others {
-            let first: String = c.body.split("\n\n").next().unwrap_or("").chars().take(300).collect();
-            p.push_str(&format!("- #{} {}: {}\n", c.id, c.title, first.replace('\n', " ").trim()));
+            let spec: String = c.summary.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| c.body.chars().take(900).collect());
+            p.push_str(&format!("\n### #{} {} ({})\n\n{}\n", c.id, c.title, c.state.as_str(), spec.trim()));
+            if let Some(f) = footprints.iter().find(|f| f.card == c.id && !f.files.is_empty()) {
+                let how = if f.source == "lane" { "Already changed in its lane" } else { "Likely to change" };
+                p.push_str(&format!("{how}: {}\n", f.files.iter().take(12).cloned().collect::<Vec<_>>().join(", ")));
+            }
+            if !c.areas.is_empty() {
+                p.push_str(&format!("Areas: {}\n", c.areas.join(", ")));
+            }
+            if let Some(j) = c.joins {
+                p.push_str(&format!("Joins the lane of #{j}.\n"));
+            }
+            if let Some(l) = &c.lane {
+                p.push_str(&format!("Lane: {l}\n"));
+            }
         }
     }
     p.push_str(&format!(
         "\n\nThis repository lets each run take {} rounds of fixes by default.",
         repo.flow.verify.max_rounds
     ));
-    p.push_str("\n\nAnalyse this card for the session that will work it. Return questions, notes, after and areas.\n");
+    p.push_str("\n\nAnalyse this card for the session that will work it. Return questions, notes, after, joins and areas.\n");
     p
 }
 
@@ -286,7 +300,7 @@ pub fn record(repo: &Repo, id: u32, a: Analysis, limit: usize) -> Result<Card> {
     {
         cards::ask_rounds(repo, id, q)?;
     }
-    cards::mark_analyzed(repo, id, a.after, a.areas)
+    cards::mark_analyzed(repo, id, a.after, a.areas, a.joins)
 }
 
 #[cfg(test)]

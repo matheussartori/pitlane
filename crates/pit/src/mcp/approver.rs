@@ -63,7 +63,28 @@ pub fn serve_approver(run: String) -> Result<()> {
                 "name": "note",
                 "description": "Adds a note to the card you are working: context the next session needs (where the code is, what you found, a choice you made and why, what is left). Short markdown; one note per finding.",
                 "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] }
+            }, {
+                "name": "tell",
+                "description": TELL_TOOL,
+                "inputSchema": { "type": "object", "properties": {
+                    "card": { "type": "integer", "description": "The other card's number." },
+                    "text": { "type": "string", "description": "What changes for it, short: files, symbols, what you did and why." } },
+                    "required": ["card", "text"] }
             }] }),
+            ("tools/call", "tell") => {
+                let card = params.pointer("/arguments/card").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
+                let text = params.pointer("/arguments/text").and_then(Value::as_str).unwrap_or_default();
+                let told = card.context("card is required").and_then(|card| {
+                    let (_, home) = pit_core::default_homes();
+                    // Never start a daemon from here: it would inherit the agent's environment and outlive the app.
+                    pit_core::runs::Client::connect(&home, None)?.tell(&run, card, text)
+                });
+                match told {
+                    Ok(Some(_)) => json!({ "content": [{ "type": "text", "text": "Told: its agent reads it after its current step." }] }),
+                    Ok(None) => json!({ "content": [{ "type": "text", "text": "No agent is working that card now: it is a note on it, which its next run reads." }] }),
+                    Err(e) => json!({ "content": [{ "type": "text", "text": format!("{e:#}") }], "isError": true }),
+                }
+            }
             ("tools/call", "note") => {
                 let text = params.pointer("/arguments/text").and_then(Value::as_str).unwrap_or_default();
                 match note_on_run(&run, text) {
@@ -123,6 +144,14 @@ pub(super) fn note_on_run(run: &str, text: &str) -> Result<()> {
     cards::note(&repo, meta.card, "claude", text)?;
     Ok(())
 }
+
+/// What the run's `tell` tool tells the agent.
+pub(super) const TELL_TOOL: &str = "Tells the agent of another card at work at the same time (the briefing lists them) \
+something your work changes for it, so both branches merge cleanly later: a shared function or type you rename, move or \
+change the signature of, a shared file you restructure, a schema or protocol change, a decision that touches its part. \
+Its agent reads it after its current step; with none working it, it becomes a note on that card. Short and concrete \
+(files, symbols, what and why). Never to hand it your work or to wait on it: each card goes on by itself, and conflicts \
+left are resolved when the branches merge.";
 
 /// What the run's `ask` tool tells the agent.
 pub(super) const ASK_TOOL: &str = "Asks the person a call that is theirs to make and that the spec, the decisions and the code \

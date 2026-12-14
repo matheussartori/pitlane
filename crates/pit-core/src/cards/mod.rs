@@ -70,6 +70,7 @@ mod tests {
             target: None,
             after: Vec::new(),
             areas: Vec::new(),
+            joins: None,
             images: Vec::new(),
             summary: None,
             paused: None,

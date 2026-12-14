@@ -365,11 +365,20 @@ impl Supervisor {
                 self.queue_wake.notified().await;
                 continue;
             }
+            // A lane that carries several cards lands once none of them is at work in it: never
+            // with a card's work half done.
+            let busy: Vec<(PathBuf, String)> = {
+                let q = self.queue.lock().unwrap();
+                q.iter().filter(|j| j.state == JobState::Queued).map(|j| (j.repo.clone(), j.branch.clone())).collect::<Vec<_>>()
+            }
+            .into_iter()
+            .filter(|(repo, branch)| self.lane_at_work(repo, branch))
+            .collect();
             let next = {
                 let mut q = self.queue.lock().unwrap();
                 let pick = q
                     .iter_mut()
-                    .filter(|j| j.state == JobState::Queued)
+                    .filter(|j| j.state == JobState::Queued && !busy.iter().any(|(r, b)| *r == j.repo && *b == j.branch))
                     .min_by_key(|j| j.queued_at);
                 pick.map(|j| {
                     j.state = JobState::Shipping;
@@ -377,21 +386,26 @@ impl Supervisor {
                 })
             };
             let Some(job) = next else {
-                self.queue_wake.notified().await;
+                if busy.is_empty() {
+                    self.queue_wake.notified().await;
+                } else {
+                    // A run in a held lane ends without telling the queue: look again shortly.
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), self.queue_wake.notified()).await;
+                }
                 continue;
             };
             let _ = pit_core::queue::save(&self.cfg.home, &self.queue.lock().unwrap());
             let (home, ph) = (home_dir(), self.cfg.home.clone());
             let (repo, branch, target) = (job.repo.clone(), job.branch.clone(), job.target.clone());
             let result = tokio::task::spawn_blocking(
-                move || -> Result<(pit_core::queue::Outcome, Option<u32>)> {
+                move || -> Result<(pit_core::queue::Outcome, Vec<u32>)> {
                     // The flow's ship check runs watched: under a limit, and ended with the daemon.
                     let out = pit_core::procs::watched(Arc::new(|| false), || pit_core::queue::ship(&repo, &home, &ph, &branch, &target))?;
                     let card = match &out {
                         Outcome::Shipped { .. } => {
                             pit_core::queue::move_card(&repo, &home, &ph, &branch, &target)?
                         }
-                        Outcome::Conflict { .. } => None,
+                        Outcome::Conflict { .. } => Vec::new(),
                     };
                     Ok((out, card))
                 },
@@ -402,9 +416,11 @@ impl Supervisor {
             if let Ok((Outcome::Conflict { files }, _)) = &result {
                 self.conflict_round(&job, files);
             }
-            if let Ok((Outcome::Shipped { .. }, Some(card))) = &result {
-                self.reopen_unfinished(&job.repo, *card);
-                self.drop_landed_lane(&job.repo, *card, &job.branch, &job.target);
+            if let Ok((Outcome::Shipped { .. }, moved)) = &result {
+                for card in moved {
+                    self.reopen_unfinished(&job.repo, *card);
+                    self.drop_landed_lane(&job.repo, *card, &job.branch, &job.target);
+                }
             }
             if let (Err(e), Some(card)) = (&result, job.card) {
                 self.note_failed_landing(&job, card, e);

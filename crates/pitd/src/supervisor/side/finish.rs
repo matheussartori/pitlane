@@ -773,19 +773,20 @@ impl Supervisor {
         bail!("the merge queue is still landing a branch in {target}; try again in a moment")
     }
 
-    /// Whether a card on `branch` is being worked right now: its lane is not merged mid-work.
-    fn lane_at_work(&self, root: &Path, branch: &str) -> bool {
+    /// Whether a card on `branch` is being worked or checked right now: its lane is not merged
+    /// mid-work. A lane can carry several cards; any of them at work holds it.
+    pub(crate) fn lane_at_work(&self, root: &Path, branch: &str) -> bool {
         let Ok(r) = self.repo(root) else { return false };
         let Ok((all, _)) = cards::list(&r) else { return false };
         let ids: Vec<u32> = all.iter().filter(|c| c.lane.as_deref() == Some(branch)).map(|c| c.id).collect();
-        self.live().values().any(|l| l.meta.repo == root && l.meta.kind == SessionKind::Run && ids.contains(&l.meta.card))
+        self.live().values().any(|l| l.meta.repo == root && matches!(l.meta.kind, SessionKind::Run | SessionKind::Judge) && ids.contains(&l.meta.card))
     }
 
     /// `branch` got into `target` outside the queue: its card is Landed, and a job of it that
     /// stopped on a conflict or failed reads as done.
     fn landed_by_hand(&self, root: &Path, branch: &str, target: &str) {
         use pit_core::queue::JobState;
-        if let Ok(Some(card)) = pit_core::queue::move_card(root, &home_dir(), &self.cfg.home, branch, target) {
+        for card in pit_core::queue::move_card(root, &home_dir(), &self.cfg.home, branch, target).unwrap_or_default() {
             self.drop_landed_lane(root, card, branch, target);
         }
         let mut q = self.queue.lock().unwrap();

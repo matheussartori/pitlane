@@ -1,7 +1,7 @@
 // Board: cards grouped by who acts next. A card linked to a lane carries that lane's track.
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js";
 import { api, isLive, type Card, type Plan, type RunMeta, type Verification, type Yard } from "./api";
-import { columnEmpty, columnIcon, columnTitle, columns, holdNote, latestRun, movesFor, onItsWay, place, planNote, reviewSummary, unblockActions, type Column, type Move } from "./cards";
+import { columnEmpty, columnIcon, columnTitle, columns, holdNote, latestRun, movesFor, onItsWay, place, reviewSummary, unblockActions, type Column, type Move } from "./cards";
 import { Icon } from "./icons";
 import { Dictate } from "./dictate";
 import { attachImages, imagesIn } from "./images";
@@ -239,7 +239,7 @@ export function BoardView(props: {
       const p = asking
         ? { ...place(c, props.yard), column: "needs" as const, chip: "needs" as const, icon: "needs" as const, label: asking.waiting[0]!.tool === "Bash" ? t("Wants to run") : t("Wants {tool}", { tool: asking.waiting[0]!.tool }), why: t("Asks to run {detail}", { detail: asking.waiting[0]!.detail }) }
         : place(c, props.yard);
-      const note = props.phase === "working" && props.queued.includes(c.id) ? (holdNote(c.id, props.cards ?? [], busy) ?? planNote(props.plan, c.id, props.cards ?? [], moving)) : null;
+      const note = props.phase === "working" && props.queued.includes(c.id) ? holdNote(c.id, props.cards ?? [], busy, moving) : null;
       return same({ card: c, p: note && p.column === "queued" ? { ...p, why: note } : p });
     });
   }, []);

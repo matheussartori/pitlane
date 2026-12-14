@@ -262,7 +262,7 @@ fn delete_and_restore() {
     let (_d, r) = repo();
     let a = cards::add(&r, NewCard { title: "First".into(), ..Default::default() }).unwrap();
     let b = cards::add(&r, NewCard { title: "Second".into(), ..Default::default() }).unwrap();
-    cards::mark_analyzed(&r, b.id, vec![a.id], vec!["engine".into()]).unwrap();
+    cards::mark_analyzed(&r, b.id, vec![a.id], vec!["engine".into()], None).unwrap();
     cards::delete(&r, b.id).unwrap();
     assert!(cards::get(&r, b.id).is_err());
     // The number stays taken while the card is in the deleted folder.
@@ -282,7 +282,7 @@ fn delete_and_restore() {
     cards::ask(&r, b.id, vec![q("Open?", &["a", "b"], Some(0)), q("Answered?", &["a", "b"], Some(0))]).unwrap();
     let qid = cards::get(&r, b.id).unwrap().questions[1].id;
     cards::answer(&r, b.id, qid, "a").unwrap();
-    cards::mark_analyzed(&r, b.id, vec![], vec!["engine".into()]).unwrap();
+    cards::mark_analyzed(&r, b.id, vec![], vec!["engine".into()], None).unwrap();
     let f = cards::forget(&r, &[b.id]).unwrap();
     assert_eq!((f.notes, f.questions), (1, 1));
     let left = cards::get(&r, b.id).unwrap();

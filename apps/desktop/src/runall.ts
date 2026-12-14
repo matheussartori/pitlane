@@ -9,7 +9,7 @@
 // repository with nothing ready lends its share to the others.
 import { createEffect, createMemo, createSignal, on, type Accessor, type Setter } from "solid-js";
 import { NEEDS_API_KEY, api, isLive, type Card, type Plan, type RunMeta, type ShipJob, isOpenJob } from "./api";
-import { holdNote, onItsWay, openQuestions, planNote } from "./cards";
+import { holdNote, onItsWay, openQuestions } from "./cards";
 import { setAgentsWatch } from "./store/agents";
 import { toast, type Toast } from "./ui";
 import { plural, t } from "./i18n";
@@ -505,11 +505,11 @@ export function createRunAll(shell: Shell) {
       if (more.length > 0) b.setIds([...taken, ...more]);
       // Directly in one branch: one card at a time, in board order.
       const busy = [...liveCards];
-      // The planner's file clashes hold a card only for cards on their way to landing.
+      // Cards that share files run side by side: only a card's own dependencies hold it.
       const moving = onItsWay(all, liveCards, q, b.ids());
       const ready = q.filter((id) => {
         const c = all.find((x) => x.id === id)!;
-        return (c.questions ?? []).every((x) => x.answer != null) && !planNote(b.plan(), id, all, moving);
+        return (c.questions ?? []).every((x) => x.answer != null);
       });
       const started: number[] = [];
       // How many agents this Mac takes now (the setting, lowered while it is loaded), shared by
@@ -534,7 +534,7 @@ export function createRunAll(shell: Shell) {
           break;
         }
         if (direct && busy.some((x) => queueNow().includes(x) || all.find((c) => c.id === x)?.target === into)) break;
-        if (holdNote(id, all, busy)) continue;
+        if (holdNote(id, all, busy, moving)) continue;
         try {
           const m = await api.runStart(b.path, id, allowApiKeyFor.includes(id), into, direct, b.choice.instructions || null, true);
           void api.runFollow(m.id, 0).catch(() => {});
@@ -595,7 +595,7 @@ export function createRunAll(shell: Shell) {
           // Open questions are yours already (Needs you): the batch waits for the answers.
           if ((c.questions ?? []).some((x) => x.answer == null)) return null;
           // Nothing is at work or landing by now: only what can still start counts as on its way.
-          const held = holdNote(id, now, []) ?? planNote(b.plan(), id, now, onItsWay(now, [], queueNow(), []));
+          const held = holdNote(id, now, [], onItsWay(now, [], queueNow(), []));
           return held ? `${held}.` : null;
         };
         const stuck = [...new Set([...queueNow(), ...b.ids()])].map((id) => [id, why(id)] as const).filter((x): x is readonly [number, string] => x[1] != null);

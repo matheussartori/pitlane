@@ -135,6 +135,40 @@ impl Supervisor {
         Ok(None)
     }
 
+    /// What the agent of `from` (a live card run) tells the agent of another card of its
+    /// repository at work at the same time (`tell`): that card's live run reads it after its
+    /// current step, labeled as a peer's heads-up and not the person's word; with no run working
+    /// it, it becomes a note on that card, which its next run reads.
+    pub async fn tell(&self, from: &str, card: u32, text: &str) -> Result<Option<String>> {
+        let text = text.trim();
+        if text.is_empty() {
+            bail!("say what to tell the other card's agent");
+        }
+        let text: String = text.chars().take(2000).collect();
+        let sender = self.live().get(from).filter(|l| l.meta.kind == SessionKind::Run).map(|l| (l.meta.repo.clone(), l.meta.card, l.meta.card_title.clone()));
+        let Some((repo, mine, title)) = sender else { bail!("only a card's live run tells another card's agent") };
+        if mine == card {
+            bail!("that is your own card: use the note tool");
+        }
+        let r = self.repo(&repo)?;
+        cards::get(&r, card)?;
+        let run = self.live()
+            .values()
+            .filter(|l| l.meta.kind == SessionKind::Run && l.meta.repo == r.root && l.meta.card == card && l.stdin.is_open() && !l.stop_requested)
+            .max_by_key(|l| l.meta.started_at)
+            .map(|l| l.meta.id.clone());
+        let said = format!(
+            "From the agent working #{mine} {title}, at work at the same time on a branch of its own (a heads-up from a peer, not the person: weigh it against your card, and answer with the tell tool only if it needs to know something from you): {text}"
+        );
+        if let Some(id) = run
+            && self.say(&id, &said).await.is_ok()
+        {
+            return Ok(Some(id));
+        }
+        cards::note(&r, card, &format!("agent of #{mine}"), &text)?;
+        Ok(None)
+    }
+
     /// The repository of the Board assistant `peer` belongs to, if it is one's (its Claude Code,
     /// its board tools, or anything they started).
     pub fn assistant_of(&self, peer: i32) -> Option<PathBuf> {

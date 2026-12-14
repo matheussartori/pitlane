@@ -320,10 +320,15 @@ pub struct Card {
     /// Cards whose work must land before this one starts (from the analysis).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub after: Vec<u32>,
-    /// Shared parts of the code this card changes (an engine, a schema): two cards with an area
-    /// in common never run at the same time.
+    /// Shared parts of the code this card changes (an engine, a schema). Cards with an area in
+    /// common still run at the same time, each on its own branch; their agents are told about
+    /// each other, and what clashes is resolved when the branches merge.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub areas: Vec<String>,
+    /// The card whose lane this one is worked in (from the analysis): the two change the same
+    /// code, so one branch carries both, and this card's run picks up where that one's ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joins: Option<u32>,
     /// Images attached to the card (screenshots), by file name in its images folder. Runs and the
     /// analysis get them with the spec.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -109,6 +109,69 @@ fn ensure_into(r: &Repo, into: &str, note: &impl Fn(String)) -> Result<()> {
     Ok(())
 }
 
+/// The cards at work at the same time as `card`, for its briefing: what each does and where, so
+/// its agent can tell them what its work changes for them (the `tell` tool). And, when it works in
+/// another card's lane, that it goes on from that card's work.
+pub(super) fn beside_briefing(r: &Repo, card: &cards::Card) -> String {
+    let Ok((all, _)) = cards::list(r) else { return String::new() };
+    let mut b = String::new();
+    if let Some(lane) = &card.lane {
+        let mates: Vec<String> = all.iter().filter(|c| c.id != card.id && c.lane.as_deref() == Some(lane) && !c.direct()).map(|c| format!("#{} {}", c.id, c.title)).collect();
+        if !mates.is_empty() {
+            b.push_str(&format!(
+                "\n## This lane carries other cards too\n\n{} also {} worked in {lane}: they change the same code as this card, so one branch carries them and they land together. Their commits on this branch are their work: build on it, never undo it, and keep your commits to this card.\n",
+                mates.join(", "),
+                if mates.len() == 1 { "is" } else { "are" }
+            ));
+        }
+    }
+    let others: Vec<&cards::Card> = all
+        .iter()
+        .filter(|c| c.id != card.id && matches!(c.state, CardState::Running | CardState::Verifying | CardState::Queued | CardState::Review))
+        .filter(|c| card.lane.is_none() || c.lane != card.lane)
+        .take(20)
+        .collect();
+    if others.is_empty() {
+        return b;
+    }
+    b.push_str("\n## Cards at work at the same time\n\nEach on a branch of its own; every branch merges into its target later, where Claude resolves what conflicts. Never wait for them and never do their work. When your work changes something one of them relies on (a shared function or type you rename or change, a shared file you restructure, a schema), tell its agent with the tell tool, short and concrete; what they tell you comes into this conversation.\n\n");
+    let mine: std::collections::BTreeSet<&String> = card.areas.iter().collect();
+    for c in others {
+        let what: String = c.summary.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| c.body.split("\n\n").next().unwrap_or("").chars().take(240).collect());
+        let shared: Vec<&String> = c.areas.iter().filter(|a| mine.contains(a)).collect();
+        let shared = if shared.is_empty() { String::new() } else { format!(" Shares with you: {}.", shared.iter().map(|a| a.as_str()).collect::<Vec<_>>().join(", ")) };
+        b.push_str(&format!("- #{} {} ({}): {}{shared}\n", c.id, c.title, c.state.as_str(), what.trim().replace('\n', " ")));
+    }
+    b
+}
+
+/// The lane `c` joins (its `joins`, followed while the card joined has no lane of its own yet
+/// but joins another): with that card's target and id. None when that card already landed, works
+/// directly in a branch, or its lane is gone.
+pub(super) fn lane_to_join(r: &Repo, c: &cards::Card) -> Option<(String, Option<String>, u32)> {
+    let (all, _) = cards::list(r).ok()?;
+    let mut seen = vec![c.id];
+    let mut next = c.joins;
+    while let Some(id) = next {
+        if seen.contains(&id) {
+            return None;
+        }
+        seen.push(id);
+        let other = all.iter().find(|x| x.id == id)?;
+        if matches!(other.state, CardState::Done | CardState::InDev) || other.direct() {
+            return None;
+        }
+        match &other.lane {
+            Some(lane) => {
+                let there = r.git.rev_parse(&format!("refs/heads/{lane}")).ok().flatten().is_some();
+                return (there && !r.flow.flow.is_trunk(lane)).then(|| (lane.clone(), other.target.clone(), other.id));
+            }
+            None => next = other.joins,
+        }
+    }
+    None
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare(
     repo: &Path,
@@ -121,8 +184,20 @@ pub(super) fn prepare(
     note: impl Fn(String),
 ) -> Result<Prepared> {
     let r = super::open_repo(repo, home)?;
-    let c = cards::get(&r, card)?;
+    let mut c = cards::get(&r, card)?;
     let into = into.filter(|b| !b.trim().is_empty());
+    // It changes the same code as another card (the analysis said so): one lane carries both,
+    // and this run goes on from that card's work there. The worktree takes one agent at a time,
+    // so it starts once that card's run ends.
+    if c.lane.is_none()
+        && !direct
+        && let Some((lane, target, with)) = lane_to_join(&r, &c)
+    {
+        note(format!("Working in #{with}'s lane {lane}: both change the same code"));
+        cards::update(&r, card, CardPatch { lane: Some(Some(lane.clone())), target: Some(target.clone()), ..Default::default() })?;
+        c.lane = Some(lane);
+        c.target = target;
+    }
     let branch = match (&c.lane, into) {
         (Some(b), _) => b.clone(),
         (None, Some(t)) if direct => {
@@ -214,6 +289,7 @@ pub(super) fn prepare(
     let mut tools: Vec<String> = RUN_BASE_TOOLS.iter().map(|s| s.to_string()).collect();
     tools.push("mcp__pitlane_run__note".into());
     tools.push("mcp__pitlane_run__ask".into());
+    tools.push("mcp__pitlane_run__tell".into());
     tools.extend(r.flow.run.allow.iter().cloned());
     let the_card = cards::get(&r, card)?;
     // The same branch in each related repository, made and landed like this one.
@@ -260,6 +336,10 @@ pub(super) fn prepare(
             let also = pit_core::related::briefing(&related);
             if !also.is_empty() {
                 add_to_briefing(&mut b, &also);
+            }
+            let beside = beside_briefing(&r, &the_card);
+            if !beside.is_empty() {
+                add_to_briefing(&mut b, &beside);
             }
             if let Some(m) = &map {
                 add_to_briefing(&mut b, &format!("\n{}", m.text));

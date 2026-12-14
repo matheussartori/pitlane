@@ -1,6 +1,6 @@
 // Where a card sits on the board and why. The card file says what someone set; the lane it is
 // linked to says where the work really is. The board groups by who acts next.
-import type { BlockReason, Card, CardState, Finding, Lane, MoveTo, Plan, RunMeta, RunState, Turn, Yard, Verification } from "./api";
+import type { BlockReason, Card, CardState, Finding, Lane, MoveTo, RunMeta, RunState, Turn, Yard, Verification } from "./api";
 import type { IconName } from "./icons";
 import { group, next, type ChipState } from "./lane";
 import { plural, t } from "./i18n";
@@ -310,34 +310,12 @@ export const noteBy: Record<string, { name: string; icon: "spark" | "person" | "
 
 // ---------------------------------------------------------------- what holds a card back in Run all
 
-/** One quiet line for a card the planner would hold back; nothing for one that can start now. */
-export function planNote(plan: Plan | null | undefined, id: number, cards: Card[] = [], counts: (other: number) => boolean = () => true): string | null {
-  if (!plan) return null;
-  const name = (f: string) => {
-    const [n, dir] = f.split("/").reverse();
-    return dir && /^(index|mod|__init__)\./.test(n!) ? `${dir}/${n}` : n!;
-  };
-  const called = (other: number) => {
-    const c = cards.find((x) => x.id === other);
-    return c ? `#${other} ${c.title}` : `#${other}`;
-  };
-  const wait = plan.waits.find((w) => w.card === id && (w.with_card == null || counts(w.with_card)));
-  if (wait) return t("Waits for {other} to land: both touch {file}", { other: wait.with_lane ?? called(wait.with_card!), file: name(wait.files[0]!) });
-  const batch = plan.batches.findIndex((b) => b.includes(id));
-  if (batch <= 0) return null;
-  const earlier = new Set(plan.batches.slice(0, batch).flat());
-  const c = plan.clashes.find((x) => (x.card === id && earlier.has(x.with_card ?? -1) && counts(x.with_card!)) || (x.with_card === id && earlier.has(x.card) && counts(x.card)));
-  if (!c) return null;
-  const other = c.card === id ? c.with_card! : c.card;
-  return t("After {other}: both touch {file}", { other: called(other), file: name(c.files[0]!) });
-}
-
 /** Landed where it was going: dependencies on it are met. */
 const landedState = (c: Card) => c.state === "done" || c.state === "in-dev";
 
 /**
  * Which cards are on their way to landing, for Run all: at work, being checked, landing, or
- * about to start in this batch. The planner's file clashes hold a card only for one of these.
+ * about to start in this batch. A card that joins another's lane waits only for one of these.
  * A parked card (blocked, waiting for an answer, back in the backlog outside the queue) will not
  * land by itself, so nobody waits for it: whoever did would wait for ever.
  *
@@ -368,11 +346,13 @@ export function onItsWay(cards: Card[], busy: number[], queued: number[], batch:
 }
 
 /**
- * Why Run all holds a card back beyond the planner's file clashes: a card the analysis said must
- * land first, or a shared area (an engine, a schema) another card is changing right now.
- * `busy` is the cards running now (or started in this pass).
+ * Why Run all holds a card back. Never for sharing files or an area with another card: those run
+ * side by side, each on its own branch, and the merge resolves what clashes. Only for a card the
+ * analysis said must land first (it builds on it), and for a card that goes on in another's lane
+ * while that lane's run works (one agent per worktree) or before that card starts. `busy` is the
+ * cards running now (or started in this pass); `onWay` which cards will start or land by themselves.
  */
-export function holdNote(id: number, cards: Card[], busy: number[]): string | null {
+export function holdNote(id: number, cards: Card[], busy: number[], onWay: (other: number) => boolean = () => false): string | null {
   const c = cards.find((x) => x.id === id);
   if (!c) return null;
   const called = (o: Card) => `#${o.id} ${o.title}`;
@@ -382,12 +362,11 @@ export function holdNote(id: number, cards: Card[], busy: number[]): string | nu
     if (!dep || landedState(dep) || (dep.after ?? []).includes(id)) continue;
     return t("After {other} lands: it builds on it", { other: called(dep) });
   }
-  const mine = new Set(c.areas ?? []);
-  if (mine.size > 0)
-    for (const b of busy) {
-      const o = cards.find((x) => x.id === b);
-      const shared = o && o.id !== id ? (o.areas ?? []).find((a) => mine.has(a)) : undefined;
-      if (o && shared) return t("Waits for {other}: both change {area}", { other: called(o), area: shared });
-    }
+  const lead = c.joins != null && !c.lane ? cards.find((x) => x.id === c.joins) : undefined;
+  if (lead && lead.joins !== id && !landedState(lead) && !(lead.lane && lead.lane === lead.target)) {
+    const working = (x: Card) => busy.includes(x.id) || x.state === "running" || x.state === "verifying";
+    if (lead.lane ? cards.some((x) => x.lane === lead.lane && working(x)) : onWay(lead.id))
+      return t("Goes on in {other}'s lane once its run ends: both change the same code", { other: called(lead) });
+  }
   return null;
 }

@@ -29,6 +29,35 @@ impl Supervisor {
                 .filter(|c| busy.insert((r.root.clone(), c.id)))
                 .collect()
         };
+        // What each analyst sees beside its card: this batch, and every card of the repository at
+        // work or queued (a card added while a Run all works meets the ones already running),
+        // with the files each changes or likely will, from the planner.
+        let beside: Vec<cards::Card> = {
+            let mut v = batch.clone();
+            if let Ok((all, _)) = cards::list(&r) {
+                for c in all {
+                    let moving = matches!(c.state, CardState::Queued | CardState::Running | CardState::Verifying | CardState::Review);
+                    if moving && !v.iter().any(|x| x.id == c.id) {
+                        v.push(c);
+                    }
+                }
+            }
+            v
+        };
+        let footprints = if todo.is_empty() {
+            Vec::new()
+        } else {
+            let (root, home) = (r.root.clone(), self.cfg.home.clone());
+            tokio::task::spawn_blocking(move || {
+                let r = pit_core::Repo::open(&root, &home_dir(), &home).ok()?;
+                pit_core::plan::plan(&r, &home).ok()
+            })
+            .await
+            .ok()
+            .flatten()
+            .map(|p| p.footprints)
+            .unwrap_or_default()
+        };
         // Read once for the batch: the same limit for every card of it.
         let (limit, told) = self.ask_limit();
         let mut tasks = Vec::new();
@@ -40,7 +69,7 @@ impl Supervisor {
                 choice.clone(),
                 model.clone(),
             );
-            let prompt = format!("{}{told}", pit_core::analyze::prompt(&r, &card, &batch));
+            let prompt = format!("{}{told}", pit_core::analyze::prompt(&r, &card, &beside, &footprints));
             tasks.push(tokio::spawn(async move {
                 let _busy = Release(&me.analysing, (root.clone(), card.id));
                 let _slot = gate.acquire().await;

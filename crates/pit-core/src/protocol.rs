@@ -116,6 +116,11 @@ pub enum Request {
     /// reads it after its current step; with no run working the card, it becomes a note on the
     /// card. From a session, only the repository's Board assistant may send it.
     Relay { repo: PathBuf, card: u32, text: String },
+    /// What one card's run tells the agent of another card of the same repository at work at the
+    /// same time, on a branch of its own (a shared file it changes, an API it renames): that
+    /// card's live run reads it after its current step, labeled as from a peer; with none working
+    /// it, it becomes a note on the card. A heads-up between peers, never the person's word.
+    Tell { run: String, card: u32, text: String },
     /// `/model` and `/effort` for a live session.
     Tune { run: String, model: Option<String>, effort: Option<String> },
     Stop { run: String },
@@ -262,6 +267,7 @@ impl Request {
             Self::Say { .. } => "say",
             Self::Aside { .. } => "aside",
             Self::Relay { .. } => "relay",
+            Self::Tell { .. } => "tell",
             Self::Tune { .. } => "tune",
             Self::Stop { .. } => "stop",
             Self::StopAll => "stop_all",
@@ -308,6 +314,8 @@ impl Request {
             // A card an agent adds gets its summary too: one short call, queued one at a time.
             | Self::Describe { .. }
             | Self::Consult { .. }
+            // A card's run tells a peer card's agent what its work changes for it.
+            | Self::Tell { .. }
             | Self::Presence => true,
             Self::Start(_)
             | Self::Analyze { .. }
