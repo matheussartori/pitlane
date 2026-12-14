@@ -103,10 +103,11 @@ impl Supervisor {
                 };
                 let proofs_failed = m.proofs_ok == Some(false);
                 let changes = m.verdict == Some(pit_core::verify::Verdict::Changes);
-                match self.fix_round(id, &m, &r, next) {
+                let spent = match self.fix_round(id, &m, &r, next) {
                     Round::Started | Round::Waits => return,
-                    Round::Spent | Round::NotNeeded => {}
-                }
+                    Round::Spent => true,
+                    Round::NotNeeded => false,
+                };
                 if proofs_failed {
                     let _ = cards::update(
                         &r,
@@ -123,7 +124,7 @@ impl Supervisor {
                     ));
                     return;
                 }
-                if changes {
+                if changes && spent {
                     say(format!(
                         "Landed after {} rounds; the judge still asked for changes. See its findings in the run.",
                         m.round + 1
@@ -345,6 +346,20 @@ impl Supervisor {
         let judgement = judge.as_ref().and_then(|j| j.judgement.as_ref());
         let proofs_failed = m.proofs_ok == Some(false);
         if !proofs_failed && !judgement.is_some_and(|j| j.needs_round()) {
+            // Only minor findings and nits: they land with the work, written on the card.
+            if let Some(j) = judgement.filter(|j| j.verdict == pit_core::verify::Verdict::Changes) {
+                let later: Vec<String> = j
+                    .left_for_later()
+                    .iter()
+                    .map(|f| {
+                        let at = f.file.as_deref().map(|file| match f.line { Some(l) => format!(" ({file}:{l})"), None => format!(" ({file})") }).unwrap_or_default();
+                        format!("- [{}]{at} {}", f.severity, f.text.trim())
+                    })
+                    .collect();
+                if !later.is_empty() {
+                    let _ = cards::note(r, m.card, "judge", &format!("Left for later (minor, not worth a round of fixes):\n{}", later.join("\n")));
+                }
+            }
             return Round::NotNeeded;
         }
         let said = judgement

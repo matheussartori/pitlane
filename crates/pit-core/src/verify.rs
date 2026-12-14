@@ -81,10 +81,17 @@ pub struct Judgement {
 }
 
 impl Judgement {
-    /// Whether the judge's findings are worth another round: changes asked for something more
-    /// than nits (a verdict of changes with nothing listed counts, it said the work is not done).
+    /// Whether the judge's findings are worth another round: changes asked for something major
+    /// or a blocker, or a call it put to you (its answer has to be built). Minor findings and nits
+    /// go on the card as notes instead. A verdict of changes with nothing listed counts: it said
+    /// the work is not done.
     pub fn needs_round(&self) -> bool {
-        self.verdict == Verdict::Changes && (self.findings.is_empty() || self.findings.iter().any(|f| f.severity != "nit"))
+        self.verdict == Verdict::Changes && (self.findings.is_empty() || self.findings.iter().any(|f| matches!(f.severity.as_str(), "blocker" | "major") || f.asks()))
+    }
+
+    /// The findings that do not call for a round (minor ones and nits), for a note on the card.
+    pub fn left_for_later(&self) -> Vec<&Finding> {
+        self.findings.iter().filter(|f| matches!(f.severity.as_str(), "minor" | "nit") && !f.asks()).collect()
     }
 }
 
@@ -435,6 +442,11 @@ mod tests {
         assert!(!j.findings[1].asks(), "one option is not a choice");
         let nits: Judgement = serde_json::from_value(json!({"verdict":"changes","summary":"s","findings":[{"severity":"nit","text":"a comment","kind":"fix"}]})).unwrap();
         assert!(!nits.needs_round(), "nits alone are not worth a round");
+        let minor: Judgement = serde_json::from_value(json!({"verdict":"changes","summary":"s","findings":[{"severity":"minor","text":"a name","kind":"fix"},{"severity":"nit","text":"a comment","kind":"fix"}]})).unwrap();
+        assert!(!minor.needs_round(), "minor findings are notes, not a round");
+        assert_eq!(minor.left_for_later().len(), 2);
+        let major: Judgement = serde_json::from_value(json!({"verdict":"changes","summary":"s","findings":[{"severity":"minor","text":"a name","kind":"fix"},{"severity":"major","text":"broken","kind":"fix"}]})).unwrap();
+        assert!(major.needs_round());
         let approved: Judgement = serde_json::from_value(json!({"verdict":"approve","summary":"s","findings":[{"severity":"major","text":"x","kind":"fix"}]})).unwrap();
         assert!(!approved.needs_round());
     }
