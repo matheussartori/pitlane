@@ -371,6 +371,12 @@ export default function App() {
   async function switchTo(path: string) {
     setMenu(false);
     if (path === repo()) return;
+    // A card, review, run or sheet belongs to the repository it opened in: the next one opens clean,
+    // on the same screen (else it would say the card is not found).
+    if (repo()) {
+      setSheet(null);
+      if (runView() || reviewView() != null) setTab(tab());
+    }
     const at = Math.floor(Date.now() / 1000);
     setSettings((s) => ({ ...s, repos: s.repos.map((r) => (r.path === path ? { ...r, opened: at } : r)) }));
     // Run all belongs to the repository it started in, and keeps going there while another one is open.
