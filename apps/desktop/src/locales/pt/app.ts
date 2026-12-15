@@ -152,4 +152,13 @@ export default {
   "Claude does what must pass first until it passes, then {branch} goes into {to}. Follow it in Terminal › Agents and Lanes.": "O Claude faz o passo inicial até passar e depois {branch} entra em {to}. Acompanhe em Terminal › Agentes e em Lanes.",
   "Claude does what must pass first until it passes. Follow it in Terminal › Agents.": "O Claude faz o passo inicial até passar. Acompanhe em Terminal › Agentes.",
   "Delivery concluded: {branch} is in {to}": "Entrega concluída: {branch} está em {to}",
+  "Filter repositories": "Filtrar repositórios",
+  "No repository matches.": "Nenhum repositório corresponde.",
+  "Pin {name}": "Fixar {name}",
+  "Unpin {name}": "Desafixar {name}",
+  "Pin to the top": "Fixar no topo",
+  "Unpin": "Desafixar",
+  "Not pinned": "Não fixado",
+  "Remove {name} from the list": "Tirar {name} da lista",
+  "Remove from the list": "Tirar da lista",
 } as Record<string, string>;

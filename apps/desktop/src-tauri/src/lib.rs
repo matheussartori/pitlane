@@ -119,6 +119,7 @@ pub fn run() {
             settings::pitlane_home,
             settings::add_repo,
             settings::select_repo,
+            settings::pin_repo,
             lanes::yard,
             lanes::project_graph,
             lanes::new_lane,

@@ -798,6 +798,15 @@ export function isStandingStop(j: ShipJob, all: ShipJob[]): boolean {
 export interface RepoEntry {
   path: string;
   name: string;
+  /** When it was last opened (seconds since the epoch; 0: not since this was kept). */
+  opened?: number;
+  /** Kept at the top of the switcher. */
+  pinned?: boolean;
+}
+
+/** The switcher's order: pinned first, then the latest opened, then by name. */
+export function byRecent(repos: RepoEntry[]): RepoEntry[] {
+  return [...repos].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.opened ?? 0) - (a.opened ?? 0) || a.name.localeCompare(b.name));
 }
 
 export interface Settings {
@@ -980,6 +989,7 @@ export const api = {
   pitlaneHome: () => invoke<string>("pitlane_home"),
   addRepo: (path: string) => invoke<RepoEntry>("add_repo", { path }),
   selectRepo: (path: string) => invoke<void>("select_repo", { path }),
+  pinRepo: (path: string, pinned: boolean) => invoke<Settings>("pin_repo", { path, pinned }),
   yard: (path: string, fetch: boolean) => invoke<Yard>("yard", { path, fetch }),
   /** Every repository of the project, its deliveries and branches: Lanes' graph. */
   projectGraph: (path: string, fetch: boolean) => invoke<ProjectGraph>("project_graph", { path, fetch }),

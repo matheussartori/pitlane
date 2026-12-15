@@ -3,7 +3,7 @@ import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup, on
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { systemNotify } from "./notify";
-import { NEEDS_API_KEY, api, dictation, isLive, onRun, type Lane, type Report, type RepoEntry, type RunMeta, type Settings, isOpenJob } from "./api";
+import { NEEDS_API_KEY, api, dictation, isLive, onRun, type Lane, type Report, type RepoEntry, type RunMeta, type Settings, byRecent, isOpenJob } from "./api";
 import { AccountsSheet } from "./accounts";
 import { LedgerView } from "./ledger";
 import { PerformanceView } from "./performance";
@@ -156,6 +156,13 @@ export default function App() {
   // The browser preview opens a sheet from the address (`?sheet=accounts`), to look at it without clicking.
   const [sheet, setSheet] = createSignal<SheetState>(import.meta.env.DEV && new URLSearchParams(location.search).get("sheet") === "accounts" ? { kind: "accounts" } : null);
   const [menu, setMenu] = createSignal(false);
+  const [repoFilter, setRepoFilter] = createSignal("");
+  /** The switcher's list: pinned, then the latest opened; filtered when the list is long. */
+  const switcherRepos = () => {
+    const q = repoFilter().trim().toLowerCase();
+    const all = byRecent(settings().repos);
+    return q ? all.filter((r) => r.name.toLowerCase().includes(q) || r.path.toLowerCase().includes(q)) : all;
+  };
   const [palette, setPalette] = createSignal(false);
   /** Presence in force, read each time ⌘K opens so its entry offers the other mode. */
   const [presence, setPresence] = createSignal<"here" | "away" | null>(null);
@@ -364,6 +371,8 @@ export default function App() {
   async function switchTo(path: string) {
     setMenu(false);
     if (path === repo()) return;
+    const at = Math.floor(Date.now() / 1000);
+    setSettings((s) => ({ ...s, repos: s.repos.map((r) => (r.path === path ? { ...r, opened: at } : r)) }));
     // Run all belongs to the repository it started in, and keeps going there while another one is open.
     dropLoads();
     setRepo(path);
@@ -385,6 +394,32 @@ export default function App() {
     void loadQueue();
     await load(false); // local refs first: instant
     await load(true); // then fetch and GitHub
+  }
+
+  /** After the list changed: if the open repository left it, open the next one. */
+  async function reposChanged(s: Settings) {
+    setSettings(s);
+    if (repo() && !s.repos.some((r) => r.path === repo())) {
+      const next = s.last ?? s.repos[0]?.path;
+      if (next) await switchTo(next);
+    }
+  }
+
+  async function forgetRepo(r: RepoEntry) {
+    if (!window.confirm(t("Take {name} off Pitlane’s list? Nothing on disk changes, and you can add it again.", { name: r.name }))) return;
+    try {
+      await reposChanged(await api.removeRepo(r.path));
+    } catch (e) {
+      toast({ tone: "fail", title: t("Not removed"), body: msg(e) });
+    }
+  }
+
+  async function pinRepo(r: RepoEntry) {
+    try {
+      setSettings(await api.pinRepo(r.path, !r.pinned));
+    } catch (e) {
+      toast({ tone: "fail", title: t("Not pinned"), body: msg(e) });
+    }
   }
 
   async function addRepo() {
@@ -765,7 +800,7 @@ export default function App() {
               aria-haspopup="menu"
               aria-expanded={menu()}
               title={current() ? t("Switch repository ({path})", { path: shortPath(current()!.path) }) : t("Add a repository")}
-              onClick={() => setMenu(!menu())}
+              onClick={() => (setRepoFilter(""), setMenu(!menu()))}
             >
               <Icon name="folder" small />
               <span class="strip-repo-name">{current()?.name ?? t("Add a repository")}</span>
@@ -773,33 +808,74 @@ export default function App() {
             </button>
             <Show when={menu()}>
               <div class="pop strip-pop" role="menu">
-                <For each={settings().repos}>
-                  {(r) => (
-                    <div
-                      class="menu-item"
-                      role="menuitem"
-                      tabindex="0"
-                      aria-current={r.path === repo()}
-                      onClick={() => switchTo(r.path)}
-                      onKeyDown={(e) => e.key === "Enter" && switchTo(r.path)}
-                    >
-                      <Icon name="folder" small />
-                      <span class="repo-entry">
-                        <span class="repo-name">
-                          {r.name}
+                <Show when={settings().repos.length > 7}>
+                  <input
+                    class="input strip-filter"
+                    type="search"
+                    placeholder={t("Filter repositories")}
+                    aria-label={t("Filter repositories")}
+                    value={repoFilter()}
+                    onInput={(e) => setRepoFilter(e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && switcherRepos()[0]) switchTo(switcherRepos()[0]!.path);
+                    }}
+                  />
+                </Show>
+                <div class="strip-repos">
+                  <For each={switcherRepos()} fallback={<Show when={repoFilter()}><p class="strip-none">{t("No repository matches.")}</p></Show>}>
+                    {(r) => (
+                      <div
+                        class="menu-item strip-repo-item"
+                        role="menuitem"
+                        tabindex="0"
+                        aria-current={r.path === repo()}
+                        title={r.path}
+                        onClick={() => switchTo(r.path)}
+                        onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && switchTo(r.path)}
+                      >
+                        <Icon name="folder" small />
+                        <span class="repo-entry">
+                          <span class="repo-name">{r.name}</span>
                           <Show when={phaseIn(r.path) !== "idle"}>
                             <span class="repo-run" title={t("Run all is going in this repository")}>
                               {phaseIn(r.path) === "working" ? t("Run all") : phaseIn(r.path) === "asking" ? t("Questions") : t("Analysing")}
                             </span>
                           </Show>
+                          <span class="repo-path">{shortPath(r.path)}</span>
                         </span>
-                        <span class="repo-path" title={r.path}>
-                          {shortPath(r.path)}
+                        <span class="repo-acts">
+                          <button
+                            type="button"
+                            class="repo-act"
+                            data-on={r.pinned ? "" : undefined}
+                            aria-pressed={!!r.pinned}
+                            aria-label={r.pinned ? t("Unpin {name}", { name: r.name }) : t("Pin {name}", { name: r.name })}
+                            title={r.pinned ? t("Unpin") : t("Pin to the top")}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void pinRepo(r);
+                            }}
+                          >
+                            <Icon name="pin" small />
+                          </button>
+                          <button
+                            type="button"
+                            class="repo-act"
+                            disabled={phaseIn(r.path) !== "idle"}
+                            aria-label={t("Remove {name} from the list", { name: r.name })}
+                            title={phaseIn(r.path) !== "idle" ? t("Run all is going in this repository") : t("Remove from the list")}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void forgetRepo(r);
+                            }}
+                          >
+                            <Icon name="close" small />
+                          </button>
                         </span>
-                      </span>
-                    </div>
-                  )}
-                </For>
+                      </div>
+                    )}
+                  </For>
+                </div>
                 <Show when={settings().repos.length > 0}>
                   <div class="menu-sep" />
                 </Show>
@@ -915,14 +991,7 @@ export default function App() {
                 repoName={current()?.name ?? t("repository")}
                 repos={settings().repos}
                 onAddRepo={addRepo}
-                onReposChanged={async () => {
-                  const s = await api.settings();
-                  setSettings(s);
-                  if (repo() && !s.repos.some((r) => r.path === repo())) {
-                    const next = s.last ?? s.repos[0]?.path;
-                    if (next) await switchTo(next);
-                  }
-                }}
+                onReposChanged={async () => reposChanged(await api.settings())}
                 onAccounts={() => setSheet({ kind: "accounts" })}
               />
             }

@@ -15,6 +15,16 @@ use crate::{CmdResult, blocking, open};
 pub struct RepoEntry {
     pub path: PathBuf,
     pub name: String,
+    /// When it was last opened (seconds since the epoch): the switcher lists the latest first.
+    #[serde(default)]
+    pub opened: u64,
+    /// Kept at the top of the switcher.
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -229,13 +239,18 @@ pub(crate) fn pitlane_home() -> String {
 pub(crate) async fn add_repo(path: String) -> CmdResult<RepoEntry> {
     blocking(move || {
         let repo = open(&path)?;
-        let entry = RepoEntry { path: repo.root.clone(), name: repo.name.clone() };
-        edit_settings(|s| {
-            if !s.repos.iter().any(|r| r.path == entry.path) {
-                s.repos.push(entry.clone());
-                s.repos.sort_by(|a, b| a.name.cmp(&b.name));
-            }
-            s.last = Some(entry.path.clone());
+        let path = repo.root.clone();
+        let (_, entry) = edit_settings(|s| {
+            let at = match s.repos.iter().position(|r| r.path == path) {
+                Some(i) => i,
+                None => {
+                    s.repos.push(RepoEntry { path: path.clone(), name: repo.name.clone(), opened: 0, pinned: false });
+                    s.repos.len() - 1
+                }
+            };
+            s.repos[at].opened = now_secs();
+            s.last = Some(path.clone());
+            s.repos[at].clone()
         })?;
         Ok(entry)
     })
@@ -245,7 +260,28 @@ pub(crate) async fn add_repo(path: String) -> CmdResult<RepoEntry> {
 #[tauri::command]
 pub(crate) async fn select_repo(path: String) -> CmdResult<()> {
     blocking(move || {
-        edit_settings(|s| s.last = Some(PathBuf::from(path))).map(drop)
+        let path = PathBuf::from(path);
+        edit_settings(|s| {
+            if let Some(r) = s.repos.iter_mut().find(|r| r.path == path) {
+                r.opened = now_secs();
+            }
+            s.last = Some(path);
+        })
+        .map(drop)
+    })
+    .await
+}
+
+/// Pins a repository to the top of the switcher, or unpins it.
+#[tauri::command]
+pub(crate) async fn pin_repo(path: String, pinned: bool) -> CmdResult<Settings> {
+    blocking(move || {
+        let (s, ()) = edit_settings(|s| {
+            if let Some(r) = s.repos.iter_mut().find(|r| r.path == Path::new(&path)) {
+                r.pinned = pinned;
+            }
+        })?;
+        Ok(s)
     })
     .await
 }

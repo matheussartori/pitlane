@@ -8,6 +8,17 @@ import yard from "./yard.json";
 import { fakeShot, reportFixture, concludeFixture } from "./report";
 
 const repo = { path: "/Users/you/Projects/demo", name: "demo" };
+// ?repos=many fills the switcher, to see it scroll and filter.
+const fixtureRepos: { path: string; name: string; opened?: number; pinned?: boolean }[] = [
+  { ...repo, opened: 100 },
+  ...(new URLSearchParams(location.search).get("repos") === "many"
+    ? ["amity", "plugin-workbench", "sartori-audio", "pitlane-site", "games-server", "audio-dsp", "notes", "dotfiles", "infra", "billing-service", "mobile-app", "design-tokens", "a-very-long-repository-name-that-goes-on"].map((name, i) => ({
+        path: `/Users/you/Projects/group-${i % 3}/${name}`,
+        name,
+        opened: 90 - i,
+      }))
+    : []),
+];
 
 type Ev = Record<string, unknown>;
 const pairs = (evs: unknown[]) => evs.map((e, i) => [i, e]);
@@ -118,7 +129,12 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       if (args?.config && "mode" in (args.config as object) && !("auto" in (args.config as object))) presenceCfg.auto = false;
       return { config: presenceCfg, mode: presenceCfg.mode, away_minutes: perfCfg.away_minutes } as T;
     case "settings":
-      return { repos: [repo], last: repo.path } as T;
+      return { repos: fixtureRepos, last: repo.path } as T;
+    case "pin_repo": {
+      const r = fixtureRepos.find((x) => x.path === args?.path);
+      if (r) r.pinned = !!args?.pinned;
+      return { repos: [...fixtureRepos], last: repo.path } as T;
+    }
     case "select_repo":
       return undefined as T;
     case "yard": {
@@ -258,8 +274,11 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       return null as T;
     case "pitlane_home":
       return "/Users/you/.pitlane" as T;
-    case "remove_repo":
-      return { repos: [repo], last: repo.path } as T;
+    case "remove_repo": {
+      const i = fixtureRepos.findIndex((x) => x.path === args?.path);
+      if (i >= 0) fixtureRepos.splice(i, 1);
+      return { repos: [...fixtureRepos], last: fixtureRepos[0]?.path ?? null } as T;
+    }
     case "flow_get":
       return {
         exists: true,
