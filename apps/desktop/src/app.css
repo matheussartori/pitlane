@@ -1474,22 +1474,33 @@ a.link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2p
 .perf .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 
 /* Mode and Presence: two cards of one shape, side by side, the same height. */
+.perf-away { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2xs) var(--space-lg); font-size: var(--text-sm); color: var(--color-ink-2); }
+.perf-away-now { display: inline-flex; align-items: center; gap: var(--space-2xs); color: var(--color-ink); font-weight: var(--weight-strong); }
+.perf-away-now .icon { color: var(--color-ink-2); }
+.perf-away-rule { color: var(--color-muted); }
 .perf-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); align-items: stretch; }
-.perf-card { display: grid; grid-template-rows: auto auto 1fr auto; gap: var(--space-xs); padding: var(--space-sm) var(--space-md); border-radius: var(--radius-lg); background: var(--color-paper-2); min-width: 0; } /* filled, never outlined: as the Board's cards */
-.perf-card-head { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; min-width: 0; }
+.perf-card { display: grid; grid-template-rows: auto auto 1fr auto; gap: var(--space-sm); padding: var(--space-md); border-radius: var(--radius-lg); background: var(--color-paper-2); min-width: 0; } /* filled, never outlined: as the Board's cards */
+.perf-card-head { display: flex; align-items: flex-start; gap: var(--space-sm); flex-wrap: wrap; min-width: 0; }
+.perf-card-names { display: grid; gap: 2px; min-width: 0; margin-right: auto; }
 .perf-card-title { margin: 0; font: var(--weight-display) var(--text-xl)/1.2 var(--font-display); color: var(--color-ink); }
-.perf-auto { display: inline-flex; align-items: center; gap: var(--space-xs); margin-left: auto; cursor: pointer; font-size: var(--text-sm); color: var(--color-ink-2); white-space: nowrap; }
-.perf-card-line { margin: 0; font-size: var(--text-md); color: var(--color-ink-2); min-height: calc(2 * 1.45em); }
-.perf-rows { margin: 0; display: grid; align-content: start; border-top: 1px solid var(--color-rule); }
-.perf-row { display: grid; grid-template-columns: 9ch minmax(0, 1fr); gap: var(--space-sm); align-items: baseline; padding: var(--space-2xs) 0; border-bottom: 1px solid var(--color-rule); min-height: var(--row-h); box-sizing: border-box; }
-.perf-row dt { font-size: var(--text-sm); color: var(--color-muted); position: relative; }
-.perf-row[data-on] dt { color: var(--color-ink); font-weight: var(--weight-strong); }
-.perf-row[data-on] dt::before { content: ""; position: absolute; left: calc(-1 * var(--space-md)); top: 0; bottom: 0; width: 2px; background: var(--color-accent); }
-.perf-row dd { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3xs) var(--space-md); font-size: var(--text-sm); color: var(--color-ink-2); min-width: 0; }
+.perf-card-q { margin: 0; font-size: var(--text-sm); color: var(--color-muted); }
+.perf-card-line { margin: 0; font-size: var(--text-sm); color: var(--color-ink-2); }
+.perf-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xs); align-items: stretch; }
+/* One step back from the card; the one in force carries the 2px accent stripe, never a fill. */
+.perf-choice { position: relative; display: grid; align-content: start; gap: var(--space-xs); padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-md); border-radius: var(--radius-md); background: var(--color-paper); box-shadow: var(--ring); min-width: 0; }
+.perf-choice[data-on]::before { content: ""; position: absolute; left: 0; top: var(--space-sm); bottom: var(--space-sm); width: 2px; border-radius: 1px; background: var(--color-accent); }
+.perf-choice-head { display: flex; align-items: baseline; gap: var(--space-xs); }
+.perf-choice-name { font-weight: var(--weight-strong); color: var(--color-ink-2); }
+.perf-choice[data-on] .perf-choice-name { color: var(--color-ink); }
+.perf-choice-now { font-size: var(--text-xs); color: var(--color-accent); }
+.perf-facts { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2xs); font-size: var(--text-sm); color: var(--color-ink-2); }
+.perf-choice:not([data-on]) .perf-facts { color: var(--color-muted); }
+.perf-fig { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--color-ink); }
+.perf-switch { cursor: pointer; }
 .perf-inline { display: inline; line-height: 26px; } /* flows like a sentence, the field inside it */
 .perf-inline > .switch { vertical-align: middle; margin-inline-end: var(--space-2xs); }
 .perf-num { width: 7ch; height: 22px; margin-inline: var(--space-2xs); vertical-align: middle; font-family: var(--font-mono); }
-.perf-inline > .perf-num:first-child { margin-inline-start: 0; }
+.perf-num[data-lead] { margin-inline-start: 0; }
 .perf-card-foot { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-3xs) var(--space-lg); font-size: var(--text-xs); color: var(--color-muted); }
 
 /* This Mac: four tiles that read the same way, then the two charts. */

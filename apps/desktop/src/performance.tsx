@@ -122,6 +122,7 @@ export function PerformanceView(props: { onOpen: (id: string) => void }) {
         <Show when={snap()} fallback={<div class="loading-line"><Spinner /> {t("Reading this Mac")}</div>}>
           {(s) => (
             <>
+              <AwayStrip snap={s()} onSet={(p) => void set(p)} />
               <div class="perf-controls">
                 <ModeCard snap={s()} onSet={(p) => void set(p)} />
                 <PresenceCard />
@@ -142,21 +143,69 @@ export function PerformanceView(props: { onOpen: (id: string) => void }) {
 
 // ---------------------------------------------------------------- settings
 
-/** Mode and Presence share one shape: a title, the two choices, "by itself", what the choice
- *  means, then one row per setting with its label on the left. */
-function SettingsCard(props: { title: string; seg: JSX.Element; auto: boolean; onAuto: (on: boolean) => void; line: string; children: JSX.Element; foot?: JSX.Element }) {
+/** Away, as both "Automatic"s read it: the one timer they share, and where you are now. */
+function AwayStrip(props: { snap: PerfSnapshot; onSet: (p: Parameters<typeof api.perfSet>[0]) => void }) {
+  const idle = () => props.snap.idle_secs ?? 0;
+  const gone = () => idle() >= props.snap.config.away_minutes * 60;
+  return (
+    <div class="perf-away">
+      <span class="perf-away-now" data-away={gone() ? "" : undefined}>
+        <Icon name={gone() ? "pause" : "person"} small />
+        {gone() ? t("You are away for {t}", { t: away(idle()) }) : t("You are using the Mac")}
+      </span>
+      <span class="perf-inline perf-away-rule">
+        {t("Counts as away after")}
+        <NumInput value={props.snap.config.away_minutes} min={1} max={120} label="Minutes away before Full" fallback={10} onSet={(n) => props.onSet({ away_minutes: n })} />
+        {t("min without a key or the mouse.")}
+      </span>
+    </div>
+  );
+}
+
+type Choice<T extends string> = { v: T; label: string; facts: JSX.Element };
+
+/** Mode and Presence read alike: what the card decides, Automatic or one of two choices, then
+ *  the two choices side by side, the one in force marked, each with what it does and its settings. */
+function SettingsCard<T extends string>(props: {
+  title: string;
+  question: string;
+  auto: boolean;
+  now: T;
+  autoLine: string;
+  choices: [Choice<T>, Choice<T>];
+  onPick: (v: T | "auto") => void;
+  foot?: JSX.Element;
+}) {
   return (
     <section class="perf-card" aria-label={t(props.title)}>
       <header class="perf-card-head">
-        <h2 class="perf-card-title">{t(props.title)}</h2>
-        {props.seg}
-        <label class="perf-auto">
-          <input type="checkbox" class="switch" role="switch" checked={props.auto} onChange={(e) => props.onAuto(e.currentTarget.checked)} />
-          {t("Switch by itself")}
-        </label>
+        <div class="perf-card-names">
+          <h2 class="perf-card-title">{t(props.title)}</h2>
+          <p class="perf-card-q">{props.question}</p>
+        </div>
+        <Seg
+          label={props.title}
+          value={props.auto ? "auto" : props.now}
+          options={[{ v: "auto" as T | "auto", label: "Automatic" }, ...props.choices.map((c) => ({ v: c.v as T | "auto", label: c.label }))]}
+          onChange={props.onPick}
+        />
       </header>
-      <p class="perf-card-line">{props.line}</p>
-      <dl class="perf-rows">{props.children}</dl>
+      <p class="perf-card-line">{props.auto ? props.autoLine : t("Stays this way until you change it.")}</p>
+      <div class="perf-choices">
+        <For each={props.choices}>
+          {(c) => (
+            <div class="perf-choice" data-on={props.now === c.v ? "" : undefined}>
+              <div class="perf-choice-head">
+                <span class="perf-choice-name">{c.label}</span>
+                <Show when={props.now === c.v}>
+                  <span class="perf-choice-now">{t("In force")}</span>
+                </Show>
+              </div>
+              <ul class="perf-facts">{c.facts}</ul>
+            </div>
+          )}
+        </For>
+      </div>
       <Show when={props.foot}>
         <p class="perf-card-foot">{props.foot}</p>
       </Show>
@@ -164,19 +213,11 @@ function SettingsCard(props: { title: string; seg: JSX.Element; auto: boolean; o
   );
 }
 
-function Row(props: { label: string; on?: boolean; children: JSX.Element }) {
-  return (
-    <div class="perf-row" data-on={props.on ? "" : undefined}>
-      <dt>{props.label}</dt>
-      <dd>{props.children}</dd>
-    </div>
-  );
-}
-
-function NumInput(props: { value: number; min: number; max: number; label: string; fallback: number; onSet: (n: number) => void }) {
+function NumInput(props: { lead?: boolean; value: number; min: number; max: number; label: string; fallback: number; onSet: (n: number) => void }) {
   return (
     <input
       class="input perf-num"
+      data-lead={props.lead ? "" : undefined}
       type="number"
       min={props.min}
       max={props.max}
@@ -190,61 +231,48 @@ function NumInput(props: { value: number; min: number; max: number; label: strin
 function ModeCard(props: { snap: PerfSnapshot; onSet: (p: Parameters<typeof api.perfSet>[0]) => void }) {
   const c = () => props.snap.config;
   const max = () => props.snap.max ?? 3;
-  const mode = () => props.snap.mode;
   return (
     <SettingsCard
       title="Mode"
-      seg={
-        <Seg
-          label="Mode"
-          value={mode()}
-          options={[
-            { v: "light", label: tx("Light", "perf") },
-            { v: "full", label: tx("Full", "perf") },
-          ]}
-          onChange={(m) => props.onSet({ mode: m })}
-        />
-      }
+      question={t("How much of the Mac the agents may take.")}
       auto={c().auto}
-      onAuto={(on) => props.onSet({ auto: on })}
-      line={
-        mode() === "full"
-          ? t("You are away: the agents take the Mac, and it stays awake while they work.")
-          : t("You are using the Mac: fewer agents, on the efficiency cores, so nothing you do stutters.")
-      }
-      foot={
-        <>
-          <span>{props.snap.background ? t("Agents at background priority") : t("Agents at full priority")}</span>
-          <span>{props.snap.awake ? t("Kept awake while agents work") : t("Sleeps as usual")}</span>
-          <span>{props.snap.adaptive ? t("Fewer agents while the Mac is loaded") : t("Fixed number of agents (Settings)")}</span>
-        </>
-      }
-    >
-      <Row label={tx("Light", "perf")} on={mode() === "light"}>
-        <span class="perf-inline">
-          <NumInput value={Math.min(c().light_agents, max())} min={1} max={max()} label="Cards at once in Light" fallback={1} onSet={(n) => props.onSet({ light_agents: n })} />
-          {t("at once")}
-        </span>
-        <label class="perf-inline">
-          <input type="checkbox" class="switch" role="switch" checked={c().light_background} onChange={(e) => props.onSet({ light_background: e.currentTarget.checked })} />
-          {t("background priority")}
-        </label>
-        <span class="muted">{t("pauses early when memory gets tight")}</span>
-      </Row>
-      <Row label={tx("Full", "perf")} on={mode() === "full"}>
-        <span>{plural(max(), "{n} card at once", "{n} cards at once")}</span>
-        <span>{t("full priority")}</span>
-        <span class="muted">{t("pauses only when memory runs out")}</span>
-      </Row>
-      <Row label={t("By itself")}>
-        <span class="perf-inline">
-          <span>{t("Full after")}</span>
-          <NumInput value={c().away_minutes} min={1} max={120} label="Minutes away before Full" fallback={10} onSet={(n) => props.onSet({ away_minutes: n })} />
-          {t("min without a key or the mouse.")}
-        </span>
-        <span class="muted">{t("Away for {t}", { t: away(props.snap.idle_secs ?? 0) })}</span>
-      </Row>
-    </SettingsCard>
+      now={props.snap.mode}
+      autoLine={t("Light while you use the Mac, Full once you are away.")}
+      onPick={(v) => props.onSet(v === "auto" ? { auto: true } : { mode: v })}
+      choices={[
+        {
+          v: "light",
+          label: tx("Light", "perf"),
+          facts: (
+            <>
+              <li class="perf-inline">
+                <NumInput lead value={Math.min(c().light_agents, max())} min={1} max={max()} label="Cards at once in Light" fallback={1} onSet={(n) => props.onSet({ light_agents: n })} />
+                {t("cards at once")}
+              </li>
+              <li>
+                <label class="perf-inline perf-switch">
+                  <input type="checkbox" class="switch" role="switch" checked={c().light_background} onChange={(e) => props.onSet({ light_background: e.currentTarget.checked })} />
+                  {t("Background priority")}
+                </label>
+              </li>
+              <li class="muted">{t("Pauses early when memory gets tight")}</li>
+            </>
+          ),
+        },
+        {
+          v: "full",
+          label: tx("Full", "perf"),
+          facts: (
+            <>
+              <li><span class="perf-fig">{max()}</span> {t("cards at once")}</li>
+              <li>{t("Full priority, the Mac stays awake")}</li>
+              <li class="muted">{t("Pauses only when memory runs out")}</li>
+            </>
+          ),
+        },
+      ]}
+      foot={<span>{props.snap.adaptive ? t("Fewer agents while the Mac is loaded") : t("Fixed number of agents (Settings)")}</span>}
+    />
   );
 }
 
@@ -280,42 +308,44 @@ function PresenceCard() {
       {(s) => (
         <SettingsCard
           title="Presence"
-          seg={
-            <Seg
-              label="Presence"
-              value={s().mode}
-              options={[
-                { v: "here", label: tx("Here", "presence") },
-                { v: "away", label: tx("Away", "presence") },
-              ]}
-              onChange={(mode) => void set({ mode })}
-            />
-          }
+          question={t("Who decides when an agent has a question.")}
           auto={s().config.auto}
-          onAuto={(auto) => void set({ auto })}
-          line={
-            s().mode === "here"
-              ? t("You are here: an agent asks you the calls that are yours, and takes its recommendation when no answer comes in time.")
-              : t("You are away: agents take their own recommendation and stop only for what they cannot do or what is costly to undo. What they decide for you is on the card.")
-          }
-        >
-          <Row label={t("Wait")}>
-            <span class="perf-inline">
-              <NumInput value={s().config.wait_minutes} min={1} max={120} label="Minutes to wait for an answer" fallback={10} onSet={(n) => void set({ wait_minutes: n })} />
-              {t("min for an answer")}
-            </span>
-          </Row>
-          <Row label={t("Questions")}>
-            <span class="perf-inline">
-              <span>{t("at most")}</span>
-              <NumInput value={s().config.per_run} min={1} max={20} label="Questions per run" fallback={3} onSet={(n) => void set({ per_run: n })} />
-              {t("per run")}
-            </span>
-          </Row>
-          <Row label={t("By itself")}>
-            <span>{t("Here while you use the Mac, Away after {n} min away", { n: String(s().away_minutes) })}</span>
-          </Row>
-        </SettingsCard>
+          now={s().mode}
+          autoLine={t("Here while you use the Mac, Away once you are away.")}
+          onPick={(v) => void set(v === "auto" ? { auto: true } : { mode: v })}
+          choices={[
+            {
+              v: "here",
+              label: tx("Here", "presence"),
+              facts: (
+                <>
+                  <li>{t("The agent asks you the calls that are yours")}</li>
+                  <li class="perf-inline">
+                    {t("Waits")}
+                    <NumInput value={s().config.wait_minutes} min={1} max={120} label="Minutes to wait for an answer" fallback={10} onSet={(n) => void set({ wait_minutes: n })} />
+                    {t("min, then takes its recommendation")}
+                  </li>
+                  <li class="perf-inline">
+                    {t("At most")}
+                    <NumInput value={s().config.per_run} min={1} max={20} label="Questions per run" fallback={3} onSet={(n) => void set({ per_run: n })} />
+                    {t("questions per run")}
+                  </li>
+                </>
+              ),
+            },
+            {
+              v: "away",
+              label: tx("Away", "presence"),
+              facts: (
+                <>
+                  <li>{t("The agent takes its own recommendation")}</li>
+                  <li>{t("Stops only for what it cannot do or what is costly to undo")}</li>
+                  <li class="muted">{t("What it decides for you is on the card")}</li>
+                </>
+              ),
+            },
+          ]}
+        />
       )}
     </Show>
   );
