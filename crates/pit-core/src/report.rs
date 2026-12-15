@@ -491,7 +491,7 @@ pub fn finish_prompt(repo: &Repo, ids: &[u32], instructions: &str, into: Option<
             p.push_str(&format!("- {b}\n"));
         }
         p.push_str(&format!(
-            "\nEach one conflicts with {t}. Resolve every conflict keeping what both sides meant (the cards below say what each was for), make sure the result still builds and its tests pass the way this project checks them, then `git add` the files and `git commit --no-edit` to finish that merge before starting the next. Never push, rebase, reset, switch branches or abort a merge you can resolve. If one truly cannot be resolved, run `git merge --abort` for it, say why, and go on with the next.\n"
+            "\nEach one conflicts with {t}. Resolve every conflict keeping what both sides meant (the cards below say what each was for), then `git add` the files and `git commit --no-edit` to finish that merge before starting the next. Keep each merge quick: look only at the conflicted files and what they touch, and check no more than that (no full build or test suite between merges). Once the last one is committed, check the whole result once, the way this project checks it (build, tests), and fix what fails in a commit of its own. Never push, rebase, reset, switch branches or abort a merge you can resolve. If one truly cannot be resolved, run `git merge --abort` for it, say why, and go on with the next.\n"
         ));
     }
     if let (Closing::Done { went }, Some(t)) = (step, into)

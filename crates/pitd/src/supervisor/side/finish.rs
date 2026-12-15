@@ -286,6 +286,9 @@ impl Supervisor {
                     if merged_in(&rr, &b2, &t2) {
                         return Ok(Ok(()));
                     }
+                    if let Some(m) = actions::merge_in_progress(&actions::ensure_worktree(&rr, &t2)?) {
+                        return Ok(Err(vec![format!("waits for the merge of {m} left in progress")]));
+                    }
                     Ok(actions::land_local(&rr, &b2, &t2)?.map(drop))
                 })
                 .await?;
@@ -307,15 +310,18 @@ impl Supervisor {
             if clashed.is_empty() {
                 continue;
             }
-            let rr =if steps.stopped() { None } else { open_repo(root, &self.cfg.home).ok() };
+            let rr = if steps.stopped() { None } else { open_repo(root, &self.cfg.home).ok() };
+            let mut went: Vec<String> = Vec::new();
             if let Some(rr) = rr.as_ref() {
                 let bs: Vec<String> = clashed.iter().map(|(b, ..)| b.clone()).collect();
-                rel_sessions.push(self.closing_session(steps, "resolve", &r, Some(rr), &ids, "", Some(&t), &bs, Closing::Done { went: &[] }).await?);
+                let (w, s) = self.resolve_lanes(steps, &r, Some(rr), &ids, &t, &bs).await?;
+                went = w;
+                rel_sessions.extend(s);
             }
-            // What the session merged is checked in git, not taken from its words.
+            // What the sessions merged is checked in git, not taken from their words.
             for (b, label, st) in clashed {
                 match rr.as_ref() {
-                    Some(rr) if merged_in(rr, &b, &t) => {
+                    Some(_) if went.contains(&b) => {
                         steps.end(&st, "ok", "resolved by Claude");
                         merged.push(label);
                     }
@@ -349,6 +355,9 @@ impl Supervisor {
                     if merged_in(&r, &b2, &t2) {
                         return Ok(Ok(()));
                     }
+                    if let Some(m) = actions::merge_in_progress(&actions::ensure_worktree(&r, &t2)?) {
+                        return Ok(Err(vec![format!("waits for the merge of {m} left in progress")]));
+                    }
                     Ok(actions::land_local(&r, &b2, &t2)?.map(drop))
                 })
                 .await?;
@@ -366,6 +375,23 @@ impl Supervisor {
                     Err(e) => {
                         steps.end(&st, "fail", format!("{e:#}"));
                         return Err(e);
+                    }
+                }
+            }
+            // The lanes that conflicted are resolved here, round by round, before anything else.
+            if !conflicted.is_empty() && !steps.stopped() {
+                let lanes = std::mem::take(&mut conflicted);
+                let (went, s) = self.resolve_lanes(steps, &r, None, &ids, &t, &lanes).await?;
+                rel_sessions.extend(s);
+                for b in lanes {
+                    let st = step_of.remove(&b).unwrap_or_default();
+                    if went.contains(&b) {
+                        steps.end(&st, "ok", "resolved by Claude");
+                        self.landed_by_hand(&r.root, &b, &t);
+                        merged.push(b);
+                    } else {
+                        steps.end(&st, "fail", format!("{b} is not in {t}: merge it by hand, then conclude again"));
+                        left.push(b);
                     }
                 }
             }
@@ -583,6 +609,62 @@ impl Supervisor {
         }
     }
 
+    /// Lanes that conflicted with lane `into` join it, here or in related repository `at`. Each
+    /// round first retries their merges by hand (one that got in may let the next merge cleanly),
+    /// then a session resolves what still conflicts. A session that runs out of turns leaves the
+    /// rest, even a merge it left halfway, to the next one; two rounds in a row that get no
+    /// further end it. The lanes that went in, and the sessions.
+    #[allow(clippy::too_many_arguments)]
+    async fn resolve_lanes(self: &Arc<Self>, steps: &Steps<'_>, r: &Repo, at: Option<&Repo>, ids: &[u32], into: &str, lanes: &[String]) -> Result<(Vec<String>, Vec<Value>)> {
+        let w = at.unwrap_or(r);
+        let mut sessions: Vec<Value> = Vec::new();
+        let mut last: Option<(Vec<String>, Option<String>)> = None;
+        let mut idle = 0;
+        for _ in 0..12 {
+            if steps.stopped() {
+                break;
+            }
+            let (root, ph, t, ls) = (w.root.clone(), self.cfg.home.clone(), into.to_owned(), lanes.to_vec());
+            let state = tokio::task::spawn_blocking(move || -> Result<(Vec<String>, Option<String>)> {
+                let rr = open_repo(&root, &ph)?;
+                let wt = actions::ensure_worktree(&rr, &t)?;
+                let mid = actions::merge_in_progress(&wt);
+                let mut retry = mid.is_none();
+                let mut pending = Vec::new();
+                for b in ls {
+                    if merged_in(&rr, &b, &t) {
+                        continue;
+                    }
+                    if retry {
+                        match actions::land_local(&rr, &b, &t) {
+                            Ok(Ok(_)) => continue,
+                            Ok(Err(_)) => {}
+                            Err(_) => retry = false,
+                        }
+                    }
+                    pending.push(b);
+                }
+                Ok((pending, mid))
+            })
+            .await??;
+            if state.0.is_empty() {
+                break;
+            }
+            if last.as_ref() == Some(&state) {
+                idle += 1;
+                if idle > 1 {
+                    break;
+                }
+            } else {
+                idle = 0;
+            }
+            let pending = state.0.clone();
+            last = Some(state);
+            sessions.push(self.closing_session(steps, "resolve", r, at, ids, "", Some(into), &pending, Closing::Done { went: &[] }).await?);
+        }
+        Ok((lanes.iter().filter(|b| merged_in(w, b, into)).cloned().collect(), sessions))
+    }
+
     /// The closing session itself, under the conclusion, as its step `what`: waits for it; its
     /// `run`, `ok`, `summary` and `cost_usd`.
     #[allow(clippy::too_many_arguments)]
@@ -619,6 +701,13 @@ impl Supervisor {
             if gate { GATE_MAX_TURNS } else { FINISH_MAX_TURNS }.into(),
         ];
         let mut prompt = pit_core::report::finish_prompt(r, ids, instructions, into, conflicted, step);
+        // A session that ran out of turns mid-merge left it in progress: the next one finishes it
+        // (what was resolved so far stays), instead of finding the worktree unusable.
+        if let Some(b) = (!conflicted.is_empty()).then(|| actions::merge_in_progress(&cwd)).flatten() {
+            prompt = format!(
+                "A merge of {b} into this worktree is already in progress, left by an earlier session that ran out of turns: some of its conflicts may be resolved already. Finish that merge first (resolve what is left, `git add`, `git commit --no-edit`), then go on with the list below, leaving out any branch already merged.\n\n{prompt}"
+            );
+        }
         if let Some(a) = at {
             prompt = format!("You work in {}, a repository related to {}: the branches named here are its own.\n\n{prompt}", a.name, r.name);
         }

@@ -543,6 +543,28 @@ fn sync_brings_production_into_integration() {
 }
 
 #[test]
+fn a_merge_left_halfway_names_its_branch() {
+    let fx = Fx::new();
+    let repo = fx.repo();
+    fx.sh(&["branch", "feat/x", "main"]);
+    for (lane, text) in [("pit/1", "one\n"), ("pit/2", "two\n")] {
+        fx.sh(&["switch", "--quiet", "-c", lane, "feat/x"]);
+        fx.write("same.txt", text);
+        fx.commit(lane);
+    }
+    fx.sh(&["switch", "--quiet", "main"]);
+    actions::land_local(&repo, "pit/1", "feat/x").unwrap().unwrap();
+    // A conflict land_local meets is undone: nothing is left in progress.
+    assert_eq!(actions::land_local(&repo, "pit/2", "feat/x").unwrap().unwrap_err(), vec!["same.txt".to_owned()]);
+    let wt = actions::ensure_worktree(&repo, "feat/x").unwrap();
+    assert_eq!(actions::merge_in_progress(&wt), None);
+    // A session that stops mid-merge leaves it: it is seen, by the branch it takes in.
+    let (code, ..) = pit_core::git::Git::new(&wt).raw(&["merge", "--no-edit", "pit/2"]).unwrap();
+    assert_ne!(code, 0);
+    assert_eq!(actions::merge_in_progress(&wt).as_deref(), Some("pit/2"));
+}
+
+#[test]
 fn a_landed_lane_goes_with_its_worktree_and_comes_back() {
     let fx = Fx::new();
     let repo = fx.repo();

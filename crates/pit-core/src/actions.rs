@@ -177,6 +177,19 @@ pub fn land_local(repo: &Repo, branch: &str, into: &str) -> Result<Result<String
     Ok(Ok(g.run(&["rev-parse", "HEAD"])?.trim().to_owned()))
 }
 
+/// The merge a session left unfinished in worktree `dir` (it ran out of turns mid-merge): the
+/// branch it is taking in, or its commit when no branch points there. None: no merge in progress.
+pub fn merge_in_progress(dir: &Path) -> Option<String> {
+    let g = crate::git::Git::new(dir);
+    let (code, sha, _) = g.raw(&["rev-parse", "-q", "--verify", "MERGE_HEAD"]).ok()?;
+    let sha = sha.trim();
+    if code != 0 || sha.is_empty() {
+        return None;
+    }
+    let name = g.run(&["name-rev", "--name-only", "--no-undefined", "--refs=refs/heads/*", sha]).ok().map(|n| n.trim().to_owned());
+    Some(name.filter(|n| !n.is_empty() && !n.contains(['~', '^'])).unwrap_or_else(|| sha.to_owned()))
+}
+
 pub fn ensure_worktree(repo: &Repo, branch: &str) -> Result<PathBuf> {
     if let Some(w) = repo.worktrees()?.into_iter().find(|w| w.branch.as_deref() == Some(branch) && !w.prunable) {
         return Ok(w.path);
