@@ -232,6 +232,23 @@ function noteSrc(repo: string, id: number, file: string) {
 
 /** A note's images, as thumbnails that open full size. */
 export function NoteImages(props: { repo: string; id: number; files: string[] }) {
+  return <Thumbs files={props.files} src={(file) => noteSrc(props.repo, props.id, file)} label={t("Image")} />;
+}
+
+/** The run a note tells the end of ("Run <id> ended …"), whose screenshots go under it. */
+export const endedRun = (text: string): string | null => /^Run (\S+) ended /.exec(text)?.[1] ?? null;
+
+/** The screenshots run `run` took (browser shots, PNGs it read), as thumbnails; nothing when none. */
+export function RunShots(props: { run: string }) {
+  const [files] = createResource(() => props.run, (r) => api.runShots([r]).then((x) => (x && x[0] === r ? x[1] : [])).catch(() => []));
+  return (
+    <Show when={(files() ?? []).length > 0}>
+      <Thumbs files={files()!} src={(file) => api.runShot(props.run, file)} label={t("Screenshot")} />
+    </Show>
+  );
+}
+
+function Thumbs(props: { files: string[]; src: (file: string) => Promise<string>; label: string }) {
   const [big, setBig] = createSignal<{ url: string; file: string } | null>(null);
   return (
     <>
@@ -239,7 +256,7 @@ export function NoteImages(props: { repo: string; id: number; files: string[] })
         <For each={props.files}>
           {(file) => {
             // An image that cannot be read shows as its name, never as a render error.
-            const [url] = createResource(() => noteSrc(props.repo, props.id, file).catch(() => null));
+            const [url] = createResource(() => props.src(file).catch(() => null));
             return (
               <li class="img-thumb">
                 <button type="button" class="img-open" title={file} onClick={() => url() && setBig({ url: url()!, file })}>
@@ -252,7 +269,7 @@ export function NoteImages(props: { repo: string; id: number; files: string[] })
           }}
         </For>
       </ul>
-      <ImageViewer open={!!big()} src={big()?.url ?? ""} name={big()?.file} alt="" label={t("Image")} onClose={() => setBig(null)} />
+      <ImageViewer open={!!big()} src={big()?.url ?? ""} name={big()?.file} alt="" label={props.label} onClose={() => setBig(null)} />
     </>
   );
 }

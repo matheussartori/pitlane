@@ -4,7 +4,7 @@ import { api, isLive, type Card, type RunMeta, type Yard } from "./api";
 import { columnIcon, columnTitle, movesFor, noteBy, openQuestions, place, runStateView, unblockActions, type Move } from "./cards";
 import { Icon } from "./icons";
 import { Dictate } from "./dictate";
-import { CardImages, NoteImages, TYPES, imagesIn, prepareImages, type PendingImage } from "./images";
+import { CardImages, NoteImages, RunShots, TYPES, endedRun, imagesIn, prepareImages, type PendingImage } from "./images";
 import { Prose, inline } from "./prose";
 import { DecisionItem, LiveMark, QuestionAbout, QuestionBlock, QuestionTalk, talking } from "./questions";
 import { ErrorLine, Sheet, Spinner, dismissable, toast } from "./ui";
@@ -648,6 +648,7 @@ export function CardSheet(props: {
                       <Show when={(n.images ?? []).length > 0}>
                         <NoteImages repo={props.repo} id={props.card.id} files={n.images!} />
                       </Show>
+                      <Show when={endedRun(n.text)}>{(run) => <RunShots run={run()} />}</Show>
                     </li>
                   )}
                 </For>
