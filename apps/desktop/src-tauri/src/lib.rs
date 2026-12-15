@@ -148,6 +148,7 @@ pub fn run() {
             cards::question_image,
             cards::note_image,
             cards::run_shot,
+            cards::run_shots,
             cards::card_reorder,
             cards::card_delete,
             cards::cards_forget,

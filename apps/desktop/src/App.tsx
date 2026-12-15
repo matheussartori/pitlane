@@ -1029,6 +1029,7 @@ export default function App() {
                       repo={path()}
                       card={(cards() ?? []).find((c) => c.id === card())}
                       run={lastRun(card())}
+                      runIds={(runs() ?? []).filter((r) => r.card === card()).sort((a, b) => (b.round ?? 0) - (a.round ?? 0) || b.started_at - a.started_at).map((r) => r.id)}
                       now={now()}
                       integration={yard()?.integration ?? null}
                       production={yard()?.production ?? null}

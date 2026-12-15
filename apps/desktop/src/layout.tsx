@@ -151,7 +151,7 @@ export const TOWER_W = size("tower", { def: 264, min: 200, max: vw(0.45) });
 /** The run screen's side column (This run, Card). */
 export const RUN_SIDE_W = size("run.side", { def: 300, min: 220, max: vw(0.5) });
 /** The review screen's side column (what the checks found). */
-export const REVIEW_SIDE_W = size("review.side", { def: 320, min: 220, max: vw(0.5) });
+export const REVIEW_SIDE_W = size("review.side", { def: 400, min: 280, max: vw(0.5) });
 /** A card sheet's side column. */
 export const CARD_SIDE_W = size("card.side", { def: 300, min: 220, max: vw(0.5) });
 /** The diff viewer's file list. */

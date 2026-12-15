@@ -307,6 +307,30 @@ pub(crate) async fn run_shot(run: String, file: String) -> CmdResult<String> {
     .await
 }
 
+/// The screenshots of the first of `runs` (newest first) that took any, oldest first: what the
+/// review shows, so a fix round that took none still shows the pictures its card has.
+#[tauri::command]
+pub(crate) async fn run_shots(runs: Vec<String>) -> CmdResult<Option<(String, Vec<String>)>> {
+    blocking(move || {
+        let dir = pit_core::runs::runs_dir(&default_homes().1);
+        for run in runs.into_iter().filter(|r| pit_core::is_plain_name(r)) {
+            let mut files: Vec<String> = std::fs::read_dir(dir.join(&run).join("shots"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|f| cards::image_type(f).is_some())
+                .collect();
+            if !files.is_empty() {
+                files.sort();
+                return Ok(Some((run, files)));
+            }
+        }
+        Ok(None)
+    })
+    .await
+}
+
 /// Image bytes as a `data:` URL of type `ty`, for an <img> in the webview.
 fn data_url(ty: &str, bytes: &[u8]) -> String {
     use base64::Engine as _;

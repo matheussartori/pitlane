@@ -1113,6 +1113,8 @@ export const api = {
   /** A data URL of an image one of the card's questions shows. */
   questionImage: (path: string, id: number, file: string) => invoke<string>("question_image", { path, id, file }),
   runShot: (run: string, file: string) => invoke<string>("run_shot", { run, file }),
+  /** The screenshots of the first of `runs` (newest first) that took any: [run, files]. */
+  runShots: (runs: string[]) => invoke<[string, string[]] | null>("run_shots", { runs }),
   /** Choose again on an answered question; its decision is rewritten in place. */
   cardReanswer: (path: string, id: number, question: number, answer: string) =>
     invoke<{ decision: string; card: Card }>("card_reanswer", { path, id, question, answer }),

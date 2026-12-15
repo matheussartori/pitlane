@@ -479,6 +479,8 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
     case "delivery_begin":
     case "delivery_end_round":
       return reportFixture()[0] as T;
+    case "run_shots":
+      return [((args as { runs: string[] }).runs[0] ?? "run"), ["01-home.png", "02-settings.png", "03-detail.png"]] as T;
     case "run_shot": {
       const { run, file } = args as { run: string; file: string };
       return fakeShot(run, file) as T;
