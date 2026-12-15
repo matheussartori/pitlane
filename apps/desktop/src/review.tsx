@@ -417,8 +417,10 @@ export function ReviewScreen(props: {
       if (action === "discard") toast({ tone: "done", title: t("#{id} is ready again", { id: c.id }), body: t("Its lane stays as it is.") });
       props.onChanged();
       if (action === "changes") setLineNotes([]);
-      if (action === "changes" && r.run) props.onOpenRun(r.run.id);
-      else props.onBack();
+      // A fix round works in the background, as a run does: back to where you came from.
+      const fix = action === "changes" ? r.run : null;
+      if (fix) toast({ tone: "done", title: t("#{id} is back in work", { id: c.id }), body: t("Claude Code works the changes in the background."), action: { label: t("Open the run"), run: () => props.onOpenRun(fix.id) } });
+      props.onBack();
     } catch (e) {
       toast({ tone: "fail", title: action === "approve" ? t("Not shipped") : t("Not sent"), body: msg(e) });
     } finally {

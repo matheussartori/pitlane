@@ -252,8 +252,9 @@ export default function App() {
       void api.runFollow(m.id, 0).catch(() => {});
       await loadRuns();
       void loadCards();
+      // The run works in the background: the card closes and you stay where you were.
       setSheet(null);
-      openRun(m.id);
+      toast({ tone: "done", title: t("#{card} is running", { card }), body: t("Claude Code works it in the background."), action: { label: t("Open the run"), run: () => openRun(m.id) } });
     } catch (e) {
       const text = msg(e);
       if (text.startsWith(NEEDS_API_KEY)) {

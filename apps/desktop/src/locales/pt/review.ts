@@ -255,4 +255,6 @@ export default {
   "Merged: {branches}": "Mesclados: {branches}",
   "Shipped to {to}.": "Enviado para {to}.",
   "Passed first: {step}": "Passou antes: {step}",
+  "#{id} is back in work": "#{id} voltou para o trabalho",
+  "Claude Code works the changes in the background.": "O Claude Code faz as mudanças em segundo plano.",
 } as Record<string, string>;

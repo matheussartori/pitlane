@@ -161,4 +161,6 @@ export default {
   "Not pinned": "Não fixado",
   "Remove {name} from the list": "Tirar {name} da lista",
   "Remove from the list": "Tirar da lista",
+  "#{card} is running": "#{card} está rodando",
+  "Claude Code works it in the background.": "O Claude Code trabalha nele em segundo plano.",
 } as Record<string, string>;
