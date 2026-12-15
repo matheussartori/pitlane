@@ -46,6 +46,9 @@ impl Git {
         }
         cmd.args(args)
             .env("GIT_TERMINAL_PROMPT", "0")
+            // Reads (status) never take index.lock to refresh the index on the side: one taken
+            // while a lane lands made its merge fail before it started.
+            .env("GIT_OPTIONAL_LOCKS", "0")
             // Its messages in English whatever the Mac speaks: some are read (a rejected push).
             .env("LANGUAGE", "en")
             .env("LC_MESSAGES", "C")

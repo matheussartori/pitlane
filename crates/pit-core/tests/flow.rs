@@ -565,6 +565,29 @@ fn a_merge_left_halfway_names_its_branch() {
 }
 
 #[test]
+fn a_lane_lands_once_another_git_lets_go_of_the_index() {
+    let fx = Fx::new();
+    let repo = fx.repo();
+    fx.sh(&["branch", "feat/x", "main"]);
+    fx.sh(&["switch", "--quiet", "-c", "pit/1", "feat/x"]);
+    fx.write("one.txt", "1\n");
+    fx.commit("pit/1");
+    fx.sh(&["switch", "--quiet", "main"]);
+    let wt = actions::ensure_worktree(&repo, "feat/x").unwrap();
+    let gd = pit_core::git::Git::new(&wt).run(&["rev-parse", "--absolute-git-dir"]).unwrap();
+    let lock = std::path::Path::new(&gd).join("index.lock");
+    fs::write(&lock, "").unwrap();
+    let held = lock.clone();
+    let t = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        fs::remove_file(held).unwrap();
+    });
+    actions::land_local(&repo, "pit/1", "feat/x").unwrap().unwrap();
+    t.join().unwrap();
+    assert!(wt.join("one.txt").exists());
+}
+
+#[test]
 fn a_landed_lane_goes_with_its_worktree_and_comes_back() {
     let fx = Fx::new();
     let repo = fx.repo();

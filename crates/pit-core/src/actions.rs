@@ -165,16 +165,28 @@ pub fn land_local(repo: &Repo, branch: &str, into: &str) -> Result<Result<String
     if !g.run(&["status", "--porcelain", "--untracked-files=no"])?.trim().is_empty() {
         bail!("{into} has changes that are not committed in {}; commit or stash them, then retry", wt.display());
     }
-    let (code, _, _) = g.raw(&["merge", "--no-ff", "--no-edit", "-m", &format!("Merge {branch} into {into}"), branch])?;
-    if code != 0 {
-        let files: Vec<String> = g.run(&["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default().lines().map(str::to_owned).collect();
-        let _ = g.raw(&["merge", "--abort"]);
-        if files.is_empty() {
-            bail!("git could not merge {branch} into {into}");
+    let msg = format!("Merge {branch} into {into}");
+    // Another git in this worktree (an editor, a terminal) holds index.lock for a moment: the
+    // merge is tried again shortly instead of failing the card.
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        let (code, _, err) = g.raw(&["merge", "--no-ff", "--no-edit", "-m", &msg, branch])?;
+        if code == 0 {
+            return Ok(Ok(g.run(&["rev-parse", "HEAD"])?.trim().to_owned()));
         }
-        return Ok(Err(files));
+        let files: Vec<String> = g.run(&["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default().lines().map(str::to_owned).collect();
+        if !files.is_empty() {
+            let _ = g.raw(&["merge", "--abort"]);
+            return Ok(Err(files));
+        }
+        if err.contains("index.lock") && tries < 20 {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            continue;
+        }
+        let _ = g.raw(&["merge", "--abort"]);
+        bail!("git could not merge {branch} into {into}: {}", err.trim());
     }
-    Ok(Ok(g.run(&["rev-parse", "HEAD"])?.trim().to_owned()))
 }
 
 /// The merge a session left unfinished in worktree `dir` (it ran out of turns mid-merge): the
