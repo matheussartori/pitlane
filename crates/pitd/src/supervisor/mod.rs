@@ -72,6 +72,10 @@ pub struct StartOpts {
     pub extensions: u32,
     /// Start over: do not resume the session of the card's stopped run.
     pub fresh: bool,
+    /// Run all: the cards that could start now too; those that fit share this session.
+    pub beside: Vec<u32>,
+    /// More cards are ready than agents may work (see `pit_core::group`).
+    pub crowded: bool,
     /// `message` is what the person wrote to the stopped session: its log shows it as theirs,
     /// as it shows a message written while the session lives.
     pub said: bool,
@@ -246,7 +250,7 @@ impl Supervisor {
         self.list(Some(root))
             .ok()?
             .into_iter()
-            .filter(|m| m.card == card)
+            .filter(|m| m.works(card))
             .max_by_key(|m| (m.started_at, m.round))
     }
 

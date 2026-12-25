@@ -75,10 +75,11 @@ pub fn runs(repo: &Repo, json: bool) -> Result<ExitCode> {
     }
     for m in &runs {
         println!(
-            "{}  {}  #{} {}  {}  {}",
+            "{}  {}  #{}{} {}  {}  {}",
             paint(MUTED, &m.id),
             state_word(m.state),
             m.card,
+            m.with.iter().map(|c| format!(" #{c}")).collect::<String>(),
             m.card_title,
             paint(MUTED, &m.branch),
             paint(MUTED, &run_figures(m))

@@ -40,7 +40,7 @@ impl Supervisor {
         {
             let live = self.live();
             if let Some(l) = live.values().find(|l| {
-                l.meta.kind == SessionKind::Run && l.meta.repo == r.root && l.meta.card == card
+                l.meta.kind == SessionKind::Run && l.meta.repo == r.root && l.meta.works(card)
             }) {
                 bail!("card #{card} is already running ({})", l.meta.id);
             }
@@ -94,6 +94,15 @@ impl Supervisor {
             }
             x => x?,
         };
+        // The other cards of the session, claimed like this one until the run is in `live`.
+        let with = self.claim_mates(&r, &c, prev.as_ref(), paused.is_some(), &opts);
+        let _mates: Vec<Release> = with.iter().map(|id| Release(&self.starting, (r.root.clone(), *id))).collect();
+        if let (Some(p), Some(m)) = (&prev, opts.message.as_mut())
+            && (!p.with.is_empty() || p.card != card)
+        {
+            let now: Vec<String> = std::iter::once(card).chain(with.iter().copied()).map(|i| format!("#{i}")).collect();
+            m.push_str(&format!("\n\nThis session works {} now; leave any other card it had as it is.", now.join(", ")));
+        }
         if c.paused.is_some() {
             let _ = cards::update(
                 &r,
@@ -126,6 +135,7 @@ impl Supervisor {
             round: opts.round,
             autopilot: opts.autopilot,
             extensions: opts.extensions,
+            with,
             ..RunMeta::new(id.clone(), r.root.clone(), card, SessionKind::Run, now)
         };
         self.register(meta.clone())?;
@@ -146,12 +156,57 @@ impl Supervisor {
         Ok(meta)
     }
 
+    /// The cards that share `c`'s session, claimed in `starting`: for a new Run all session, the
+    /// ones waiting beside it that fit (`group::pick`); for one that goes on from `prev` (or from
+    /// `handoff_from`), those it had that are still with it, in the same lane.
+    fn claim_mates(&self, r: &pit_core::Repo, c: &cards::Card, prev: Option<&RunMeta>, paused: bool, opts: &StartOpts) -> Vec<u32> {
+        let from = prev.cloned().or_else(|| opts.handoff_from.as_deref().and_then(|p| self.get(p).ok()));
+        if from.as_ref().map_or(!opts.autopilot || opts.beside.is_empty(), |p| p.cards().count() < 2) {
+            return Vec::new();
+        }
+        let Ok((all, _)) = cards::list(r) else { return Vec::new() };
+        let picked: Vec<u32> = match &from {
+            None => pit_core::group::pick(c, &opts.beside, &all, opts.crowded),
+            Some(p) => p
+                .cards()
+                .filter(|id| *id != c.id)
+                .filter(|id| {
+                    all.iter().find(|x| x.id == *id).is_some_and(|x| {
+                        x.lane == c.lane
+                            && x.open_questions() == 0
+                            && match x.state {
+                                CardState::Running | CardState::Verifying => true,
+                                // Stopped or out of accounts, they went back to the queue meanwhile.
+                                CardState::Queued => paused || opts.handoff_from.is_some(),
+                                CardState::Review => !paused,
+                                // Held back with the lane by the same checks or the same conflict.
+                                CardState::Blocked => {
+                                    !paused
+                                        && x.blocked.as_ref().is_some_and(|b| {
+                                            b.run.as_deref() == Some(p.id.as_str()) && matches!(b.reason, cards::BlockReason::Checks | cards::BlockReason::Conflict)
+                                        })
+                                }
+                                _ => false,
+                            }
+                    })
+                })
+                .collect(),
+        };
+        let live = self.live();
+        let mut starting = self.starting.lock().unwrap();
+        picked
+            .into_iter()
+            .filter(|id| !live.values().any(|l| l.meta.kind == SessionKind::Run && l.meta.repo == r.root && l.meta.works(*id)))
+            .filter(|id| starting.insert((r.root.clone(), *id)))
+            .collect()
+    }
+
     /// A stopped run of this card whose Claude Code session can be picked up: its worktree is
     /// there and Claude Code saved the session in its account's directory.
     fn resumable(&self, p: &RunMeta, repo: &Path, card: u32) -> bool {
         p.kind == SessionKind::Run
             && p.repo == repo
-            && p.card == card
+            && p.works(card)
             && matches!(p.state, RunState::Stopped | RunState::Interrupted)
             && !self.live().contains_key(&p.id)
             && p.worktree.is_dir()
@@ -218,6 +273,11 @@ impl Supervisor {
             .map(|p| last_words(&self.read_timeline(p, 0)))
             .unwrap_or_default();
         let repo_for_prep = repo.clone();
+        let with = self.get(&id)?.with;
+        if !with.is_empty() {
+            let ids: Vec<String> = with.iter().map(|i| format!("#{i}")).collect();
+            self.emit(&id, RunEvent::Note { text: format!("Worked together with {}: one session, one lane, one review.", ids.join(", ")) });
+        }
         let prep = tokio::task::spawn_blocking(move || {
             // The lane's setup command ends when the run is stopped, and with the daemon.
             let (watcher, watched_id) = (me.clone(), rid.clone());
@@ -225,6 +285,7 @@ impl Supervisor {
                 prepare(
                     &repo_for_prep,
                     card,
+                    &with,
                     &home,
                     prev.as_ref().map(|p| (p, prev_texts.as_str())),
                     !no_brief,
@@ -335,9 +396,7 @@ impl Supervisor {
             }
         });
         // Finished work is checked before anyone reviews it: the repository's proofs, then the judge.
-        let blocked = self
-            .get(&id)?.handoff_status()
-            == Some("blocked");
+        let blocked = self.get(&id)?.all_blocked();
         if state == RunState::Done && !blocked {
             self.verify(&id, card).await;
         }
@@ -376,7 +435,9 @@ impl Supervisor {
             Err(e) => self.emit(&id, RunEvent::Note { text: format!("The card could not be moved: {e:#}") }),
             Ok(()) => {
                 if let Ok(m) = self.get(&id) {
-                    self.after_settle(&m.repo, m.card);
+                    for c in m.cards() {
+                        self.after_settle(&m.repo, c);
+                    }
                 }
             }
         }

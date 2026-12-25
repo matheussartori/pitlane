@@ -2,7 +2,7 @@
 // linked to says where the work really is. The board groups by who acts next.
 import type { BlockReason, Card, CardState, Finding, Lane, MoveTo, RunMeta, RunState, Turn, Yard, Verification } from "./api";
 import type { IconName } from "./icons";
-import { group, next, type ChipState } from "./lane";
+import { furthestStage, group, next, stageNames, type ChipState } from "./lane";
 import { plural, t } from "./i18n";
 import { timeOfDay } from "./format";
 
@@ -152,13 +152,13 @@ export function place(card: Card, yard: Yard | null): Placement {
     return { column: "landed", chip: "done", icon: "done", label: t("In {name}", { name: card.target }) };
   if (lane && yard && group(lane) === "waiting") {
     const n = next(lane, yard);
-    const label = lane.status === "contaminated" ? t("Mixed with {name}", { name: yard.integration ?? "integration" }) : t("Lane needs you");
+    const label = lane.status === "contaminated" ? t("Mixed with {name}", { name: stageNames(yard) }) : t("Lane needs you");
     return {
       column: "needs",
       chip: lane.status === "contaminated" ? "failed" : "needs",
       icon: lane.status === "contaminated" ? "fail" : "needs",
       label,
-      why: n?.text ?? t("Tested in {name}, waiting to ship.", { name: yard.integration ?? "integration" }),
+      why: n?.text ?? t("Tested in {name}, waiting to ship.", { name: stageNames(yard) }),
     };
   }
   if (card.state === "review")
@@ -166,8 +166,8 @@ export function place(card: Card, yard: Yard | null): Placement {
   if (card.state === "verifying") return { column: "progress", chip: "running", icon: "verify", label: t("Checking") };
   if (card.state === "done" || lane?.in_production)
     return { column: "landed", chip: "done", icon: "done", label: t("In {name}", { name: card.target ?? yard?.production ?? "main" }) };
-  if (card.state === "in-dev" || lane?.in_integration)
-    return { column: "landed", chip: "done", icon: "done", label: t("In {name}", { name: card.target ?? yard?.integration ?? "dev" }) };
+  if (card.state === "in-dev" || lane?.in_stages.length)
+    return { column: "landed", chip: "done", icon: "done", label: t("In {name}", { name: card.target ?? (lane && furthestStage(lane)) ?? yard?.integration ?? "dev" }) };
   // In Run all's queue: the batch takes it in board order.
   if (card.state === "queued")
     return card.paused
@@ -234,9 +234,15 @@ export function reviewSummary(run: RunMeta | undefined, verification?: Verificat
   return { text: sentence, chip: "needs", icon: "review", label: t("Ready to review") };
 }
 
+/** Every card a session works, the first one first. */
+export const cardsOf = (r: RunMeta): number[] => [r.card, ...(r.with ?? [])];
+/** Those cards as they read on screen: "#3 #5". */
+export const cardNumbers = (r: RunMeta): string => cardsOf(r).map((c) => `#${c}`).join(" ");
+export const works = (r: RunMeta, card: number): boolean => r.card === card || !!r.with?.includes(card);
+
 /** A card's latest run: the highest review round, then the newest. */
 export function latestRun(runs: RunMeta[], card: number): RunMeta | undefined {
-  return runs.filter((r) => r.card === card).sort((a, b) => (b.round ?? 0) - (a.round ?? 0) || b.started_at - a.started_at)[0];
+  return runs.filter((r) => works(r, card)).sort((a, b) => (b.round ?? 0) - (a.round ?? 0) || b.started_at - a.started_at)[0];
 }
 
 /** Every open question across the cards: the ones an agent waits on now first, then oldest card first. */

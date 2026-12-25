@@ -2,6 +2,7 @@
 // card, with the subagents each one opens. Shown in the Terminal screen and in a dock on the
 // Board. You can write to a session while it works and stop it with Ctrl+C. A session closes
 // itself a moment after it ends, unless you talked to it.
+import { cardNumbers } from "./cards";
 import { For, Show, createSignal, onMount, type JSX } from "solid-js";
 import { api, type BackgroundTask, type RunMeta } from "./api";
 import { ensureTimeline, timelineOf } from "./store/timelines";
@@ -56,7 +57,7 @@ export function AgentList(props: { compact: boolean; actions?: JSX.Element }) {
                 <button type="button" role="tab" class="tt-main" aria-selected={selected()?.id === m.id} onClick={() => selectAgent(m.id)}>
                   <StateMark s={look(m).s} icon={look(m).icon} word={look(m).word} />
                   <span class="tt-name">
-                    {m.card > 0 ? `#${m.card} ` : ""}{kindLabel(m)}
+                    {m.card > 0 ? `${cardNumbers(m)} ` : ""}{kindLabel(m)}
                   </span>
                 </button>
               </div>
@@ -378,7 +379,7 @@ export function AgentDock(props: { onOpen: (id: string) => void; onOpenAll: () =
                   <button type="button" class="ag-cell" data-ended={live(m) ? undefined : ""} onClick={() => props.onOpen(m.id)}>
                     <span class="ag-cell-head">
                       <StateMark s={look(m).s} icon={look(m).icon} word={look(m).word} />
-                      <span class="ag-num">#{m.card}</span>
+                      <span class="ag-num">{cardNumbers(m)}</span>
                       <span class="ag-cell-kind">{kindLabel(m)}</span>
                       <span class="ag-bar-fill" />
                     </span>

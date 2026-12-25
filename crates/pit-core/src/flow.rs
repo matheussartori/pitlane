@@ -27,7 +27,7 @@ pub struct DeliveryCfg {
     /// Concluding into production deletes the delivery's branch and its cards' lanes, with their
     /// worktrees, here and on the remote, once each is in production (undone from Lanes).
     pub clean: bool,
-    /// Then production is merged into integration (main into dev), so both match again.
+    /// Then production is merged into every stage before it (main into dev), so they match again.
     pub sync: bool,
     /// A card's lane goes (its worktree and local branch, in every repository) once it is all in
     /// the Into branch it landed in; its remote branch stays until the delivery is cleaned.
@@ -107,8 +107,11 @@ impl Default for VerifyCfg {
 pub struct Flow {
     /// Every new branch starts from `<remote>/<base>`, freshly fetched.
     pub base: String,
-    /// Where work is tried before production. Empty string: no integration stage.
-    pub integration: String,
+    /// The stages work goes through before production, in order (dev, then pre-prod). In flow.toml
+    /// a list, one name, or "" / [] for none. Those the repository does not have are ignored
+    /// (`keep_existing`), so a repository with only main needs no setup.
+    #[serde(deserialize_with = "one_or_many")]
+    pub integration: Vec<String>,
     pub production: String,
     pub remote: String,
     /// Allowed branch name patterns (`*` matches anything). Empty: any name.
@@ -123,7 +126,7 @@ impl Default for Flow {
     fn default() -> Self {
         Self {
             base: "main".into(),
-            integration: "dev".into(),
+            integration: vec!["dev".into()],
             production: "main".into(),
             remote: "origin".into(),
             naming: Vec::new(),
@@ -135,14 +138,35 @@ impl Default for Flow {
 }
 
 impl Flow {
+    /// The stages before production, in order.
+    pub fn stages(&self) -> impl Iterator<Item = &str> {
+        self.integration.iter().map(String::as_str).filter(|s| *s != self.production)
+    }
+
+    /// The first stage before production, if there is one.
     pub fn integration(&self) -> Option<&str> {
-        (!self.integration.is_empty() && self.integration != self.production)
-            .then_some(self.integration.as_str())
+        self.stages().next()
+    }
+
+    /// Drops the stages that are neither here nor on the remote: the flow names them, but this
+    /// repository has no such branch, so nothing waits on it or ships into it.
+    pub fn keep_existing(&mut self, git: &crate::git::Git) -> Result<()> {
+        if self.integration.is_empty() {
+            return Ok(());
+        }
+        let refs = |s: &str| [format!("refs/heads/{s}"), format!("refs/remotes/{}/{s}", self.remote)];
+        let asked: Vec<String> = self.integration.iter().flat_map(|s| refs(s)).collect();
+        let mut args = vec!["for-each-ref", "--format=%(refname)"];
+        args.extend(asked.iter().map(String::as_str));
+        let found = git.lines(&args)?;
+        let kept = self.integration.iter().filter(|s| refs(s).iter().any(|r| found.contains(r))).cloned().collect();
+        self.integration = kept;
+        Ok(())
     }
 
     /// Branches that are never lanes: they are the flow itself.
     pub fn is_trunk(&self, branch: &str) -> bool {
-        branch == self.base || branch == self.production || branch == self.integration
+        branch == self.base || branch == self.production || self.integration.iter().any(|s| s == branch)
     }
 
     pub fn name_allowed(&self, branch: &str) -> bool {
@@ -152,6 +176,27 @@ impl Flow {
     pub fn forbids(&self, merge: &str, into: &str) -> bool {
         self.forbid.iter().any(|f| glob_match(&f.merge, merge) && glob_match(&f.into, into))
     }
+}
+
+/// A list of names, or one name; empty ones and repeats go.
+fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Names {
+        One(String),
+        Many(Vec<String>),
+    }
+    let names = match Names::deserialize(d)? {
+        Names::One(s) => vec![s],
+        Names::Many(v) => v,
+    };
+    let mut out: Vec<String> = Vec::new();
+    for n in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+        if !out.iter().any(|o| o == n) {
+            out.push(n.to_owned());
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,6 +225,9 @@ pub struct WorktreeCfg {
     /// Directories cloned copy-on-write (APFS clonefile) instead of reinstalled.
     /// A `*` segment matches one directory level, e.g. `packages/*/node_modules`.
     pub clone_deps: Vec<String>,
+    /// With no `clone_deps`: clone the `node_modules` of the main checkout beside each versioned
+    /// package.json, where git ignores them, so an agent never installs or copies them itself.
+    pub node_modules: bool,
     /// Shell command run inside a new worktree.
     pub setup: Option<String>,
 }
@@ -190,6 +238,7 @@ impl Default for WorktreeCfg {
             root: "~/.pitlane/wt/{repo}/{branch}".into(),
             copy: Vec::new(),
             clone_deps: Vec::new(),
+            node_modules: true,
             setup: None,
         }
     }
@@ -300,7 +349,7 @@ pub fn set_value(root: &Path, table: &str, key: &str, value: toml_edit::Value) -
 /// Edits the repository's flow.toml (made from the template when there is none), keeping its
 /// comments; the result must still read as a flow, or nothing is written.
 fn edit_flow(root: &Path, change: impl FnOnce(&mut toml_edit::DocumentMut) -> Result<()>) -> Result<()> {
-    crate::fsutil::edit_toml(&root.join(FLOW_PATH), TEMPLATE, change, |text| {
+    crate::fsutil::edit_toml(&root.join(FLOW_PATH), &template_for(&crate::git::Git::new(root), "origin"), change, |text| {
         toml::from_str::<FlowFile>(text).map(drop).map_err(Into::into)
     })
 }
@@ -348,7 +397,7 @@ pub const TEMPLATE: &str = r#"# Pitlane branch flow. Versioned with the repo.
 
 [flow]
 base        = "main"        # every new branch starts here, always from a freshly fetched origin/main
-integration = "dev"         # where work is tried; "" if there is no such stage
+integration = ["dev"]       # stages before production, in order, e.g. ["dev", "pre-prod"]; [] for none, missing ones are ignored
 production  = "main"
 remote      = "origin"
 naming      = ["feat/*", "fix/*", "chore/*"]
@@ -359,7 +408,8 @@ stale_days  = 14
 [worktree]
 root       = "~/.pitlane/wt/{repo}/{branch}"
 copy       = []             # untracked files each worktree needs, e.g. [".env"]
-clone_deps = []             # copy-on-write clones, e.g. ["node_modules"]
+clone_deps = []             # copy-on-write clones, e.g. ["node_modules"]; empty: each node_modules, found by itself
+node_modules = true         # false: never clone node_modules by itself
 # setup    = "npm install --prefer-offline"
 
 [ship]
@@ -373,7 +423,7 @@ max_rounds  = 3             # "ask for changes" rounds before the card comes bac
 
 [delivery]
 clean       = true          # concluding into main deletes its branches and worktrees, in every repository
-sync        = true          # then main is merged into dev, so both match again
+sync        = true          # then main is merged into each stage before it, so they match again
 drop_landed = true          # a card's lane goes once it landed in its Into branch (undo from Lanes)
 
 [run]
@@ -390,6 +440,19 @@ write = []                  # more folders agents' commands may write to, e.g. [
 ask_unsandboxed = false     # true: an agent may ask you to run a command outside the sandbox
 # model     = "sonnet"
 "#;
+
+/// Names a stage before production usually has: what `pit init` looks for.
+const USUAL_STAGES: [&str; 8] = ["dev", "develop", "development", "staging", "homolog", "pre-prod", "preprod", "pre-production"];
+
+/// `TEMPLATE` with the stages this repository really has.
+pub fn template_for(git: &crate::git::Git, remote: &str) -> String {
+    let mut flow = Flow { integration: USUAL_STAGES.map(String::from).to_vec(), remote: remote.to_owned(), ..Default::default() };
+    if flow.keep_existing(git).is_err() {
+        return TEMPLATE.to_owned();
+    }
+    let list = flow.integration.iter().map(|s| format!("{s:?}")).collect::<Vec<_>>().join(", ");
+    TEMPLATE.replace("integration = [\"dev\"]", &format!("integration = [{list}]"))
+}
 
 /// `*` matches any run of characters (slashes included); everything else is literal.
 pub fn glob_match(pattern: &str, text: &str) -> bool {
@@ -441,6 +504,17 @@ mod tests {
     }
 
     #[test]
+    fn stages_are_a_name_a_list_or_none() {
+        let of = |v: &str| toml::from_str::<FlowFile>(&format!("[flow]\nintegration = {v}")).unwrap().flow;
+        assert_eq!(of("\"dev\"").stages().collect::<Vec<_>>(), ["dev"]);
+        assert_eq!(of("[\"dev\", \"pre-prod\", \"dev\", \"\"]").stages().collect::<Vec<_>>(), ["dev", "pre-prod"]);
+        assert!(of("[\"dev\", \"pre-prod\"]").is_trunk("pre-prod"));
+        assert_eq!(of("\"\"").integration(), None);
+        assert_eq!(of("[]").integration(), None);
+        assert_eq!(of("\"main\"").integration(), None, "production is no stage before itself");
+    }
+
+    #[test]
     fn sets_a_value_keeping_comments_and_refuses_a_bad_one() {
         let root = std::env::temp_dir().join(format!("pit-flow-set-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -451,6 +525,10 @@ mod tests {
         assert_eq!(FlowFile::load(&root).unwrap().run.max_turns, 12);
         set_value(&root, "flow", "stale_days", 30.into()).unwrap();
         assert!(std::fs::read_to_string(root.join(FLOW_PATH)).unwrap().contains("stale_days  = 30 # a clean lane") || FlowFile::load(&root).unwrap().flow.stale_days == 30);
+        set_json(&root, "flow", "integration", &serde_json::json!(["dev", "pre-prod"])).unwrap();
+        assert_eq!(FlowFile::load(&root).unwrap().flow.integration, ["dev", "pre-prod"]);
+        set_json(&root, "flow", "integration", &serde_json::json!([])).unwrap();
+        assert_eq!(FlowFile::load(&root).unwrap().flow.integration(), None);
         assert!(set_value(&root, "run", "max_turns", "lots".into()).is_err());
         assert_eq!(FlowFile::load(&root).unwrap().run.max_turns, 12, "a bad value leaves the file as it was");
     }

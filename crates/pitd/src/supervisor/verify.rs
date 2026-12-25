@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use pit_core::Repo;
 use pit_core::accounts::{self, Routing};
 use pit_core::cards::{self, CardState};
@@ -105,7 +105,7 @@ impl Supervisor {
                     ),
                 },
             );
-            let judge = self.judge(&meta, &r, card, &v.proofs, model.clone()).await;
+            let judge = self.judge(&meta, &r, &v.proofs, model.clone()).await;
             if let Some(j) = &judge.judgement {
                 let (verdict, summary, n) = (j.verdict, j.summary.clone(), j.findings.len());
                 self.update(id, move |m| m.verdict = Some(verdict));
@@ -188,7 +188,6 @@ impl Supervisor {
         &self,
         meta: &RunMeta,
         r: &Repo,
-        card: u32,
         proofs: &[pit_core::verify::Proof],
         model: Option<String>,
     ) -> pit_core::verify::JudgeRun {
@@ -197,12 +196,17 @@ impl Supervisor {
             ..Default::default()
         };
         let prompt = (|| -> Result<String> {
-            let c = cards::get(r, card)?;
+            let mut group = Vec::new();
+            // One that got stuck is not in what lands.
+            for id in meta.cards().filter(|c| meta.status_of(*c) != Some("blocked")) {
+                group.push(cards::get(r, id)?);
+            }
+            let c = group.first().context("no card to judge")?;
             let diff = pit_core::verify::project_diff(r, &meta.branch, &meta.related, DIFF_BUDGET)?;
-            let (d, kept, total) = cards::decisions_for(r, &c, cards::DECISIONS_BUDGET);
+            let (d, kept, total) = cards::decisions_for(r, c, cards::DECISIONS_BUDGET);
             let decisions = if kept < total { format!("The {kept} of the project's {total} decisions nearest this card (the decisions tool finds the others).\n\n{d}") } else { d };
             Ok(pit_core::verify::judge_prompt(
-                &c, &decisions, &diff, proofs,
+                &group, &decisions, &diff, proofs,
             ))
         })();
         let prompt = match prompt {
@@ -248,7 +252,7 @@ impl Supervisor {
             kind: SessionKind::Judge,
             repo: meta.repo.clone(),
             cwd: meta.worktree.clone(),
-            card,
+            card: meta.card,
             card_title: meta.card_title.clone(),
             parent: Some(meta.id.clone()),
             account: meta.account.clone(),

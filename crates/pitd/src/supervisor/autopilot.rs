@@ -18,7 +18,7 @@ const MAX_STAGES: usize = 8;
 
 /// The run stopped at its turn limit without a handoff.
 pub(super) fn out_of_turns(m: &RunMeta, max_turns: u32) -> bool {
-    m.handoff.is_none() && m.turns.is_some_and(|t| t + 1 >= max_turns)
+    m.handoff.is_none() && m.turns.is_some_and(|t| t + 1 >= m.turn_limit(max_turns))
 }
 
 /// A Run all run that failed only for running out of turns, with extensions left: the same
@@ -89,17 +89,19 @@ impl Supervisor {
                                 ..Default::default()
                             },
                         );
+                        super::card::release_mates(&r, &m);
                         say(text);
                     }
                 }
             }
-            RunState::Done
-                if m.handoff_status()
-                    != Some("blocked") =>
-            {
-                let c = match cards::get(&r, m.card) {
-                    Ok(c) if c.state == CardState::Review => c,
-                    _ => return,
+            RunState::Done if !m.all_blocked() => {
+                // The ones that got through; one that got stuck stays behind alone.
+                let through = in_review(&r, &m);
+                let Some(c) = through.first().cloned() else { return };
+                let say = |text: String| {
+                    for c in &through {
+                        let _ = cards::note(&r, c.id, "pitlane", &text);
+                    }
                 };
                 let proofs_failed = m.proofs_ok == Some(false);
                 let changes = m.verdict == Some(pit_core::verify::Verdict::Changes);
@@ -109,15 +111,8 @@ impl Supervisor {
                     Round::NotNeeded => false,
                 };
                 if proofs_failed {
-                    let _ = cards::update(
-                        &r,
-                        m.card,
-                        CardPatch {
-                            state: Some(CardState::Blocked),
-                            blocked: Some(cards::Block::new(cards::BlockReason::Checks, format!("The checks still fail after {} rounds.", m.round + 1), Some(m.id.clone()))),
-                            ..Default::default()
-                        },
-                    );
+                    let block = cards::Block::new(cards::BlockReason::Checks, format!("The checks still fail after {} rounds.", m.round + 1), Some(m.id.clone()));
+                    block_all(&r, &through, &block);
                     say(format!(
                         "The checks still fail after {} rounds, so this card did not land. The rest of the batch went on.",
                         m.round + 1
@@ -133,18 +128,13 @@ impl Supervisor {
                 if c.direct() {
                     // Worked in its target, the work is already there. Done, unless the agent
                     // said more is needed: then the card is back in the backlog for the rest.
-                    if unfinished(&m) {
-                        self.reopen_unfinished(&m.repo, m.card);
-                        return;
+                    for c in &through {
+                        if unfinished(&m, c.id) {
+                            self.reopen_unfinished(&m.repo, c.id);
+                            continue;
+                        }
+                        let _ = cards::update(&r, c.id, CardPatch { state: Some(CardState::Done), ..Default::default() });
                     }
-                    let _ = cards::update(
-                        &r,
-                        m.card,
-                        CardPatch {
-                            state: Some(CardState::Done),
-                            ..Default::default()
-                        },
-                    );
                     return;
                 }
                 if let Err(e) = self.land_card(&m.repo, &c, &m.related) {
@@ -169,12 +159,12 @@ impl Supervisor {
         let Some(last) = self.latest_run(&r.root, card) else {
             return;
         };
-        if !unfinished(&last) {
+        if !unfinished(&last, card) {
             return;
         }
         // It asked for your look at what it made before the next stage builds on it: the card
         // waits for that answer, and its next run picks the session up with it.
-        if let Ok(Some(block)) = super::card::ask_check(&r, &last) {
+        if let Ok(Some(block)) = super::card::ask_check(&r, &last, card) {
             let _ = cards::update(
                 &r,
                 card,
@@ -200,8 +190,8 @@ impl Supervisor {
             .list(Some(&r.root))
             .unwrap_or_default()
             .into_iter()
-            .filter(|m| m.card == card && m.kind == pit_core::runs::SessionKind::Run && m.state != RunState::Running)
-            .take_while(unfinished)
+            .filter(|m| m.works(card) && m.kind == pit_core::runs::SessionKind::Run && m.state != RunState::Running)
+            .take_while(|m| unfinished(m, card))
             .count();
         if stages >= MAX_STAGES {
             let text = format!("Run {} landed what it did and said more is needed, {stages} stages in a row: the card waits for you to look at what is left.", last.id);
@@ -268,27 +258,17 @@ impl Supervisor {
         if !last.autopilot {
             return;
         }
+        // The cards that were landing: one of the session's that stayed behind is not in this.
+        let through = in_review(&r, &last);
+        let card = through.first().map_or(card, |c| c.id);
         if last.round >= rounds(&r, card) {
-            let _ = cards::note(
-                &r,
-                card,
-                "pitlane",
-                &format!(
-                    "{} conflicts with {} in {}; out of rounds, so it waits for you.",
-                    job.branch,
-                    job.target,
-                    files.join(", ")
-                ),
-            );
-            let _ = cards::update(
-                &r,
-                card,
-                CardPatch {
-                    state: Some(CardState::Blocked),
-                    blocked: Some(cards::Block::new(cards::BlockReason::Conflict, format!("{} conflicts with {}.", job.branch, job.target), Some(last.id.clone()))),
-                    ..Default::default()
-                },
-            );
+            let text = format!("{} conflicts with {} in {}; out of rounds, so it waits for you.", job.branch, job.target, files.join(", "));
+            let stopped = if through.is_empty() { cards::get(&r, card).into_iter().collect() } else { through };
+            for c in &stopped {
+                let _ = cards::note(&r, c.id, "pitlane", &text);
+            }
+            let block = cards::Block::new(cards::BlockReason::Conflict, format!("{} conflicts with {}.", job.branch, job.target), Some(last.id.clone()));
+            block_all(&r, &stopped, &block);
             return;
         }
         // In a related repository the merge happens in that repository's worktree.
@@ -343,6 +323,9 @@ impl Supervisor {
     /// one costly to undo, still open, blocks the card instead.
     pub(super) fn fix_round(self: &Arc<Self>, id: &str, m: &RunMeta, r: &pit_core::Repo, next: StartOpts) -> Round {
         let judge = read_verification(&self.dir(id)).and_then(|v| v.judge);
+        // The round is for the cards that got through (one that got stuck waits by itself).
+        let through = in_review(r, m);
+        let lead = through.first().map_or(m.card, |c| c.id);
         let judgement = judge.as_ref().and_then(|j| j.judgement.as_ref());
         let proofs_failed = m.proofs_ok == Some(false);
         if !proofs_failed && !judgement.is_some_and(|j| j.needs_round()) {
@@ -357,7 +340,7 @@ impl Supervisor {
                     })
                     .collect();
                 if !later.is_empty() {
-                    let _ = cards::note(r, m.card, "judge", &format!("Left for later (minor, not worth a round of fixes):\n{}", later.join("\n")));
+                    let _ = cards::note(r, lead, "judge", &format!("Left for later (minor, not worth a round of fixes):\n{}", later.join("\n")));
                 }
             }
             return Round::NotNeeded;
@@ -367,22 +350,15 @@ impl Supervisor {
             .map(|j| format!("The judge asks for changes ({}): {} ", counts(&j.findings), j.summary.trim()))
             .unwrap_or_default();
         let note = |text: String| {
-            let _ = cards::note(r, m.card, "pitlane", &text);
+            let _ = cards::note(r, lead, "pitlane", &text);
         };
         if let Some(open) = judge.as_ref().and_then(|j| j.left_open()) {
-            let _ = cards::update(
-                r,
-                m.card,
-                CardPatch {
-                    state: Some(CardState::Blocked),
-                    blocked: Some(cards::Block::new(cards::BlockReason::Checks, format!("The judge asks you: {}", open.question), Some(m.id.clone()))),
-                    ..Default::default()
-                },
-            );
+            let block = cards::Block::new(cards::BlockReason::Checks, format!("The judge asks you: {}", open.question), Some(m.id.clone()));
+            block_all(r, &through, &block);
             note(format!("{said}It waits on one call costly to undo, open on this card: {}. Answer it, then Another round.", open.question));
             return Round::Waits;
         }
-        let max = rounds(r, m.card);
+        let max = rounds(r, lead);
         if m.round >= max {
             if !m.autopilot {
                 note(format!("{said}All {max} rounds are used: it waits for your review."));
@@ -394,7 +370,7 @@ impl Supervisor {
             fix_request(&self.dir(id), cards::get(r, m.card).ok().as_ref())
         );
         let round = m.round + 1;
-        match self.start(m.repo.clone(), m.card, Some(m.id.clone()), StartOpts { message: Some(first), round, extensions: 0, ..next }) {
+        match self.start(m.repo.clone(), lead, Some(m.id.clone()), StartOpts { message: Some(first), round, extensions: 0, ..next }) {
             Ok(n) => {
                 self.record(id, RunEvent::Note { text: format!("Round {round} starts on its own: run {}.", n.id) });
                 note(format!("{said}Round {round} of {max} starts on its own: run {}.", n.id));
@@ -411,11 +387,11 @@ impl Supervisor {
     /// does, instead of stopping for you while rounds are left.
     pub(super) fn after_review(self: &Arc<Self>, id: &str) {
         let Ok(m) = self.get(id) else { return };
-        if m.autopilot || m.state != RunState::Done || m.handoff_status() == Some("blocked") {
+        if m.autopilot || m.state != RunState::Done || m.all_blocked() {
             return;
         }
         let Ok(r) = super::open_repo(&m.repo, &self.cfg.home) else { return };
-        if !cards::get(&r, m.card).is_ok_and(|c| c.state == CardState::Review) {
+        if in_review(&r, &m).is_empty() {
             return;
         }
         let next = StartOpts { round: m.round, ..Default::default() };
@@ -445,9 +421,20 @@ fn read_verification(dir: &Path) -> Option<pit_core::verify::Verification> {
 }
 
 /// A Run all run that ended well but handed off as partial: the card still has work left.
-fn unfinished(m: &RunMeta) -> bool {
+fn unfinished(m: &RunMeta, card: u32) -> bool {
     m.autopilot
         && m.state == RunState::Done
-        && m.handoff_status()
-            == Some("partial")
+        && m.status_of(card) == Some("partial")
+}
+
+/// The cards of a run that got through and wait in review, in the order it works them.
+fn in_review(r: &pit_core::Repo, m: &RunMeta) -> Vec<cards::Card> {
+    m.cards().filter_map(|c| cards::get(r, c).ok()).filter(|c| c.state == CardState::Review).collect()
+}
+
+/// What holds a lane holds every card in it: the next round on any of them takes the others along.
+fn block_all(r: &pit_core::Repo, held: &[cards::Card], block: &cards::Block) {
+    for c in held {
+        let _ = cards::update(r, c.id, CardPatch { state: Some(CardState::Blocked), blocked: Some(block.clone()), ..Default::default() });
+    }
 }

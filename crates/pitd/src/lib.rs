@@ -370,8 +370,8 @@ pub(crate) async fn handle(sup: &Arc<Supervisor>, req: Request) -> Result<Value>
         Request::Start(a) => {
             // Run all's cards run on autopilot (fix rounds, more turns and landing need nobody), and
             // a card stopped mid-work resumes its session unless the person starts over (`fresh`).
-            let StartArgs { repo, card, allow_api_key, no_brief, into, direct, instructions, autopilot, fresh } = a;
-            let opts = supervisor::StartOpts { allow_api_key, no_brief, into, direct, instructions, autopilot, fresh, ..Default::default() };
+            let StartArgs { repo, card, allow_api_key, no_brief, into, direct, instructions, autopilot, fresh, beside, crowded } = a;
+            let opts = supervisor::StartOpts { allow_api_key, no_brief, into, direct, instructions, autopilot, fresh, beside, crowded, ..Default::default() };
             reply(RunReply { run: sup.start(repo, card, None, opts)? })
         }
         Request::Analyze { repo, cards } => sup.analyze(repo, cards).await,

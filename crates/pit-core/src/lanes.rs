@@ -116,12 +116,22 @@ pub struct Lane {
     /// Commits not in production.
     pub ahead: usize,
     pub worktree: Option<LaneWorktree>,
+    /// In every stage before production.
     pub in_integration: Option<Landed>,
+    /// The stages before production it is in, in the flow's order, and how.
+    pub in_stages: Vec<InStage>,
     pub in_production: Option<Landed>,
     /// Integration-only commits this lane carries (short shas).
     pub integration_commits: Vec<String>,
     pub idle_days: u64,
     pub status: Status,
+}
+
+/// A stage before production that a lane is in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InStage {
+    pub name: String,
+    pub landed: Landed,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -137,7 +147,10 @@ pub struct Commit {
 pub struct Yard {
     pub repo: String,
     pub production: String,
+    /// The first stage before production.
     pub integration: Option<String>,
+    /// Every stage before production, in order.
+    pub stages: Vec<String>,
     pub fetched: bool,
     pub github: bool,
     pub lanes: Vec<Lane>,
@@ -195,21 +208,15 @@ pub fn yard(repo: &Repo, opts: YardOptions) -> Result<Yard> {
     let Some(prod) = Target::resolve(repo, &flow.production)? else {
         bail!("production branch {} not found (neither {}/{} nor local)", flow.production, flow.remote, flow.production);
     };
-    let integ = match flow.integration() {
-        Some(name) => Target::resolve(repo, name)?,
-        None => None,
-    };
+    let mut stages: Vec<Target> = Vec::new();
+    for name in flow.stages() {
+        stages.extend(Target::resolve(repo, name)?);
+    }
     let prs = if opts.github { merged_prs(repo) } else { None };
     let git = &repo.git;
 
-    // The integration branch's own line (its merge commits and direct commits), minus production.
-    let integ_line: HashSet<String> = match &integ {
-        Some(i) => git
-            .lines(&["rev-list", "--first-parent", &i.sha, &format!("^{}", prod.sha)])?
-            .into_iter()
-            .collect(),
-        None => HashSet::new(),
-    };
+    // The stages' own lines (their merge commits and direct commits), minus production.
+    let integ_line = own_line(git, &stages, &prod.sha)?;
 
     let worktrees = repo.worktrees()?;
     let now = now_secs();
@@ -323,15 +330,19 @@ pub fn yard(repo: &Repo, opts: YardOptions) -> Result<Yard> {
             .transpose()?;
 
         let is_new = local && ahead == 0 && never_moved(repo, &branch, &sha)?;
-        let (in_integration, in_production) = if is_new {
-            (None, None)
+        let (in_stages, in_production) = if is_new {
+            (Vec::new(), None)
         } else {
-            let i = match &integ {
-                Some(t) => landed(git, &branch, &sha, t, prs.as_deref())?,
-                None => None,
-            };
-            (i, landed(git, &branch, &sha, &prod, prs.as_deref())?)
+            let mut at = Vec::new();
+            for t in &stages {
+                if let Some(how) = landed(git, &branch, &sha, t, prs.as_deref())? {
+                    at.push(InStage { name: t.name.clone(), landed: how });
+                }
+            }
+            (at, landed(git, &branch, &sha, &prod, prs.as_deref())?)
         };
+        // Tested everywhere it has to be: in every stage, not only the first.
+        let in_integration = in_stages.last().filter(|_| in_stages.len() == stages.len()).map(|s| s.landed);
 
         let integration_commits = if integ_line.is_empty() || in_production.is_some() {
             Vec::new()
@@ -376,6 +387,7 @@ pub fn yard(repo: &Repo, opts: YardOptions) -> Result<Yard> {
             ahead,
             worktree,
             in_integration,
+            in_stages,
             in_production,
             integration_commits,
             idle_days,
@@ -404,15 +416,20 @@ pub fn yard(repo: &Repo, opts: YardOptions) -> Result<Yard> {
         lanes.push(lane);
     }
 
-    let only_in_integration = match &integ {
-        Some(i) => only_in(repo, i, &prod)?,
-        None => Vec::new(),
-    };
+    let mut only_in_integration: Vec<Commit> = Vec::new();
+    for s in &stages {
+        for c in only_in(repo, s, &stages, &prod)? {
+            if !only_in_integration.iter().any(|x| x.sha == c.sha) {
+                only_in_integration.push(c);
+            }
+        }
+    }
 
     Ok(Yard {
         repo: repo.name.clone(),
         production: prod.name,
-        integration: integ.map(|i| i.name),
+        integration: stages.first().map(|i| i.name.clone()),
+        stages: stages.into_iter().map(|s| s.name).collect(),
         fetched: opts.fetch,
         github: prs.is_some(),
         lanes,
@@ -451,6 +468,15 @@ pub fn landed(
     Ok(None)
 }
 
+/// The commits on the first-parent line of these stages that production lacks: what only they have.
+pub fn own_line(git: &Git, stages: &[Target], prod_sha: &str) -> Result<HashSet<String>> {
+    let mut line = HashSet::new();
+    for s in stages {
+        line.extend(git.lines(&["rev-list", "--first-parent", &s.sha, &format!("^{prod_sha}")])?);
+    }
+    Ok(line)
+}
+
 /// Integration-only commits reachable from the lane. A lane's own non-merge commits are
 /// excluded, so a lane fast-forwarded into integration is not flagged.
 pub fn contamination(
@@ -472,23 +498,20 @@ pub fn contamination(
         .collect())
 }
 
-fn only_in(repo: &Repo, integ: &Target, prod: &Target) -> Result<Vec<Commit>> {
+/// Direct commits on stage `integ` that no branch brings (the other stages are no such branch).
+fn only_in(repo: &Repo, integ: &Target, stages: &[Target], prod: &Target) -> Result<Vec<Commit>> {
     let git = &repo.git;
     let remote = &repo.flow.flow.remote;
-    let exclude_local = format!("--exclude={}", integ.name);
-    let exclude_remote = format!("--exclude={remote}/{}", integ.name);
-    let candidates = git.lines(&[
-        "rev-list",
-        "--first-parent",
-        "--no-merges",
-        &integ.sha,
-        &format!("^{}", prod.sha),
-        "--not",
-        &exclude_local,
-        "--branches",
-        &exclude_remote,
-        "--remotes",
-    ])?;
+    let not_prod = format!("^{}", prod.sha);
+    let exclude_local: Vec<String> = stages.iter().map(|s| format!("--exclude={}", s.name)).collect();
+    let exclude_remote: Vec<String> = stages.iter().map(|s| format!("--exclude={remote}/{}", s.name)).collect();
+    // git forgets the excludes after each --branches or --remotes, so each gets its own.
+    let mut args = vec!["rev-list", "--first-parent", "--no-merges", &integ.sha, &not_prod, "--not"];
+    args.extend(exclude_local.iter().map(String::as_str));
+    args.push("--branches");
+    args.extend(exclude_remote.iter().map(String::as_str));
+    args.push("--remotes");
+    let candidates = git.lines(&args)?;
     if candidates.is_empty() {
         return Ok(Vec::new());
     }

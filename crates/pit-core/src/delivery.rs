@@ -124,7 +124,7 @@ fn takes(d: &Delivery, others: &[Delivery], board: &[cards::Card], sessions: &[r
     let mut extra: Vec<(u32, u64)> = board
         .iter()
         .filter(|c| c.target.as_deref() == Some(d.branch.as_str()) && !list.iter().any(|(id, _)| *id == c.id))
-        .filter_map(|c| sessions.iter().filter(|m| m.card == c.id && m.kind == SessionKind::Run && m.started_at >= d.created_at && m.started_at < end).map(|m| m.started_at).min().map(|t| (c.id, t)))
+        .filter_map(|c| sessions.iter().filter(|m| m.works(c.id) && m.kind == SessionKind::Run && m.started_at >= d.created_at && m.started_at < end).map(|m| m.started_at).min().map(|t| (c.id, t)))
         .collect();
     extra.sort_by_key(|(id, t)| (*t, *id));
     list.extend(extra);
@@ -149,7 +149,7 @@ fn print_of(take: (u32, u64, u64), board: &[cards::Card], sessions: &[runs::RunM
     let card = board.iter().find(|c| c.id == id).map(|c| (c.state.as_str(), c.updated.clone(), c.lane.clone(), c.title.clone()));
     let mine: Vec<(String, String, Option<u64>)> = sessions
         .iter()
-        .filter(|m| m.card == id && m.started_at >= from && m.started_at < until)
+        .filter(|m| m.works(id) && m.started_at >= from && m.started_at < until)
         .map(|m| (m.id.clone(), format!("{:?}", m.state), m.ended_at))
         .collect();
     hash_of((take, card, mine))
@@ -196,7 +196,7 @@ fn refresh(repo: &Repo, pitlane_home: &Path, r: &mut Report, d: &mut Delivery, o
             suggestions.push(o.clone());
         }
     }
-    let last_session = sessions.iter().filter(|m| prints.contains_key(&m.card)).map(|m| m.ended_at.unwrap_or(m.started_at)).max().unwrap_or(0);
+    let last_session = sessions.iter().filter(|m| m.cards().any(|c| prints.contains_key(&c))).map(|m| m.ended_at.unwrap_or(m.started_at)).max().unwrap_or(0);
     let last_round = d.rounds.iter().filter_map(|x| x.ended_at).max().unwrap_or(0);
     r.started_at = d.created_at;
     r.ended_at = d.closed_at.unwrap_or(r.ended_at.max(last_session).max(last_round));
@@ -607,7 +607,7 @@ pub struct Track {
 pub fn track(repo: &Repo, pitlane_home: &Path, id: &str) -> Result<Track> {
     let (_, d) = get(pitlane_home, id)?;
     let flow = &repo.flow.flow;
-    let stages: Vec<String> = flow.integration().into_iter().map(str::to_owned).chain([flow.production.clone()]).collect();
+    let stages: Vec<String> = flow.stages().map(str::to_owned).chain([flow.production.clone()]).collect();
     let lanes = card_lanes(repo, pitlane_home, id, &d.branch)?;
     let mut out = Track { id: id.to_owned(), branch: d.branch.clone(), stages: stages.clone(), repos: Vec::new(), sent: d.sent.clone() };
     for (i, rr) in project(repo).iter().enumerate() {

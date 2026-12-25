@@ -12,7 +12,7 @@ use crate::term::{ACCENT, DONE, FAIL, MUTED, RUN, paint, plain};
 
 pub fn review(repo: &Repo, card: u32) -> Result<ExitCode> {
     let runs = daemon()?.list(Some(&repo.root))?;
-    let Some(m) = runs.iter().filter(|m| m.card == card).max_by_key(|m| (m.round, m.started_at)) else {
+    let Some(m) = runs.iter().filter(|m| m.works(card)).max_by_key(|m| (m.round, m.started_at)) else {
         bail!("card #{card} has no runs");
     };
     println!("#{} {}  {}  {}", m.card, plain(&m.card_title), state_word(m.state), paint(MUTED, &m.branch));

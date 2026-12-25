@@ -182,7 +182,7 @@ impl Supervisor {
             let target = c
                 .target
                 .clone()
-                .unwrap_or_else(|| rr.flow.flow.integration.clone());
+                .unwrap_or_else(|| rr.flow.flow.integration().unwrap_or(&rr.flow.flow.production).to_owned());
             let ahead = rr
                 .git
                 .run(&["rev-list", "--count", &format!("{target}..{}", l.branch)])
@@ -343,9 +343,11 @@ impl Supervisor {
         if r.flow.flow.is_trunk(into) || !r.flow.delivery.drop_landed {
             return;
         }
-        let done = cards::list(&r).ok().and_then(|(all, _)| all.into_iter().find(|c| c.id == card)).is_some_and(|c| c.state == CardState::Done);
-        let busy = self.live().values().any(|l| l.meta.repo == r.root && l.meta.card == card);
-        if !done || busy {
+        let Ok((all, _)) = cards::list(&r) else { return };
+        let done = all.iter().any(|c| c.id == card && c.state == CardState::Done);
+        // Another card of the lane stopped in a session that can still go on there.
+        let held = all.iter().any(|c| c.id != card && c.lane.as_deref() == Some(lane) && c.paused.is_some() && !matches!(c.state, CardState::Done | CardState::InDev));
+        if !done || held || self.lane_at_work(&r.root, lane) {
             return;
         }
         let (lane, into) = (lane.to_owned(), into.to_owned());
@@ -417,8 +419,11 @@ impl Supervisor {
                 self.conflict_round(&job, files);
             }
             if let Ok((Outcome::Shipped { .. }, moved)) = &result {
+                // First what goes on (its next stage may take the lane), then what is done with it.
                 for card in moved {
                     self.reopen_unfinished(&job.repo, *card);
+                }
+                for card in moved {
                     self.drop_landed_lane(&job.repo, *card, &job.branch, &job.target);
                 }
             }

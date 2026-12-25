@@ -14,6 +14,7 @@ pub mod index;
 pub mod language;
 pub mod git;
 pub mod graph;
+pub mod group;
 pub mod lanes;
 pub mod plan;
 pub mod prefs;
@@ -95,12 +96,13 @@ impl Repo {
             .find(|w| w.is_main)
             .map(|w| w.path.clone())
             .unwrap_or_else(|| cwd_root.clone());
-        let flow = FlowFile::load(flow_root_of(&cwd_root, &root))?;
+        let mut flow = FlowFile::load(flow_root_of(&cwd_root, &root))?;
         let name = root
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "repo".into());
         let git = Git::new(&root);
+        flow.flow.keep_existing(&git)?;
         // No such remote: the board goes by the path. Any other failure is an error, never a
         // quiet switch to another board.
         let remote = &flow.flow.remote;

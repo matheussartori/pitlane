@@ -2,7 +2,6 @@
 //! Each risky action is split into a `plan_*` (read-only) and an `execute_*`, so the
 //! caller can show the plan and ask before anything is pushed or deleted.
 
-use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -10,7 +9,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
-use crate::flow::{FLOW_PATH, TEMPLATE};
+use crate::flow::FLOW_PATH;
 use crate::lanes::{self, Landed, Status, Target, Yard, dirty_count, landed};
 use crate::time::now_secs;
 use crate::trash::{self, Entry};
@@ -31,7 +30,7 @@ pub fn init(repo: &Repo, force: bool) -> Result<InitReport> {
         None
     } else {
         fs::create_dir_all(path.parent().expect("flow path has a parent"))?;
-        fs::write(&path, TEMPLATE).with_context(|| format!("could not write {}", path.display()))?;
+        fs::write(&path, crate::flow::template_for(&repo.git, &repo.flow.flow.remote)).with_context(|| format!("could not write {}", path.display()))?;
         Some(path)
     };
     let rerere_was_on = repo.git.config_get("rerere.enabled")?.as_deref() == Some("true");
@@ -251,10 +250,37 @@ fn free_worktree_path(repo: &Repo, branch: &str) -> Result<PathBuf> {
     Ok(other)
 }
 
+/// The `node_modules` folders of the main checkout a new worktree at `path` goes without: beside
+/// each versioned package.json the worktree has too, where git ignores them.
+fn own_node_modules(repo: &Repo, path: &Path) -> Vec<String> {
+    let manifests = repo.git.lines(&["ls-files", "package.json", "**/package.json"]).unwrap_or_default();
+    let found: Vec<String> = manifests
+        .iter()
+        .map(|m| m.strip_suffix("package.json").unwrap_or_default())
+        .filter(|dir| path.join(dir).is_dir())
+        .map(|dir| format!("{dir}node_modules"))
+        // A link (some setups share one folder) stays theirs: only a real folder is cloned.
+        .filter(|rel| fs::symlink_metadata(repo.root.join(rel)).is_ok_and(|m| m.is_dir()) && fs::symlink_metadata(path.join(rel)).is_err())
+        .collect();
+    if found.is_empty() {
+        return found;
+    }
+    let mut args = vec!["check-ignore", "--"];
+    args.extend(found.iter().map(String::as_str));
+    // It answers 1 when none is ignored.
+    let ignored = repo.git.raw(&args).map(|(_, out, _)| out).unwrap_or_default();
+    found.iter().filter(|f| ignored.lines().any(|l| l == f.as_str())).cloned().collect()
+}
+
 /// Copies a file or directory. `clone` asks for copy-on-write (APFS clonefile, or reflink).
 fn copy_tree(src: &Path, dst: &Path, clone: bool) -> Result<()> {
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent)?;
+    }
+    // One call clones a whole folder on APFS, over ten times faster than cp's file by file on a
+    // large node_modules; what it cannot (another disk, another filesystem) goes through cp.
+    if clone && !dst.exists() && crate::sys::clone_dir(src, dst) {
+        return Ok(());
     }
     let mut cmd = Command::new("cp");
     if cfg!(target_os = "macos") {
@@ -326,6 +352,17 @@ fn fill_worktree(repo: &Repo, path: &Path, setup: bool) -> Result<(Vec<String>, 
             }
             copy_tree(&repo.root.join(&rel), &dst, true)?;
             cloned.push(rel.to_string_lossy().into_owned());
+        }
+    }
+    if repo.flow.worktree.clone_deps.is_empty() && repo.flow.worktree.node_modules {
+        for rel in own_node_modules(repo, path) {
+            // Nobody asked for these: one that does not clone is left for the agent to install.
+            let dst = path.join(&rel);
+            if copy_tree(&repo.root.join(&rel), &dst, true).is_ok() {
+                cloned.push(rel);
+            } else {
+                let _ = fs::remove_dir_all(&dst);
+            }
         }
     }
 
@@ -409,7 +446,7 @@ pub struct ShipReport {
     pub local: LocalUpdate,
 }
 
-/// `to`: `None` moves the lane one stage forward (integration, then production).
+/// `to`: `None` moves the lane one stage forward (each stage in order, then production).
 pub fn plan_ship(repo: &Repo, branch: &str, to: Option<&str>, fetch: bool) -> Result<ShipPlan> {
     let flow = &repo.flow.flow;
     if flow.is_trunk(branch) {
@@ -429,18 +466,24 @@ pub fn plan_ship(repo: &Repo, branch: &str, to: Option<&str>, fetch: bool) -> Re
         Ok(t)
     };
     let prod = remote_target(&flow.production)?;
-    let integ = flow.integration().map(remote_target).transpose()?;
+    let stages: Vec<Target> = flow.stages().map(remote_target).collect::<Result<_>>()?;
 
     let target = match to {
         Some(name) if name == prod.name => prod.clone(),
-        Some(name) => match &integ {
-            Some(i) if i.name == name => i.clone(),
-            _ => bail!("{name} is not a stage of this flow ({} or {})", flow.integration, flow.production),
+        Some(name) => match stages.iter().find(|s| s.name == name) {
+            Some(s) => s.clone(),
+            None => bail!("{name} is not a stage of this flow ({})", flow.stages().chain([flow.production.as_str()]).collect::<Vec<_>>().join(", ")),
         },
-        None => match &integ {
-            Some(i) if landed(&repo.git, branch, &sha, i, None)?.is_none() => i.clone(),
-            _ => prod.clone(),
-        },
+        None => {
+            let mut next = None;
+            for s in &stages {
+                if landed(&repo.git, branch, &sha, s, None)?.is_none() {
+                    next = Some(s.clone());
+                    break;
+                }
+            }
+            next.unwrap_or_else(|| prod.clone())
+        }
     };
     if flow.forbids(branch, &target.name) {
         bail!("{FLOW_PATH} forbids merging {branch} into {}", target.name);
@@ -479,20 +522,16 @@ pub fn plan_ship(repo: &Repo, branch: &str, to: Option<&str>, fetch: bool) -> Re
     }
 
     if target.name == prod.name
-        && let Some(i) = &integ
+        && !stages.is_empty()
     {
-        let line: HashSet<String> = repo
-            .git
-            .lines(&["rev-list", "--first-parent", &i.sha, &format!("^{}", prod.sha)])?
-            .into_iter()
-            .collect();
+        let line = lanes::own_line(&repo.git, &stages, &prod.sha)?;
         let carried = lanes::contamination(&repo.git, &sha, &prod.sha, &line)?;
         if !carried.is_empty() {
             bail!(
                 "{branch} carries {} commit(s) that exist only in {} ({}). Shipping it would take other work to {}. \
                  Rebuild the lane from {}/{} with only its own commits.",
                 carried.len(),
-                i.name,
+                stages.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", "),
                 carried.join(", "),
                 prod.name,
                 flow.remote,
@@ -753,27 +792,26 @@ pub fn drop_merged_lane(repo: &Repo, branch: &str, into: &str) -> Result<bool> {
     }
 }
 
-/// How bringing production into integration went in one repository.
+/// How bringing production into a stage went in one repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", tag = "kind")]
 pub enum StageSync {
-    /// Integration has all of production already.
+    /// The stage has all of production already.
     Already,
-    /// Production was merged into integration and pushed.
+    /// Production was merged into the stage and pushed.
     Merged { sha: String },
     /// The merge conflicts in these files: nothing was pushed.
     Conflict { files: Vec<String> },
-    /// The flow has no integration stage, or the remote lacks one of them.
+    /// The remote lacks the stage or production.
     NoStage,
 }
 
-/// Merges the remote's production into its integration (main into dev) by plumbing, never
+/// Merges the remote's production into stage `integ` (main into dev) by plumbing, never
 /// touching a checkout, and pushes it: after a delivery reaches production, both match again.
-pub fn sync_stages(repo: &Repo) -> Result<StageSync> {
+pub fn sync_stage(repo: &Repo, integ: &str) -> Result<StageSync> {
     let flow = &repo.flow.flow;
-    let Some(integ) = flow.integration().map(str::to_owned) else { return Ok(StageSync::NoStage) };
     repo.fetch()?;
-    let (Some(prod_sha), Some(integ_sha)) = (repo.remote_sha(&flow.production)?, repo.remote_sha(&integ)?) else {
+    let (Some(prod_sha), Some(integ_sha)) = (repo.remote_sha(&flow.production)?, repo.remote_sha(integ)?) else {
         return Ok(StageSync::NoStage);
     };
     if repo.git.is_ancestor(&prod_sha, &integ_sha)? {
@@ -796,8 +834,8 @@ pub fn sync_stages(repo: &Repo) -> Result<StageSync> {
     repo.git
         .run(&["push", "--quiet", remote, &format!("{merge}:refs/heads/{integ}")])
         .with_context(|| format!("could not push to {remote}/{integ}"))?;
-    let _ = repo.git.run(&["update-ref", &repo.remote_ref(&integ), &merge]);
-    let _ = fast_forward_local(repo, &integ, &merge);
+    let _ = repo.git.run(&["update-ref", &repo.remote_ref(integ), &merge]);
+    let _ = fast_forward_local(repo, integ, &merge);
     Ok(StageSync::Merged { sha: merge })
 }
 

@@ -61,7 +61,7 @@ function tally(cells: Cell[], stage: string): string {
 
 function DeliveryGraph(props: { d: GraphDelivery; g: ProjectGraph }) {
   const repos = () => props.g.repos;
-  const stages = () => [props.g.integration, props.g.production].filter((s): s is string => !!s);
+  const stages = () => [...props.g.stages, props.g.production];
   const lanes = () => props.d.lanes;
   const hasLanes = () => lanes().length > 0;
   const x0 = () => (hasLanes() ? LX + 170 : 60);
@@ -69,10 +69,10 @@ function DeliveryGraph(props: { d: GraphDelivery; g: ProjectGraph }) {
   const h = () => Math.max(1, lanes().length) * ROW + 60;
   const mid = () => (Math.max(1, lanes().length) * ROW) / 2 + 10;
   const ownWork = () => props.d.node.at.map((a) => (!a ? ("none" as Cell) : a.status === "contaminated" ? ("fail" as Cell) : a.ahead > 0 ? ("work" as Cell) : ("empty" as Cell)));
-  const at = (stage: string) => props.d.node.at.map((a) => cellOf(a, (x) => (stage === props.g.production ? x.in_production : x.in_integration || x.in_production)));
+  const at = (stage: string) => props.d.node.at.map((a) => cellOf(a, (x) => x.in_production || x.stages.includes(stage)));
   const laneCells = (l: GraphDelivery["lanes"][number]) => l.node.at.map((a, i): Cell => (!a ? "none" : l.joined[i] ? "done" : a.status === "contaminated" ? "fail" : a.ahead > 0 ? "work" : "empty"));
   const gone = () => props.d.node.at.every((a) => !a) && lanes().every((l) => l.node.at.every((a) => !a));
-  const sent = () => props.d.sent.filter((s) => s.to === props.g.integration);
+  const sent = () => props.d.sent.filter((s) => props.g.stages.includes(s.to));
   // A stage edge is drawn in ink once every repository with work has it there.
   const reached = (cells: Cell[]) => cells.every((c) => c === "done" || c === "none" || c === "empty") && cells.some((c) => c === "done");
   return (
@@ -84,7 +84,7 @@ function DeliveryGraph(props: { d: GraphDelivery; g: ProjectGraph }) {
         </span>
         <span class="dgraph-meta">
           {plural(lanes().length, "{n} card lane", "{n} card lanes")}
-          <Show when={sent().length > 0}> · {t("sent to {stage} {n}×", { stage: props.g.integration ?? "", n: sent().length })}</Show>
+          <Show when={sent().length > 0}> · {t("sent to {stage} {n}×", { stage: [...new Set(sent().map((s) => s.to))].join(", "), n: sent().length })}</Show>
           <Show when={!props.d.open && gone()}> · {t("its branches are gone")}</Show>
         </span>
       </header>
@@ -147,9 +147,9 @@ function DeliveryGraph(props: { d: GraphDelivery; g: ProjectGraph }) {
 function Loose(props: { g: ProjectGraph }) {
   const word = (a: GraphAt | null): { s: Cell; w: string } => {
     if (!a) return { s: "none", w: "—" };
-    if (a.status === "contaminated") return { s: "fail", w: t("mixed with {stage}", { stage: props.g.integration ?? "" }) };
+    if (a.status === "contaminated") return { s: "fail", w: t("mixed with {stage}", { stage: props.g.stages.join(", ") }) };
     if (a.in_production) return { s: "done", w: t("in {stage}", { stage: props.g.production }) };
-    if (a.in_integration) return { s: "done", w: t("in {stage}", { stage: props.g.integration ?? "" }) };
+    if (a.stages.length) return { s: a.in_integration ? "done" : "work", w: t("in {stage}", { stage: a.stages.join(", ") }) };
     if (a.ahead === 0) return { s: "empty", w: t("nothing of its own") };
     return { s: "work", w: plural(a.ahead, "{n} commit not shipped", "{n} commits not shipped") };
   };

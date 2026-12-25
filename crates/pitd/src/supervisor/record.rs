@@ -67,6 +67,9 @@ impl Supervisor {
                     // the session it was going to resume is still the one (as `settle_card` keeps it).
                     let ran = m.pid.is_some() || m.state == RunState::Verifying;
                     let paused = if ran { Some(m.id.clone()) } else { m.resumed_from.clone() };
+                    if let Ok(r) = self.repo(&m.repo) {
+                        super::card::release_mates(&r, &m);
+                    }
                     let _ = self.repo(&m.repo).and_then(|r| {
                         cards::update(
                             &r,

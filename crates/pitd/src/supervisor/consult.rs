@@ -51,7 +51,7 @@ impl Supervisor {
         let (root, card) = {
             let live = self.live();
             match live.get(run) {
-                Some(l) => (l.meta.repo.clone(), l.meta.card),
+                Some(l) => (l.meta.repo.clone(), q.card.filter(|c| l.meta.works(*c)).unwrap_or(l.meta.card)),
                 None => return ("This run is not live any more.".into(), Settled::Not),
             }
         };

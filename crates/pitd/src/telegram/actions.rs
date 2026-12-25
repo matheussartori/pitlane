@@ -599,7 +599,7 @@ pub fn card_keys(ctx: &Ctx<'_>, root: &Path, c: &Card, run: Option<&RunMeta>) ->
 }
 
 fn latest_run(ctx: &Ctx<'_>, root: &Path, card: u32) -> Option<RunMeta> {
-    ctx.sup.list(Some(root)).ok()?.into_iter().filter(|m| m.card == card).max_by_key(|m| (m.started_at, m.round))
+    ctx.sup.list(Some(root)).ok()?.into_iter().filter(|m| m.works(card)).max_by_key(|m| (m.started_at, m.round))
 }
 
 /// A card in full; edits message `msg` when given.

@@ -374,17 +374,20 @@ Your findings go back to the agent as its next round, without a person in betwee
 the decisions or the code already settle what is right (a bug, a broken build, a step of the spec left undone), even when \
 it is big; `decide` only when the right change depends on a choice nothing settles yet (accept a gap or build more, which \
 of two behaviours), with the question, its options and the one you recommend. Read the decisions first: a point they \
-settle is a fix, never a question. Approve when only nits are left.";
+settle is a fix, never a question. Approve when only nits are left. \
+Judge by reading: the agent already ran the tests and the build, and any checks of the repository are listed as run. Never \
+run a test suite, a build, a type check, a linter or a server. One narrow test, by file or by name, is fine only to settle a \
+specific doubt that reading cannot.";
 
 /// The judge's prompt: the spec, the decisions and the diff. Nothing the working agent said.
-pub fn judge_prompt(card: &Card, project_decisions: &str, diff: &LaneDiff, proofs: &[Proof]) -> String {
-    let mut p = format!("# Card #{}: {}\n\n{}\n", card.id, card.title, if card.body.trim().is_empty() { "(No spec beyond the title.)" } else { card.body.trim() });
-    let answered: Vec<_> = card.questions.iter().filter(|q| q.answer.is_some()).collect();
-    if !answered.is_empty() {
-        p.push_str("\n## Decisions on this card\n\n");
-        for q in answered {
-            p.push_str(&format!("- {}: {}\n", q.text, q.answer.as_deref().unwrap_or_default()));
-        }
+/// `cards`: the ones the change is for, one or several worked together.
+pub fn judge_prompt(cards: &[Card], project_decisions: &str, diff: &LaneDiff, proofs: &[Proof]) -> String {
+    let mut p = String::new();
+    if cards.len() > 1 {
+        p.push_str(&format!("This change works {} cards together; judge it against each of them, and say which card a finding is about.\n\n", cards.len()));
+    }
+    for card in cards {
+        p.push_str(&card_for_judge(card));
     }
     if !project_decisions.trim().is_empty() {
         p.push_str(&format!("\n## Project decisions\n\n{}\n", project_decisions.trim()));
@@ -404,6 +407,18 @@ pub fn judge_prompt(card: &Card, project_decisions: &str, diff: &LaneDiff, proof
         p.push_str("\nThe patch was cut for size; read the files it lists to see the rest.\n");
     }
     p.push_str("\nGive your verdict.\n");
+    p
+}
+
+fn card_for_judge(card: &Card) -> String {
+    let mut p = format!("# Card #{}: {}\n\n{}\n", card.id, card.title, if card.body.trim().is_empty() { "(No spec beyond the title.)" } else { card.body.trim() });
+    let answered: Vec<_> = card.questions.iter().filter(|q| q.answer.is_some()).collect();
+    if !answered.is_empty() {
+        p.push_str("\n## Decisions on this card\n\n");
+        for q in answered {
+            p.push_str(&format!("- {}: {}\n", q.text, q.answer.as_deref().unwrap_or_default()));
+        }
+    }
     p
 }
 

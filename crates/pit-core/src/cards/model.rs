@@ -176,6 +176,15 @@ pub struct Block {
     pub retry_at: Option<u64>,
 }
 
+/// How much work a card is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Size {
+    Small,
+    Medium,
+    Large,
+}
+
 impl Block {
     pub fn new(reason: BlockReason, detail: impl Into<String>, run: Option<String>) -> Self {
         Self { reason, detail: detail.into(), since: timestamp(now_secs()), run, checking: None, retry_at: None }
@@ -333,6 +342,9 @@ pub struct Card {
     /// Chrome when the repository leaves that to the card (from the analysis).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chrome: bool,
+    /// How much work it is (from the analysis): what fits together shares a session under Run all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<Size>,
     /// Images attached to the card (screenshots), by file name in its images folder. Runs and the
     /// analysis get them with the spec.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -483,6 +495,9 @@ pub struct NewQuestion {
     /// to the card and shows them with the question.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<String>,
+    /// The card it is about, from a session that works several; none, the session's first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<u32>,
 }
 
 impl NewQuestion {

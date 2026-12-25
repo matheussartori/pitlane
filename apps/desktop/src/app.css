@@ -929,6 +929,10 @@ body[data-resizing] .pane { pointer-events: none; }
 .set-control { display: flex; align-items: center; gap: var(--space-xs); flex-shrink: 0; }
 .set-value { color: var(--color-ink-2); font-family: var(--font-mono); font-size: var(--text-sm); }
 .set-input { width: 220px; }
+.set-stages { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2xs); }
+.set-stage { display: flex; align-items: center; gap: var(--space-xs); }
+.set-stage[data-missing] .set-value { color: var(--color-muted); text-decoration: line-through; }
+.set-stage-note { font-size: var(--text-xs); color: var(--color-muted); }
 .set-num { width: 72px; text-align: right; }
 .set-area { width: 280px; height: auto; min-height: 72px; padding-block: var(--space-xs); line-height: 1.5; resize: vertical; }
 .set-tag { padding: 1px var(--space-2xs); border-radius: var(--radius-sm); background: var(--color-paper-3); font-size: var(--text-xs); color: var(--color-ink-2); }

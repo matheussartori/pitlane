@@ -425,7 +425,8 @@ export function RunAllSheet(props: {
   yard: Lane[];
   base: string;
   production: string;
-  integration: string | null;
+  /** The flow's stages before production. */
+  stages: string[];
   /** The lane selected in the Tower, offered first. */
   selected: string | null;
   /** The repository's open deliveries (reports with one), newest first: the cards can join one. */
@@ -440,14 +441,14 @@ export function RunAllSheet(props: {
   const joined = () => props.deliveries.find((r) => r.id === delivery()) ?? null;
   // A branch with an open delivery is reached through it, not as a new one.
   const lanes = () =>
-    props.yard.filter((l) => l.local && l.branch !== props.production && l.branch !== props.integration && l.branch !== props.base && !props.deliveries.some((r) => r.into === l.branch));
+    props.yard.filter((l) => l.local && l.branch !== props.production && !props.stages.includes(l.branch) && l.branch !== props.base && !props.deliveries.some((r) => r.into === l.branch));
   const first = () => (props.selected && lanes().some((l) => l.branch === props.selected) ? props.selected : (lanes()[0]?.branch ?? NEW_LANE));
   const [into, setInto] = createSignal<string>(first());
   const [newName, setNewName] = createSignal("");
   const [creating, setCreating] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const making = () => into() === NEW_LANE;
-  const stage = (b: string) => b === props.production || b === props.integration || b === props.base;
+  const stage = (b: string) => b === props.production || props.stages.includes(b) || b === props.base;
   const [direct, setDirect] = createSignal(joined()?.direct ?? false);
   const [instructions, setInstructions] = createSignal(joined()?.instructions ?? "");
   const pickDelivery = (id: string) => {
@@ -692,16 +693,19 @@ export function ConcludeSheet(props: {
   /** The delivery chosen on its track, and the move: send it to dev (it stays open), or conclude it. */
   id?: string;
   move?: DeliveryMove;
+  /** The stage a "send" goes into (the first one, unless said). */
+  stage?: string;
   onConclude: (c: ConcludeChoice) => void;
   onClose: () => void;
 }) {
   const first = () => props.id ?? (props.deliveries.find((r) => r.into === props.selected) ?? props.deliveries[0])?.id ?? "";
   const [id, setId] = createSignal(first());
   const picked = () => props.deliveries.find((r) => r.id === id()) ?? null;
-  // Sending goes into the first stage and keeps the delivery open; concluding goes into the last.
+  // Sending goes into one stage and keeps the delivery open; concluding goes into the last.
+  const sendTo = () => props.stage ?? props.stages[0]!;
   const sending = () => props.move === "send" && props.stages.length > 1;
   const production = () => props.stages[props.stages.length - 1] ?? "main";
-  const [chosen, setChosen] = createSignal<string[]>(sending() ? props.stages.slice(0, 1) : props.move ? props.stages.slice(-1) : props.stages.slice(0, 1));
+  const [chosen, setChosen] = createSignal<string[]>(sending() ? [sendTo()] : props.move ? props.stages.slice(-1) : props.stages.slice(0, 1));
   const [flow] = createResource(() => props.repo, (root) => api.flowGet(root).then((f) => f.flow.delivery ?? { clean: true, sync: true, drop_landed: true }).catch(() => ({ clean: true, sync: true, drop_landed: true })));
   const [clean, setClean] = createSignal<boolean | null>(null);
   const [sync, setSync] = createSignal<boolean | null>(null);
@@ -763,7 +767,7 @@ export function ConcludeSheet(props: {
 
   return (
     <Sheet
-      title={sending() ? t("Send the delivery to {stage}", { stage: props.stages[0]! }) : t("Conclude delivery")}
+      title={sending() ? t("Send the delivery to {stage}", { stage: sendTo() }) : t("Conclude delivery")}
       onClose={props.onClose}
       dirty={() => !!before().trim() || instructions().trim() !== (picked()?.instructions ?? "").trim()}
       foot={
@@ -773,7 +777,7 @@ export function ConcludeSheet(props: {
           </button>
           <button type="button" class="btn btn-primary" disabled={!ready()} onClick={conclude}>
             <Icon name={goesTo().length ? (sending() ? "ship" : "play") : "done"} small />{" "}
-            {sending() ? t("Send to {stage}", { stage: props.stages[0]! }) : goesTo().length ? t("Conclude into {to}", { to: goesTo().join(", ") }) : t("Conclude")}
+            {sending() ? t("Send to {stage}", { stage: sendTo() }) : goesTo().length ? t("Conclude into {to}", { to: goesTo().join(", ") }) : t("Conclude")}
           </button>
         </>
       }
@@ -929,8 +933,8 @@ export function ConcludeSheet(props: {
             <label class="pick">
               <input type="checkbox" class="check" checked={syncing()} onChange={(e) => setSync(e.currentTarget.checked)} />
               <span class="lane-name">
-                <span>{t("Merge {from} into {to}", { from: production(), to: props.stages[0]! })}</span>
-                <span class="subject">{t("So {to} and {from} match again, in every repository, pushed.", { from: production(), to: props.stages[0]! })}</span>
+                <span>{t("Merge {from} into {to}", { from: production(), to: props.stages.slice(0, -1).join(", ") })}</span>
+                <span class="subject">{t("So {to} and {from} match again, in every repository, pushed.", { from: production(), to: props.stages.slice(0, -1).join(", ") })}</span>
               </span>
               <span />
             </label>

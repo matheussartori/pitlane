@@ -57,12 +57,14 @@ pub fn serve_approver(run: String) -> Result<()> {
                     "recommended": { "type": "integer", "description": "0-based index of the option you recommend." },
                     "context": { "type": "string", "description": "One to three sentences so the person can answer without opening the card: what part of the work this is, what you found, what each option changes." },
                     "images": { "type": "array", "items": { "type": "string" }, "description": super::board::IMAGES_ARG },
+                    "card": { "type": "integer", "description": "The card it is about, when this session works several." },
                     "costly": { "type": "boolean", "description": "True only when the choice would be costly to undo: deleting or migrating data, a public API or schema change, spending money, a different product behaviour." } },
                     "required": ["text", "options", "recommended", "context"] }
             }, {
                 "name": "note",
                 "description": "Adds a note to the card you are working: context the next session needs (where the code is, what you found, a choice you made and why, what is left). Short markdown; one note per finding.",
-                "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] }
+                "inputSchema": { "type": "object", "properties": { "text": { "type": "string" },
+                    "card": { "type": "integer", "description": "The card it is about, when this session works several." } }, "required": ["text"] }
             }, {
                 "name": "decisions",
                 "description": "Looks up the project's decisions (answers the person gave on earlier cards): give words from what you are deciding, or an id such as D-12. The briefing holds the ones nearest your card; this finds the rest.",
@@ -100,7 +102,7 @@ pub fn serve_approver(run: String) -> Result<()> {
             }
             ("tools/call", "note") => {
                 let text = params.pointer("/arguments/text").and_then(Value::as_str).unwrap_or_default();
-                match note_on_run(&run, text) {
+                match note_on_run(&run, params.pointer("/arguments/card").and_then(Value::as_u64), text) {
                     Ok(()) => json!({ "content": [{ "type": "text", "text": "Noted on the card." }] }),
                     Err(e) => json!({ "content": [{ "type": "text", "text": format!("{e:#}") }], "isError": true }),
                 }
@@ -162,13 +164,14 @@ pub(super) fn decisions_for_run(run: &str, query: &str) -> Result<String> {
     })
 }
 
-/// A note from a run lands on the run's own card.
-pub(super) fn note_on_run(run: &str, text: &str) -> Result<()> {
+/// A note from a run lands on the run's own card: `card` when it works several.
+pub(super) fn note_on_run(run: &str, card: Option<u64>, text: &str) -> Result<()> {
     let (home, pitlane) = pit_core::default_homes();
     let meta: pit_core::runs::RunMeta =
         serde_json::from_slice(&std::fs::read(pit_core::runs::run_dir(&pitlane, run)?.join("meta.json")).context("no such run")?)?;
     let repo = Repo::open(&meta.repo, &home, &pitlane)?;
-    cards::note(&repo, meta.card, "claude", text)?;
+    let card = card.and_then(|c| u32::try_from(c).ok()).filter(|c| meta.works(*c)).unwrap_or(meta.card);
+    cards::note(&repo, card, "claude", text)?;
     Ok(())
 }
 

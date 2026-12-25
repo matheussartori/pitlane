@@ -536,10 +536,10 @@ fn sync_brings_production_into_integration() {
     fx.lane("feat/a", &["c.txt"]);
     fx.merge("feat/a", "main");
     let repo = fx.repo();
-    assert!(matches!(actions::sync_stages(&repo).unwrap(), StageSync::Merged { .. }));
+    assert!(matches!(actions::sync_stage(&repo, "dev").unwrap(), StageSync::Merged { .. }));
     fx.sh(&["fetch", "--quiet"]);
     git(&fx.work, &["merge-base", "--is-ancestor", "origin/main", "origin/dev"]);
-    assert_eq!(actions::sync_stages(&repo).unwrap(), StageSync::Already);
+    assert_eq!(actions::sync_stage(&repo, "dev").unwrap(), StageSync::Already);
 }
 
 #[test]
@@ -732,4 +732,81 @@ fn a_delivery_merged_and_cleaned_outside_pitlane_concludes_by_itself() {
     // Its branch deleted too: nothing is left to do, so it concludes.
     fx.sh(&["branch", "--quiet", "-D", "feat/x"]);
     assert!(open(&r.id).closed_at.is_some());
+}
+
+/// Several stages before production: a lane goes through each in order, is only ready for
+/// production once it is in all of them, and production comes back into every one.
+#[test]
+fn a_lane_goes_through_every_stage_in_order() {
+    use pit_core::actions::StageSync;
+    let fx = Fx::new();
+    fx.sh(&["push", "--quiet", "origin", "main:pre-prod"]);
+    fs::create_dir_all(fx.work.join(".pitlane")).unwrap();
+    fx.write(".pitlane/flow.toml", "[flow]\nintegration = [\"dev\", \"pre-prod\"]\n");
+    fx.commit("flow");
+    fx.sh(&["push", "--quiet", "origin", "main"]);
+    fx.lane("feat/a", &["c.txt"]);
+
+    let ship = |to: Option<&str>| {
+        let p = actions::plan_ship(&fx.repo(), "feat/a", to, true).unwrap();
+        actions::execute_ship(&fx.repo(), &p).unwrap().target
+    };
+    assert_eq!(ship(None), "dev");
+    let y = fx.yard();
+    assert_eq!(y.stages, ["dev", "pre-prod"]);
+    let l = lane(&y, "feat/a");
+    assert_eq!(l.in_stages.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["dev"]);
+    assert_eq!((l.in_integration, l.status), (None, Status::InProgress), "one stage is still ahead");
+
+    assert_eq!(ship(None), "pre-prod");
+    assert_eq!(lane(&fx.yard(), "feat/a").status, Status::NeedsProduction);
+    assert_eq!(ship(None), "main");
+    assert_eq!(lane(&fx.yard(), "feat/a").status, Status::CanDelete);
+    for stage in ["dev", "pre-prod"] {
+        assert!(matches!(actions::sync_stage(&fx.repo(), stage).unwrap(), StageSync::Merged { .. }));
+        fx.sh(&["fetch", "--quiet"]);
+        git(&fx.work, &["merge-base", "--is-ancestor", "origin/main", &format!("origin/{stage}")]);
+    }
+}
+
+/// A repository with only main: the flow's default names a dev it does not have, and nothing
+/// asks for it.
+#[test]
+fn a_repository_with_only_main_ships_straight_to_it() {
+    let fx = Fx::new();
+    fx.sh(&["push", "--quiet", "origin", ":dev"]);
+    fx.sh(&["branch", "-D", "dev"]);
+    fx.lane("feat/a", &["c.txt"]);
+    let y = fx.yard();
+    assert_eq!((y.integration.as_deref(), y.stages.len()), (None, 0));
+    let p = actions::plan_ship(&fx.repo(), "feat/a", None, true).unwrap();
+    assert_eq!(p.target, "main");
+    actions::init(&fx.repo(), true).unwrap();
+    let text = fs::read_to_string(fx.work.join(".pitlane/flow.toml")).unwrap();
+    assert!(text.contains("integration = []"), "init names only the stages there are: {text}");
+}
+
+/// A new lane gets the main checkout's node_modules by itself, where git ignores them.
+#[test]
+fn a_new_lane_comes_with_its_node_modules() {
+    let fx = Fx::new();
+    fx.write(".gitignore", "node_modules\n");
+    fx.write("package.json", "{}\n");
+    for dir in ["apps/web", "vendored"] {
+        fs::create_dir_all(fx.work.join(dir)).unwrap();
+        fx.write(&format!("{dir}/package.json"), "{}\n");
+    }
+    fx.commit("packages");
+    fx.sh(&["push", "--quiet", "origin", "main"]);
+    for dir in ["node_modules/a", "apps/web/node_modules/b"] {
+        fs::create_dir_all(fx.work.join(dir)).unwrap();
+        fx.write(&format!("{dir}/index.js"), "x\n");
+    }
+    let lane = |name: &str| actions::new_lane(&fx.repo(), name, NewOptions { fetch: true, setup: true }).unwrap();
+    let new = lane("feat/deps");
+    assert_eq!(new.cloned, ["apps/web/node_modules", "node_modules"]);
+    assert!(new.path.join("node_modules/a/index.js").exists() && new.path.join("apps/web/node_modules/b/index.js").exists());
+    fs::create_dir_all(fx.work.join(".pitlane")).unwrap();
+    fx.write(".pitlane/flow.toml", "[worktree]\nnode_modules = false\n");
+    assert!(lane("feat/bare").cloned.is_empty());
 }

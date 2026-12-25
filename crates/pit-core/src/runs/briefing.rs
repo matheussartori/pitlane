@@ -17,6 +17,13 @@ pub fn handoff_schema() -> Value {
             "status": { "type": "string", "enum": ["done", "partial", "blocked"],
                 "description": "done: everything the card asks for is finished and committed, every phase or stage of it. partial: progress committed, more is needed; this includes finishing only some of the phases or stages the spec or its decisions lay out, and ending on something the person must approve (a proposal, a concept, a plan) before the rest is built. blocked: cannot continue without an answer." },
             "summary": { "type": "string", "description": "What changed and why, in two or three sentences." },
+            "cards": { "type": "array", "description": "Only when the briefing gives this session several cards: one entry per card, the first one included, each with its own outcome. The status above is then done when every card is done, partial when some are, blocked when none is.",
+                "items": { "type": "object", "properties": {
+                    "card": { "type": "integer" },
+                    "status": { "type": "string", "enum": ["done", "partial", "blocked"] },
+                    "summary": { "type": "string", "description": "What changed for this card, in one or two sentences; what stops it, when blocked." },
+                    "left": { "type": "array", "items": { "type": "string" }, "description": "Only with partial: what this card still needs." } },
+                    "required": ["card", "status", "summary"] } },
             "files_changed": { "type": "array", "items": { "type": "string" } },
             "commits": { "type": "array", "items": { "type": "string" }, "description": "Short shas with their subject." },
             "tests": { "type": "object", "properties": {
@@ -28,8 +35,9 @@ pub fn handoff_schema() -> Value {
                     "title": { "type": "string", "description": "A card title, short." },
                     "body": { "type": "string", "description": "The card's spec, complete on its own: what to do and why, where in the code (files, functions), what you found, and how to verify it." } },
                     "required": ["title", "body"] } },
-            "questions": { "type": "array", "description": "Only with status blocked, and only for a big call the spec and decisions do not settle: every such question at once, each with options and the one you recommend. Anything smaller you decide and record with the note tool.",
+            "questions": { "type": "array", "description": "Only with status blocked (or a card of several that is), and only for a big call the spec and decisions do not settle: every such question at once, each with options and the one you recommend. Anything smaller you decide and record with the note tool.",
                 "items": { "type": "object", "properties": {
+                    "card": { "type": "integer", "description": "The card it is about, when this session has several." },
                     "text": { "type": "string" },
                     "options": { "type": "array", "items": { "type": "string" } },
                     "recommended": { "type": "integer" },
@@ -72,7 +80,13 @@ not depend on it first, then put every question still open in the handoff, each 
 recommend, unless the ask tool says it is already on the card. \
 As you learn something the next session on this \
 card would need (where the code is, a choice you made and why, what is left), add it with the note tool, short and \
-one finding per note. End every run with the structured handoff.";
+one finding per note. \
+Other sessions work on this computer at the same time, so be quick and light. While you work, run only the tests that \
+cover what you changed (by file or by name); run the whole suite, the type check and the build at most once, after the \
+last change, and one heavy command at a time. Give a slow command a timeout long enough to end and wait for it in the \
+foreground: never a sleep, never a loop that polls. Never run again a check whose code did not change since. Read the \
+files you need together, in one command. Stop each server, watcher and browser you started as soon as you are done \
+with it. End every run with the structured handoff.";
 
 /// The project's decisions for a session on `card`: every one while there are few, else the ones
 /// nearest the card, with how to find the others (the run's `decisions` tool).
@@ -101,9 +115,35 @@ pub fn briefing(repo: &Repo, card: &Card) -> String {
     b
 }
 
+/// The first message of a run that works several cards, in the order given.
+pub fn group_briefing(repo: &Repo, cards: &[Card]) -> String {
+    let Some(first) = cards.first().filter(|_| cards.len() > 1) else {
+        return cards.first().map(|c| briefing(repo, c)).unwrap_or_default();
+    };
+    let ids: Vec<String> = cards.iter().map(|c| format!("#{}", c.id)).collect();
+    let mut b = format!(
+        "# This session works {} cards: {}\n\nThey are small or change the same code, so one session, one branch and one review carry them all. \
+         Read them all first, then work them in this order, reusing what you learned for one in the next. Commit each card on its own \
+         (`#<card>` in the message) before the next begins. Run the heavy checks once, after the last card. A card you cannot finish holds \
+         nothing back: take out whatever of it would break the branch, say why in its entry, and go on with the next. The note tool takes \
+         the `card` a note is about. The handoff has one entry per card in `cards`.\n\n",
+        cards.len(),
+        ids.join(", ")
+    );
+    b.push_str(&cards.iter().map(|c| card_spec(repo, c)).collect::<Vec<_>>().join("\n"));
+    b.push_str(&project_part(repo, first));
+    b.push_str("\nWhen you finish, end with the handoff.\n");
+    b
+}
+
 /// What a session reads about a card (its spec, its decisions, its notes, the project's
 /// decisions), without the run's closing line: for the sessions that only read it (the analyst).
 pub fn card_context(repo: &Repo, card: &Card) -> String {
+    card_spec(repo, card) + &project_part(repo, card)
+}
+
+/// The card itself: its spec, its decisions and its notes.
+fn card_spec(repo: &Repo, card: &Card) -> String {
     let mut b = format!("# Card #{}: {}\n\n", card.id, card.title);
     if card.body.trim().is_empty() {
         b.push_str("(No spec beyond the title. Keep the change small and say what you assumed.)\n");
@@ -138,6 +178,12 @@ pub fn card_context(repo: &Repo, card: &Card) -> String {
             b.push_str(&format!("- {} ({}): {}{with}\n", n.by, n.at, n.text.trim().replace('\n', "\n  ")));
         }
     }
+    b
+}
+
+/// What holds for every card of the project: its context, and its decisions nearest this card.
+fn project_part(repo: &Repo, card: &Card) -> String {
+    let mut b = String::new();
     let ctx = cards::project_context(repo);
     if !ctx.is_empty() {
         b.push_str("\n## Project context\n\nWritten by the person for every card of this project. It holds for this card too, and where it says otherwise it overrides the general rules on pushing, merging and deploying.\n\n");

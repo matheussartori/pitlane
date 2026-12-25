@@ -71,7 +71,7 @@ pub fn lane_files(repo: &Repo, branch: &str, target: Option<&str>) -> Vec<String
     };
     let base = target
         .into_iter()
-        .chain(flow.integration())
+        .chain(flow.stages())
         .chain([flow.production.as_str()])
         .flat_map(|name| [repo.remote_ref(name), format!("refs/heads/{name}")])
         .filter_map(|r| repo.git.rev_parse(&r).ok().flatten())

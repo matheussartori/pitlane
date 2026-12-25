@@ -201,6 +201,13 @@ pub struct StartArgs {
     /// A card stopped mid-work resumes its session unless the person starts over.
     #[serde(default)]
     pub fresh: bool,
+    /// Run all: the other cards that could start now. The daemon puts the ones that fit in this
+    /// card's session (`group::pick`) and answers which, in the run's `with`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beside: Vec<u32>,
+    /// More cards are ready than agents may work: cards share a session even when unrelated.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub crowded: bool,
 }
 
 /// What a person decides about a card in review.
@@ -502,6 +509,8 @@ mod tests {
                     instructions: None,
                     autopilot: true,
                     fresh: false,
+                    beside: Vec::new(),
+                    crowded: false,
                 }),
                 json!({ "op": "start", "repo": "/r", "card": 3, "allow_api_key": false, "no_brief": false, "into": "dev", "direct": true, "instructions": null, "autopilot": true, "fresh": false }),
             ),

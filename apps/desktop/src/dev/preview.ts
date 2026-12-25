@@ -283,8 +283,9 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       return {
         exists: true,
         path: "/Users/you/Projects/demo/.pitlane/flow.toml",
+        branches: ["main", "dev", "pre-prod"],
         flow: {
-          flow: { base: "main", integration: "dev", production: "main", remote: "origin", naming: ["feat/*", "fix/*", "chore/*"], stale_days: 14 },
+          flow: { base: "main", integration: ["dev"], production: "main", remote: "origin", naming: ["feat/*", "fix/*", "chore/*"], stale_days: 14 },
           run: { allow: [], max_turns: 40, model: null, branch_prefix: "feat/", brief: true, browser: false, sandbox: true },
           verify: { commands: ["npm test", "npm run lint"], judge: true, judge_model: "sonnet", max_rounds: 3 },
         },
@@ -431,11 +432,11 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       } as T;
     case "project_graph": {
       await new Promise((r) => setTimeout(r, 300));
-      const at = (o: Partial<Record<string, unknown>>) => ({ ahead: 0, in_integration: false, in_production: false, local: true, remote: true, unpushed: 0, worktree: true, dirty: 0, idle_days: 1, status: "in-progress", ...o });
+      const at = (o: Partial<Record<string, unknown>>) => ({ ahead: 0, in_integration: false, stages: [], in_production: false, local: true, remote: true, unpushed: 0, worktree: true, dirty: 0, idle_days: 1, status: "in-progress", ...o });
       const now = Math.floor(Date.now() / 1000);
       return {
         production: "main",
-        integration: "dev",
+        stages: ["dev"],
         repos: ["demo", "demo-games", "demo-art"],
         deliveries: [
           {

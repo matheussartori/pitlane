@@ -11,7 +11,7 @@ import { ReviewScreen } from "./review";
 import { RunScreen } from "./run";
 import { BoardView, NewCardSheet } from "./board";
 import { CardSheet, QuestionsSheet } from "./cardsheet";
-import { openQuestions, place } from "./cards";
+import { openQuestions, place, works } from "./cards";
 import { Palette, type Command } from "./palette";
 import { InboxView } from "./inbox";
 import { Icon, type IconName } from "./icons";
@@ -50,7 +50,7 @@ export type SheetState =
   /** `cards`: questions from cards analysed on their own (not Run all's). */
   | { kind: "questions"; cards?: number[] }
   | { kind: "run-all"; ids: number[] }
-  | { kind: "conclude"; id?: string; move?: DeliveryMove }
+  | { kind: "conclude"; id?: string; move?: DeliveryMove; stage?: string }
   | null;
 
 /** How a delivery is concluded, as chosen on the Board. */
@@ -150,7 +150,7 @@ export default function App() {
   };
   /** The card's latest run: the highest review round, then the newest. */
   const lastRun = (card: number) =>
-    (runs() ?? []).filter((r) => r.card === card).sort((a, b) => (b.round ?? 0) - (a.round ?? 0) || b.started_at - a.started_at)[0];
+    (runs() ?? []).filter((r) => works(r, card)).sort((a, b) => (b.round ?? 0) - (a.round ?? 0) || b.started_at - a.started_at)[0];
   const [now, setNow] = createSignal(Date.now());
   const [selected, setSelected] = createSignal<string | null>(null);
   // The browser preview opens a sheet from the address (`?sheet=accounts`), to look at it without clicking.
@@ -1029,9 +1029,9 @@ export default function App() {
                       repo={path()}
                       card={(cards() ?? []).find((c) => c.id === card())}
                       run={lastRun(card())}
-                      runIds={(runs() ?? []).filter((r) => r.card === card()).sort((a, b) => (b.round ?? 0) - (a.round ?? 0) || b.started_at - a.started_at).map((r) => r.id)}
+                      runIds={(runs() ?? []).filter((r) => works(r, card())).sort((a, b) => (b.round ?? 0) - (a.round ?? 0) || b.started_at - a.started_at).map((r) => r.id)}
                       now={now()}
-                      integration={yard()?.integration ?? null}
+                      stages={yard()?.stages ?? []}
                       production={yard()?.production ?? null}
                       onBack={() => setTab("board")}
                       onOpenRun={openRun}
@@ -1090,7 +1090,7 @@ export default function App() {
                     deliveries={openDeliveries()}
                     concluding={concluding()}
                     busy={phase() !== "idle"}
-                    onDelivery={(r, move) => setSheet({ kind: "conclude", id: r.id, move })}
+                    onDelivery={(r, move, stage) => setSheet({ kind: "conclude", id: r.id, move, stage })}
                   />
                   <Switch>
                     <Match when={sheet()?.kind === "ship" && (sheet() as { lane: Lane; to: string })}>
@@ -1135,7 +1135,7 @@ export default function App() {
                     runs={runs() ?? []}
                     plan={plan()}
                     onOpen={(id) => {
-                      const live = (runs() ?? []).find((r) => r.card === id && isLive(r.state));
+                      const live = (runs() ?? []).find((r) => works(r, id) && isLive(r.state));
                       if (live) openRun(live.id);
                       else if ((cards() ?? []).find((c) => c.id === id)?.state === "review") openReview(id);
                       else setSheet({ kind: "card", id });
@@ -1203,7 +1203,7 @@ export default function App() {
                 card={card()}
                 yard={yard()}
                 now={now()}
-                runs={(runs() ?? []).filter((r) => r.card === card().id)}
+                runs={(runs() ?? []).filter((r) => works(r, card().id))}
                 onRun={(fresh) => void startRun(card().id, false, fresh)}
                 onOpenRun={(id) => {
                   setSheet(null);
@@ -1222,7 +1222,7 @@ export default function App() {
                 yard={yard()?.lanes ?? []}
                 base={yard()?.production ?? "main"}
                 production={yard()?.production ?? "main"}
-                integration={yard()?.integration ?? null}
+                stages={yard()?.stages ?? []}
                 selected={selected()}
                 deliveries={openDeliveries()}
                 onClose={() => setSheet(null)}
@@ -1239,11 +1239,12 @@ export default function App() {
               <ConcludeSheet
                 repo={path()}
                 deliveries={openDeliveries()}
-                stages={[yard()?.integration, yard()?.production ?? "main"].filter((x): x is string => !!x)}
+                stages={[...(yard()?.stages ?? []), yard()?.production ?? "main"]}
                 yard={yard()?.lanes ?? []}
                 selected={selected()}
                 id={(sheet() as { id?: string }).id}
                 move={(sheet() as { move?: DeliveryMove }).move}
+                stage={(sheet() as { stage?: string }).stage}
                 onClose={() => setSheet(null)}
                 onConclude={(c) => {
                   setSheet(null);

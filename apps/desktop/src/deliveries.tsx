@@ -11,12 +11,17 @@ import { ago, msg } from "./format";
 /** What a delivery's next move is, from where it stands in every repository. */
 export type DeliveryMove = "send" | "conclude" | "close";
 
-/** The next move: work not in integration yet is sent there; all of it there goes to production. */
+/** The first stage before production that lacks some of its work, or null. */
+export function sendStage(tr: DeliveryTrack): string | null {
+  return tr.stages.slice(0, -1).find((s) => lacksIn(tr, s)) ?? null;
+}
+
+const lacksIn = (tr: DeliveryTrack, stage: string) => tr.repos.some((r) => r.lanes > 0 || (r.missing.find(([s]) => s === stage)?.[1] ?? 0) > 0);
+
+/** The next move: work a stage lacks is sent there, stage by stage; in all of them, it goes to production. */
 export function nextMove(tr: DeliveryTrack): DeliveryMove {
-  const stages = tr.stages;
-  const lacks = (stage: string) => tr.repos.some((r) => r.lanes > 0 || (r.missing.find(([s]) => s === stage)?.[1] ?? 0) > 0);
-  if (stages.length > 1 && lacks(stages[0]!)) return "send";
-  return lacks(stages[stages.length - 1]!) ? "conclude" : "close";
+  if (sendStage(tr)) return "send";
+  return lacksIn(tr, tr.stages[tr.stages.length - 1]!) ? "conclude" : "close";
 }
 
 type Stop = { stage: string; state: "on" | "next" | "count" | "off"; fig: string; title: string };
@@ -33,7 +38,7 @@ function stops(r: RepoTrack, tr: DeliveryTrack, move: DeliveryMove): Stop[] {
     const n = r.missing.find(([x]) => x === s)?.[1] ?? 0;
     if (!r.exists) return { stage: s, state: "off", fig: "—", title: t("{branch} is not in {repo}", { branch: tr.branch, repo: r.name }) };
     if (n === 0 && r.lanes === 0) return { stage: s, state: "on", fig: "✓", title: t("{stage} has all of it", { stage: s }) };
-    const ours = i === first && ((move === "send" && i === 0) || (move === "conclude" && i === tr.stages.length - 1));
+    const ours = i === first && ((move === "send" && s === sendStage(tr)) || (move === "conclude" && i === tr.stages.length - 1));
     return { stage: s, state: ours ? "next" : "count", fig: n > 0 ? String(n) : "·", title: n > 0 ? plural(n, "{n} commit not in {stage}", "{n} commits not in {stage}", { stage: s }) : t("The lanes join first") };
   });
   return [own, ...rest];
@@ -98,7 +103,8 @@ export function DeliveryTracks(props: {
   busy: boolean;
   /** Changes when the branches may have moved (the yard was read again). */
   version: unknown;
-  onMove: (r: Report, move: DeliveryMove) => void;
+  /** `stage`: the one a "send" goes into. */
+  onMove: (r: Report, move: DeliveryMove, stage?: string) => void;
 }) {
   return (
     <section class="dtracks" aria-label={t("Open deliveries")}>
@@ -107,7 +113,7 @@ export function DeliveryTracks(props: {
   );
 }
 
-function DeliveryRow(props: { repo: string; report: Report; concluding: string | null; busy: boolean; version: unknown; onMove: (r: Report, move: DeliveryMove) => void }) {
+function DeliveryRow(props: { repo: string; report: Report; concluding: string | null; busy: boolean; version: unknown; onMove: (r: Report, move: DeliveryMove, stage?: string) => void }) {
   // The key changes only when one of its parts does: `concluding` is read off the agent sessions,
   // polled every 1.5 s while any agent works, and a fresh object each time restarted the read
   // before it could answer (it takes a couple of seconds on a big delivery), so it never showed.
@@ -119,10 +125,9 @@ function DeliveryRow(props: { repo: string; report: Report; concluding: string |
   const [track] = createResource(key, (k) => api.deliveryTrack(props.repo, k.id));
   const here = () => props.concluding === props.report.id;
   const sentNote = (tr: DeliveryTrack) => {
-    const first = tr.stages.length > 1 ? tr.stages[0]! : null;
-    const sent = first ? tr.sent.filter((s) => s.to === first) : [];
+    const sent = tr.sent.filter((s) => tr.stages.slice(0, -1).includes(s.to));
     if (!sent.length) return null;
-    return t("sent to {stage} {n}× · last {ago}", { stage: first!, n: sent.length, ago: ago(Date.now() - sent[sent.length - 1]!.at * 1000) });
+    return t("sent to {stage} {n}× · last {ago}", { stage: [...new Set(sent.map((s) => s.to))].join(", "), n: sent.length, ago: ago(Date.now() - sent[sent.length - 1]!.at * 1000) });
   };
   return (
     <div class="dtrack">
@@ -140,7 +145,7 @@ function DeliveryRow(props: { repo: string; report: Report; concluding: string |
         <Show when={track()}>
           {(tr) => {
             const move = () => nextMove(tr());
-            const stage0 = () => tr().stages[0]!;
+            const stage0 = () => sendStage(tr()) ?? tr().stages[0]!;
             const last = () => tr().stages[tr().stages.length - 1]!;
             const why = () => (props.busy ? t("Run all is going here: conclude once it is done") : "");
             return (
@@ -159,7 +164,7 @@ function DeliveryRow(props: { repo: string; report: Report; concluding: string |
                     data-next={move() === "send" ? "" : undefined}
                     disabled={props.busy || !!props.concluding}
                     title={why() || t("Merge what is pending into {branch} and send it to {stage} through the merge queue, in every repository. The delivery stays open: work more on it and send it again.", { branch: tr().branch, stage: stage0() })}
-                    onClick={() => props.onMove(props.report, "send")}
+                    onClick={() => props.onMove(props.report, "send", stage0())}
                   >
                     <Icon name="ship" small />
                     {t("Send to {stage}", { stage: stage0() })}

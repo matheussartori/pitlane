@@ -320,7 +320,8 @@ export function ReviewScreen(props: {
   card: Card | undefined;
   run: RunMeta | undefined;
   now: number;
-  integration: string | null;
+  /** The flow's stages before production. */
+  stages: string[];
   production: string | null;
   onBack: () => void;
   onChanged: () => void;
@@ -400,7 +401,7 @@ export function ReviewScreen(props: {
   /** Where approving ships the card: the branch its run was given, never a stage (dev, main). */
   const shipTo = () => {
     const to = props.card?.target;
-    return to && to !== props.card?.lane && to !== props.integration && to !== props.production ? to : null;
+    return to && to !== props.card?.lane && !props.stages.includes(to) && to !== props.production ? to : null;
   };
 
   async function act(action: "approve" | "changes" | "discard") {
@@ -692,7 +693,7 @@ export function ReviewScreen(props: {
                       class={advice().act === "approve" ? "btn btn-primary btn-lg" : "btn btn-lg"}
                       disabled={!!busy()}
                       aria-busy={busy() === "approve"}
-                      title={shipTo() ? t("Merges {lane} into {to}, the branch its run was given, and finishes the card", { lane: props.card?.lane ?? "", to: shipTo()! }) : t("Its run was given no target branch: the card is finished and its lane waits in Lanes. Nothing is merged into {stages}.", { stages: [props.integration, props.production].filter(Boolean).join(t(" or ")) })}
+                      title={shipTo() ? t("Merges {lane} into {to}, the branch its run was given, and finishes the card", { lane: props.card?.lane ?? "", to: shipTo()! }) : t("Its run was given no target branch: the card is finished and its lane waits in Lanes. Nothing is merged into {stages}.", { stages: [...props.stages, props.production].join(t(" or ")) })}
                       onClick={() => void act("approve")}
                     >
                       <Show when={busy() === "approve"} fallback={<Icon name="ship" small />}>

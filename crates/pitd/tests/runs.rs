@@ -20,6 +20,7 @@ use tempfile::TempDir;
 /// FAKE_MODE=linger hands off and then never leaves, whatever stdin does.
 /// FAKE_MODE=turns-once runs out of turns the first time in a worktree, then finishes.
 /// FAKE_MODE=partial hands off one stage of a larger card, with what is left.
+/// FAKE_MODE=group hands off three cards: 1 done, 2 done, 3 stuck. FAKE_MODE=crash dies midway.
 const FAKE: &str = r#"#!/bin/bash
 # An aside, a copy of a run's session: one question on stdin, one answer.
 if [[ " $* " == *" --fork-session "* ]]; then
@@ -63,6 +64,10 @@ while IFS= read -r line; do
       echo '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"duration_ms":100,"total_cost_usd":0.02,"usage":{"input_tokens":5,"output_tokens":7},"structured_output":{"status":"done","summary":"Did it.","questions":[{"text":"Also the studio?","options":["No","Yes"],"recommended":0}]}}'
     elif [ "$FAKE_MODE" = "partial" ]; then
       echo '{"type":"result","subtype":"success","is_error":false,"num_turns":3,"duration_ms":100,"total_cost_usd":0.01,"usage":{},"structured_output":{"status":"partial","summary":"Stage 1 of 3: measured.","left":["Stage 2: the walls","Stage 3: the props"]}}'
+    elif [ "$FAKE_MODE" = "group" ]; then
+      echo '{"type":"result","subtype":"success","is_error":false,"num_turns":3,"duration_ms":100,"total_cost_usd":0.03,"usage":{},"structured_output":{"status":"partial","summary":"Two of three.","cards":[{"card":1,"status":"done","summary":"Refused SVG."},{"card":2,"status":"done","summary":"Limited the size."},{"card":3,"status":"blocked","summary":"The codec is missing."}]}}'
+    elif [ "$FAKE_MODE" = "crash" ]; then
+      exit 1
     elif [ "$FAKE_MODE" = "check" ]; then
       echo '{"type":"result","subtype":"success","is_error":false,"num_turns":3,"duration_ms":100,"total_cost_usd":0.01,"usage":{},"structured_output":{"status":"partial","summary":"The safe, made again.","left":["The other props"],"check":{"text":"Is the safe good to build on?","options":["Go on","Redo it"],"recommended":0,"context":"See renders/safe.webp."}}}'
     elif [ "$FAKE_MODE" = "server" ]; then
@@ -2481,4 +2486,118 @@ async fn concluding_into_several_branches_takes_the_delivery_into_each() {
     assert_eq!(steps, vec![o("merge", "feat/x", "deliv"), o("check", "deliv", "dev"), o("ship", "deliv", "dev"), o("lane", "deliv", "qa")], "{tl:?}");
     let done = tl.iter().filter(|(_, e)| matches!(e, RunEvent::StepDone { state, .. } if state == "ok")).count();
     assert_eq!(done, 4, "every step went well: {tl:?}");
+}
+
+/// Three small cards waiting for Run all, and a lane for them to land in.
+fn three_waiting(fx: &Fx) -> Vec<u32> {
+    let origin = fx.home.parent().unwrap().join("origin.git");
+    if !origin.exists() {
+        git(fx.home.parent().unwrap(), &["init", "-q", "--bare", "-b", "main", origin.to_str().unwrap()]);
+        git(&fx.repo, &["remote", "add", "origin", origin.to_str().unwrap()]);
+        git(&fx.repo, &["push", "-q", "origin", "main"]);
+    }
+    git(&fx.repo, &["branch", "deliv", "main"]);
+    let r = Repo::open(&fx.repo, fx.home.parent().unwrap(), &fx.home).unwrap();
+    ["Refuse SVG", "Limit size", "Read AVIF"]
+        .iter()
+        .map(|t| {
+            let c = cards::add(&r, NewCard { title: (*t).into(), body: format!("Spec of {t}."), ..Default::default() }).unwrap();
+            cards::mark_analyzed(&r, c.id, vec![], vec![], None, false, Some(cards::Size::Small)).unwrap();
+            cards::update(&r, c.id, CardPatch { state: Some(CardState::Queued), ..Default::default() }).unwrap();
+            c.id
+        })
+        .collect()
+}
+
+fn together(beside: &[u32]) -> pitd::supervisor::StartOpts {
+    pitd::supervisor::StartOpts { autopilot: true, into: Some("deliv".into()), beside: beside.to_vec(), crowded: true, ..Default::default() }
+}
+
+async fn settles(fx: &Fx, id: u32, want: CardState) {
+    for _ in 0..400 {
+        if card_state(fx, id).0 == want {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("#{id} is {:?}, not {want:?}", card_state(fx, id));
+}
+
+/// Small cards share a session, a lane and a landing under Run all; each has its own outcome, and
+/// the one that got stuck holds none of the others.
+#[tokio::test(flavor = "multi_thread")]
+async fn small_cards_share_a_session_and_the_stuck_one_stays_behind_alone() {
+    let fx = fx();
+    let ids = three_waiting(&fx);
+    let s = fake_in(&fx, "group");
+    s.start_queue();
+    let m = s.start(fx.repo.clone(), ids[0], None, together(&ids)).unwrap();
+    assert_eq!(m.with, ids[1..], "the ones that fit came along");
+    let err = s.start(fx.repo.clone(), ids[1], None, Default::default()).unwrap_err();
+    assert!(format!("{err:#}").contains("already running"), "{err:#}");
+    let ended = wait_end(&s, &m.id).await;
+    let seen = fs::read_to_string(fx.home.join("runs").join(&m.id).join("briefing.md")).unwrap();
+    assert!(seen.contains("Spec of Refuse SVG.") && seen.contains("Spec of Limit size.") && seen.contains("Spec of Read AVIF."));
+    assert_eq!(seen.matches("When you finish, end with the handoff.").count(), 1);
+    settles(&fx, ids[0], CardState::Done).await;
+    settles(&fx, ids[1], CardState::Done).await;
+    let r = Repo::open(&fx.repo, fx.home.parent().unwrap(), &fx.home).unwrap();
+    let all: Vec<_> = ids.iter().map(|i| cards::get(&r, *i).unwrap()).collect();
+    assert_eq!(all[2].state, CardState::Blocked);
+    assert!(all.iter().all(|c| c.lane.as_deref() == Some(ended.branch.as_str()) && c.target.as_deref() == Some("deliv")));
+    assert!(all[1].notes.iter().any(|n| n.text.contains("Limited the size.")), "each card gets its own summary");
+    assert!(all[2].notes.iter().any(|n| n.text.contains("The codec is missing.")));
+    assert_eq!(s.list(None).unwrap().len(), 1, "one session did it all");
+}
+
+/// Stopped, all of them wait in the queue, and the first one's next run picks the session up with
+/// the others still in it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_session_stopped_goes_on_with_all_its_cards() {
+    let fx = fx();
+    let ids = three_waiting(&fx);
+    let s = fake_in(&fx, "slow");
+    let m = s.start(fx.repo.clone(), ids[0], None, together(&ids)).unwrap();
+    for id in &ids {
+        settles(&fx, *id, CardState::Running).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    s.stop(&m.id).unwrap();
+    assert_eq!(wait_end(&s, &m.id).await.state, RunState::Stopped);
+    let r = Repo::open(&fx.repo, fx.home.parent().unwrap(), &fx.home).unwrap();
+    let paused: Vec<_> = ids.iter().map(|i| cards::get(&r, *i).unwrap()).map(|c| (c.state, c.paused)).collect();
+    assert_eq!(paused, [(CardState::Queued, Some(m.id.clone())), (CardState::Queued, None), (CardState::Queued, None)]);
+    let again = s.start(fx.repo.clone(), ids[0], Some(m.id.clone()), pitd::supervisor::StartOpts { handoff_from: Some(m.id.clone()), autopilot: true, ..Default::default() }).unwrap();
+    assert_eq!(again.with, ids[1..]);
+    s.stop(&again.id).unwrap();
+    wait_end(&s, &again.id).await;
+}
+
+/// A shared session that dies blocks only its first card: the others go back to the queue.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_session_that_fails_gives_the_others_back() {
+    let fx = fx();
+    let ids = three_waiting(&fx);
+    let s = fake_in(&fx, "crash");
+    let m = s.start(fx.repo.clone(), ids[0], None, together(&ids)).unwrap();
+    assert_eq!(wait_end(&s, &m.id).await.state, RunState::Failed);
+    let states: Vec<_> = ids.iter().map(|i| card_state(&fx, *i).0).collect();
+    assert_eq!(states, [CardState::Blocked, CardState::Queued, CardState::Queued]);
+    assert!(s.get(&m.id).unwrap().pid.is_some() || fx.home.join("runs").join(&m.id).join("briefing.md").exists(), "its agent did start");
+}
+
+/// The judge's changes go back to the same session, with every card that is still in it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_session_takes_its_fix_round_with_all_its_cards() {
+    let judge = r#"{"verdict":"changes","summary":"No.","findings":[{"severity":"major","text":"Broken."}]}"#;
+    let (fx, s, _) = judged(judge, 1);
+    let ids = three_waiting(&fx);
+    s.start_queue();
+    s.start(fx.repo.clone(), ids[0], None, together(&ids)).unwrap();
+    for id in &ids {
+        settles(&fx, *id, CardState::Done).await;
+    }
+    let runs = s.list(None).unwrap();
+    assert_eq!(runs.len(), 2, "one session and one round, for three cards");
+    assert!(runs.iter().all(|m| m.with == ids[1..]));
 }

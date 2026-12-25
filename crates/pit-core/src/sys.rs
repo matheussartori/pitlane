@@ -295,3 +295,19 @@ mod imp {
         Ok(s)
     }
 }
+/// Clones folder `src` as `dst` (which must not exist) copy-on-write, in one system call. False
+/// when the system or the disk cannot; nothing is left behind then.
+#[cfg(target_os = "macos")]
+pub fn clone_dir(src: &std::path::Path, dst: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt as _;
+    let c = |p: &std::path::Path| std::ffi::CString::new(p.as_os_str().as_bytes()).ok();
+    let (Some(from), Some(to)) = (c(src), c(dst)) else { return false };
+    // SAFETY: two NUL-terminated paths that outlive the call, and no flags.
+    unsafe { libc::clonefile(from.as_ptr(), to.as_ptr(), 0) == 0 }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn clone_dir(_: &std::path::Path, _: &std::path::Path) -> bool {
+    false
+}
+

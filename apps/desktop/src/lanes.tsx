@@ -6,7 +6,7 @@ import { DeliveryTracks, type DeliveryMove } from "./deliveries";
 import { isLive, isOpenJob, isStandingStop, type Lane, type Report, type RunMeta, type ShipJob, type Yard } from "./api";
 import { ago, clock, elapsed } from "./format";
 import { Icon } from "./icons";
-import { group, groupOrder, groupTitle, laneView, next, pad2, shipTarget, syncView, track, worktreeName, type Group } from "./lane";
+import { group, groupOrder, groupTitle, laneView, next, pad2, shipTarget, stageNames, syncView, track, worktreeName, type Group } from "./lane";
 import { ErrorLine, Spinner } from "./ui";
 import { Grip, TOWER_W } from "./layout";
 import { lang, plural, t, tx } from "./i18n";
@@ -45,7 +45,7 @@ interface LanesProps {
   /** Run all works here: nothing is sent or concluded meanwhile. */
   busy: boolean;
   /** Send a delivery to dev, or conclude it. */
-  onDelivery: (r: Report, move: DeliveryMove) => void;
+  onDelivery: (r: Report, move: DeliveryMove, stage?: string) => void;
 }
 
 export function LanesView(props: LanesProps) {
@@ -203,11 +203,11 @@ export function LanesView(props: LanesProps) {
         {(y) => (
           <section class="strays" aria-labelledby="strays-title">
             <h2 id="strays-title" class="group-head">
-              <span class="group-title">{t("Only in {integ}", { integ: y().integration ?? "" })}</span>
+              <span class="group-title">{t("Only in {integ}", { integ: stageNames(y()) })}</span>
               <span class="count">{y().only_in_integration.length}</span>
             </h2>
             <p class="strays-note">
-              {t("Committed straight to {integ}, outside any lane, so the flow never carries them to {production}.", { integ: y().integration ?? "", production: y().production })}
+              {t("Committed straight to {integ}, outside any lane, so the flow never carries them to {production}.", { integ: stageNames(y()), production: y().production })}
             </p>
             <ul class="commit-list">
               <For each={y().only_in_integration}>

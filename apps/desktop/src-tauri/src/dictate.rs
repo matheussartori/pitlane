@@ -229,7 +229,9 @@ fn vocabulary(path: Option<&str>) -> String {
     }
     let flow = &r.flow.flow;
     add(flow.production.clone());
-    add(flow.integration.clone());
+    for s in flow.stages() {
+        add(s.to_owned());
+    }
     for b in r.git.lines(&["for-each-ref", "--count=12", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"]).unwrap_or_default() {
         add(b);
     }

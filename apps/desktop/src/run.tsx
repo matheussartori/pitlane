@@ -5,7 +5,7 @@ import { holdTimeline, timelineOf } from "./store/timelines";
 import { kindLabel } from "./store/agents";
 import { AgentConsole } from "./console";
 import { LaneTrack } from "./track";
-import { noteBy, runStateView } from "./cards";
+import { noteBy, runStateView, cardNumbers } from "./cards";
 import { Counts, DiffViewer, parsePatch, statusLetter, statusWord, type ChangedFile } from "./diffview";
 import { Prose } from "./prose";
 import { Icon } from "./icons";
@@ -166,7 +166,7 @@ export function RunScreen(props: {
               <Icon name="chev" small />
             </button>
             <h1 class="title">
-              #{m().card} {m().card_title}
+              {cardNumbers(m())} {m().card_title}
             </h1>
             <Show
               when={m().waiting.length > 0}

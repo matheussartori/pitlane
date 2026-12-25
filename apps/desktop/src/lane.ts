@@ -16,7 +16,7 @@ interface LaneView {
 }
 
 export function laneView(lane: Lane, yard: Yard): LaneView {
-  const integ = yard.integration ?? "integration";
+  const integ = stageNames(yard);
   switch (lane.status) {
     case "contaminated":
       return {
@@ -93,13 +93,22 @@ export function syncView(lane: Lane, now: number): SyncView {
   return v;
 }
 
+/** The stages before production, in words: "dev", "dev, pre-prod". */
+export const stageNames = (y: Pick<Yard, "stages">): string => y.stages.join(", ") || "integration";
+
+/** The first stage it is not in yet, else production. */
+const nextStage = (l: Lane, y: Yard): string => y.stages.find((s) => !l.in_stages.some((x) => x.name === s)) ?? y.production;
+
+/** The furthest stage before production it is in, or null. */
+export const furthestStage = (l: Lane): string | null => l.in_stages[l.in_stages.length - 1]?.name ?? null;
+
 /** The stage `Ship` would move this lane to, or null when shipping makes no sense now. */
 export function shipTarget(lane: Lane, yard: Yard): string | null {
   if (lane.status === "needs-production") return yard.production;
   if (!lane.local || lane.status !== "in-progress" || lane.ahead === 0) return null;
   // Behind or diverged: pull first, shipping now would leave the remote's commits out.
   if (lane.sync.kind === "behind" || lane.sync.kind === "diverged") return null;
-  return yard.integration ?? yard.production;
+  return nextStage(lane, yard);
 }
 
 export function worktreeName(lane: Lane): string | null {
@@ -145,7 +154,7 @@ interface TrackNode {
   title: string;
 }
 
-/** The lane's place on local → remote → integration → production. */
+/** The lane's place on local → remote → each stage → production. */
 export function track(l: Lane, y: Yard, now: number): TrackNode[] {
   const s = syncView(l, now);
   const atRisk = l.unpushed > 0 && !l.in_production;
@@ -188,16 +197,17 @@ export function track(l: Lane, y: Yard, now: number): TrackNode[] {
     },
     remote,
   ];
-  if (y.integration) {
+  for (const stage of y.stages) {
     const contaminated = l.integration_commits.length > 0;
+    const how = l.in_stages.find((s) => s.name === stage)?.landed;
     nodes.push({
-      stage: y.integration,
-      state: contaminated ? "fail" : l.in_integration ? "on" : "off",
+      stage,
+      state: contaminated ? "fail" : how ? "on" : "off",
       title: contaminated
-        ? t("Carries commits that exist only in {integ}: {commits}.", { integ: y.integration, commits: l.integration_commits.join(", ") })
-        : l.in_integration
-          ? t("In {stage}, {how}.", { stage: y.integration, how: t(landedLabel[l.in_integration]) }) + " " + t(landedProof[l.in_integration])
-          : t("Not in {stage}.", { stage: y.integration }),
+        ? t("Carries commits that exist only in {integ}: {commits}.", { integ: stageNames(y), commits: l.integration_commits.join(", ") })
+        : how
+          ? t("In {stage}, {how}.", { stage, how: t(landedLabel[how]) }) + " " + t(landedProof[how])
+          : t("Not in {stage}.", { stage }),
     });
   }
   nodes.push({
@@ -206,7 +216,7 @@ export function track(l: Lane, y: Yard, now: number): TrackNode[] {
     title: l.in_production
       ? t("In {stage}, {how}.", { stage: y.production, how: t(landedLabel[l.in_production]) }) + " " + t(landedProof[l.in_production])
       : l.status === "needs-production"
-        ? t("Tested in {integ}; ready for {production}.", { integ: y.integration ?? "", production: y.production })
+        ? t("Tested in {integ}; ready for {production}.", { integ: stageNames(y), production: y.production })
         : t("Not in {stage}.", { stage: y.production }),
   });
   return nodes;
@@ -220,7 +230,7 @@ interface Next {
 }
 
 export function next(l: Lane, y: Yard): Next | null {
-  const integ = y.integration ?? "integration";
+  const integ = stageNames(y);
   if (l.integration_commits.length > 0)
     return { text: plural(l.integration_commits.length, "Carries {n} {integ} commit; rebuild from {production}", "Carries {n} {integ} commits; rebuild from {production}", { integ, production: y.production }), tone: "failed" };
   if (l.sync.kind === "diverged") return { text: t("Diverged from the remote"), tone: "failed" };

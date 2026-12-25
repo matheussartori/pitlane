@@ -487,14 +487,14 @@ function Agents(props: { repo: string | null; repoName: string }) {
                   <input id="f-rounds" class="input input-mono set-input set-num" inputmode="numeric" value={fl().verify.max_rounds} onChange={(e) => void set("verify", "max_rounds", num(e.currentTarget.value, fl().verify.max_rounds))} />
                 </Row>
               </Group>
-              <Group title="Branches" note="Where new branches start and where work goes. Change these in flow.toml itself: they shape every lane.">
+              <Group title="Branches" note="Where new branches start and where work goes. Production always exists; the stages before it are up to each repository.">
                 <Row label="New branches start from">
                   <span class="set-value">
                     {fl().flow.remote}/{fl().flow.base}
                   </span>
                 </Row>
-                <Row label="Tried in">
-                  <span class="set-value">{fl().flow.integration || t("no integration stage")}</span>
+                <Row label="Stages before production" help="Branches that also receive the work, in this order (dev, pre-prod). None: it goes straight to production. One that is not in this repository is ignored." for="f-stage">
+                  <Stages value={fl().flow.integration} production={fl().flow.production} branches={ok(flow)?.branches ?? []} onChange={(v) => void set("flow", "integration", v)} />
                 </Row>
                 <Row label="Production">
                   <span class="set-value">{fl().flow.production}</span>
@@ -505,6 +505,53 @@ function Agents(props: { repo: string | null; repoName: string }) {
         </Show>
       </Show>
     </>
+  );
+}
+
+/** The branches work goes through before production, in order: each removed or moved up, others added from the repository's own. */
+function Stages(props: { value: string[]; production: string; branches: string[]; onChange: (v: string[]) => void }) {
+  const others = () => props.branches.filter((b) => b !== props.production && !props.value.includes(b));
+  const up = (i: number) => {
+    const v = [...props.value];
+    [v[i - 1], v[i]] = [v[i]!, v[i - 1]!];
+    props.onChange(v);
+  };
+  return (
+    <div class="set-stages">
+      <For each={props.value}>
+        {(b, i) => (
+          <span class="set-stage" data-missing={props.branches.includes(b) ? undefined : ""}>
+            <span class="set-value">{b}</span>
+            <Show when={!props.branches.includes(b)}>
+              <span class="set-stage-note">{t("not in this repository")}</span>
+            </Show>
+            <Show when={i() > 0}>
+              <button type="button" class="link-btn" aria-label={t("Move {branch} earlier", { branch: b })} onClick={() => up(i())}>
+                {t("Move up")}
+              </button>
+            </Show>
+            <button type="button" class="link-btn" aria-label={t("Remove {branch}", { branch: b })} onClick={() => props.onChange(props.value.filter((x) => x !== b))}>
+              {t("Remove")}
+            </button>
+          </span>
+        )}
+      </For>
+      <Show when={others().length > 0} fallback={<Show when={props.value.length === 0}><span class="set-value">{t("None: straight to production")}</span></Show>}>
+        <select
+          id="f-stage"
+          class="select input-mono set-input"
+          value=""
+          onChange={(e) => {
+            const b = e.currentTarget.value;
+            e.currentTarget.value = "";
+            if (b) props.onChange([...props.value, b]);
+          }}
+        >
+          <option value="">{props.value.length ? t("Add a branch…") : t("None: straight to production. Add a branch…")}</option>
+          <For each={others()}>{(b) => <option value={b}>{b}</option>}</For>
+        </select>
+      </Show>
+    </div>
   );
 }
 

@@ -9,7 +9,7 @@
 // repository with nothing ready lends its share to the others.
 import { createEffect, createMemo, createSignal, on, type Accessor, type Setter } from "solid-js";
 import { NEEDS_API_KEY, api, isLive, type Card, type Plan, type RunMeta, type ShipJob, isOpenJob } from "./api";
-import { holdNote, onItsWay, openQuestions } from "./cards";
+import { holdNote, onItsWay, openQuestions, cardsOf, works } from "./cards";
 import { setAgentsWatch } from "./store/agents";
 import { toast, type Toast } from "./ui";
 import { plural, t } from "./i18n";
@@ -129,7 +129,7 @@ export function createRunAll(shell: Shell) {
   // in board order, without the ones running now.
   const queue = createMemo(() => queueOf(cards() ?? [], runs() ?? []));
   function queueOf(all: Card[], rs: RunMeta[]) {
-    const live = new Set(rs.filter((r) => isLive(r.state)).map((r) => r.card));
+    const live = new Set(rs.filter((r) => isLive(r.state)).flatMap(cardsOf));
     return all.filter((c) => c.state === "queued" && !live.has(c.id)).map((c) => c.id);
   }
 
@@ -487,9 +487,9 @@ export function createRunAll(shell: Shell) {
       await read(b, false);
       if (!alive(b, token)) return;
       const all = b.cards;
-      const liveCards = b.runs.filter((r) => isLive(r.state)).map((r) => r.card);
+      const liveCards = b.runs.filter((r) => isLive(r.state)).flatMap(cardsOf);
       const live = (id: number) => liveCards.includes(id);
-      const lastHere = (id: number) => b.runs.filter((r) => r.card === id && r.started_at >= b.start).sort((x, y) => y.started_at - x.started_at)[0];
+      const lastHere = (id: number) => b.runs.filter((r) => works(r, id) && r.started_at >= b.start).sort((x, y) => y.started_at - x.started_at)[0];
       /** You stopped its run in this batch: it waits in Queued for the next Start. */
       const stoppedHere = (id: number) => lastHere(id)?.state === "stopped";
       const queueNow = () => queueOf(b.cards, b.runs);
@@ -512,6 +512,8 @@ export function createRunAll(shell: Shell) {
         return (c.questions ?? []).every((x) => x.answer != null);
       });
       const started: number[] = [];
+      // Sessions, not cards: cards that fit together share one (the daemon picks them).
+      let sessions = 0;
       // How many agents this Mac takes now (the setting, lowered while it is loaded), shared by
       // every repository working; and how many work now, in all of them.
       const total = await api.capacity().then((c) => c.agents, () => 3);
@@ -520,12 +522,13 @@ export function createRunAll(shell: Shell) {
       if (!alive(b, token)) return;
       const share = shareOf(b, total);
       const others = () => workingBatches().filter((x) => x !== b && x.hungry);
-      const mine = () => busy.filter((id) => b.runs.some((r) => r.card === id && isLive(r.state) && r.kind !== "analysis" && r.kind !== "judge" && r.kind !== "aside")).length + started.length;
+      const mine = () => busy.filter((id) => b.runs.some((r) => r.card === id && isLive(r.state) && r.kind !== "analysis" && r.kind !== "judge" && r.kind !== "aside")).length + sessions;
       let wanting = false;
       for (const [i, id] of ready.entries()) {
         if (!alive(b, token)) return;
+        if (started.includes(id)) continue;
         // The Mac is full, or this repository has its share and another one waits for room.
-        if (before + started.length >= total || mine() >= total) {
+        if (before + sessions >= total || mine() >= total) {
           wanting = mine() < share;
           break;
         }
@@ -536,12 +539,17 @@ export function createRunAll(shell: Shell) {
         if (direct && busy.some((x) => queueNow().includes(x) || all.find((c) => c.id === x)?.target === into)) break;
         if (holdNote(id, all, busy, moving)) continue;
         try {
-          const m = await api.runStart(b.path, id, allowApiKeyFor.includes(id), into, direct, b.choice.instructions || null, true);
+          const waiting = ready.filter((x) => x !== id && !started.includes(x));
+          const free = Math.min(total - before - sessions, share - mine());
+          const crowded = waiting.filter((x) => !holdNote(x, all, busy, moving)).length + 1 > free;
+          const m = await api.runStart(b.path, id, allowApiKeyFor.includes(id), into, direct, b.choice.instructions || null, true, false, waiting, crowded);
+          const took = cardsOf(m);
+          sessions += 1;
           void api.runFollow(m.id, 0).catch(() => {});
           // Taken again in this batch: its run closed one stage of a larger card, or it was freed.
-          if (lastHere(id)) b.again.set(id, (b.again.get(id) ?? 0) + 1);
-          started.push(id);
-          busy.push(id);
+          for (const x of took) if (lastHere(x)) b.again.set(x, (b.again.get(x) ?? 0) + 1);
+          started.push(...took);
+          busy.push(...took);
         } catch (e) {
           const text = msg(e);
           if (text.startsWith(NEEDS_API_KEY)) {
@@ -580,7 +588,7 @@ export function createRunAll(shell: Shell) {
         // then, a card that was landing went to Blocked as "did not land".
         await read(b, true);
         if (!alive(b, token)) return;
-        const ended = Math.max(0, ...b.runs.filter((r) => b.ids().includes(r.card)).map((r) => r.ended_at ?? 0));
+        const ended = Math.max(0, ...b.runs.filter((r) => cardsOf(r).some((c) => b.ids().includes(c))).map((r) => r.ended_at ?? 0));
         if (!idle() || Date.now() / 1000 - ended < SETTLE) return; // the next pass looks again
         const now = b.cards;
         const why = (id: number): string | null => {

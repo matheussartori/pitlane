@@ -15,14 +15,16 @@ pub const KEEP_DAYS: u64 = 30;
 pub fn expired(all: &[RunMeta], now: u64, referenced: &dyn Fn(&str) -> bool) -> Vec<String> {
     let mut latest: HashMap<(&std::path::Path, u32), &RunMeta> = HashMap::new();
     for m in all.iter().filter(|m| m.kind == SessionKind::Run) {
-        let slot = latest.entry((m.repo.as_path(), m.card)).or_insert(m);
-        if (m.started_at, m.round) > (slot.started_at, slot.round) {
-            *slot = m;
+        for card in m.cards() {
+            let slot = latest.entry((m.repo.as_path(), card)).or_insert(m);
+            if (m.started_at, m.round) > (slot.started_at, slot.round) {
+                *slot = m;
+            }
         }
     }
     all.iter()
         .filter(|m| m.ended_at.is_some_and(|end| now.saturating_sub(end) > KEEP_DAYS * 86_400))
-        .filter(|m| m.kind != SessionKind::Run || latest.get(&(m.repo.as_path(), m.card)).is_none_or(|l| l.id != m.id))
+        .filter(|m| m.kind != SessionKind::Run || m.cards().all(|c| latest.get(&(m.repo.as_path(), c)).is_none_or(|l| l.id != m.id)))
         .filter(|m| !referenced(&m.id))
         .map(|m| m.id.clone())
         .collect()

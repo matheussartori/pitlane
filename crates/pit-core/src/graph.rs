@@ -17,7 +17,10 @@ use crate::lanes::{self, Lane, Status, Sync, YardOptions};
 pub struct At {
     /// Commits not in production.
     pub ahead: usize,
+    /// In every stage before production.
     pub in_integration: bool,
+    /// The stages before production it is in.
+    pub stages: Vec<String>,
     pub in_production: bool,
     pub local: bool,
     /// On the remote.
@@ -36,6 +39,7 @@ impl From<&Lane> for At {
         Self {
             ahead: l.ahead,
             in_integration: l.in_integration.is_some(),
+            stages: l.in_stages.iter().map(|s| s.name.clone()).collect(),
             in_production: l.in_production.is_some(),
             local: l.local,
             remote: !matches!(l.sync, Sync::LocalOnly | Sync::Gone),
@@ -79,7 +83,8 @@ pub struct DeliveryNode {
 #[derive(Debug, Clone, Serialize)]
 pub struct Graph {
     pub production: String,
-    pub integration: Option<String>,
+    /// Every stage before production, in order.
+    pub stages: Vec<String>,
     /// The project's repositories, this one first.
     pub repos: Vec<String>,
     /// Open deliveries first, newest first, then the last concluded ones.
@@ -147,7 +152,7 @@ pub fn project(repo: &Repo, pitlane_home: &Path, fetch: bool) -> Result<Graph> {
     loose.sort_by_key(|n| n.at.iter().flatten().map(|a| a.idle_days).min().unwrap_or(u64::MAX));
     Ok(Graph {
         production: repo.flow.flow.production.clone(),
-        integration: repo.flow.flow.integration().map(str::to_owned),
+        stages: repo.flow.flow.stages().map(str::to_owned).collect(),
         repos: repos.iter().map(|r| r.name.clone()).collect(),
         deliveries: out,
         loose,

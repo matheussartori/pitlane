@@ -122,7 +122,7 @@ impl Supervisor {
         cards::get(&r, card)?;
         let run = self.live()
             .values()
-            .filter(|l| l.meta.kind == SessionKind::Run && l.meta.repo == r.root && l.meta.card == card && l.stdin.is_open() && !l.stop_requested)
+            .filter(|l| l.meta.kind == SessionKind::Run && l.meta.repo == r.root && l.meta.works(card) && l.stdin.is_open() && !l.stop_requested)
             .max_by_key(|l| l.meta.started_at)
             .map(|l| l.meta.id.clone());
         let from = if assistant.is_some() { "the Board assistant" } else { "Pitlane's board tools" };
@@ -145,16 +145,16 @@ impl Supervisor {
             bail!("say what to tell the other card's agent");
         }
         let text: String = text.chars().take(2000).collect();
-        let sender = self.live().get(from).filter(|l| l.meta.kind == SessionKind::Run).map(|l| (l.meta.repo.clone(), l.meta.card, l.meta.card_title.clone()));
-        let Some((repo, mine, title)) = sender else { bail!("only a card's live run tells another card's agent") };
-        if mine == card {
+        let sender = self.live().get(from).filter(|l| l.meta.kind == SessionKind::Run).map(|l| (l.meta.repo.clone(), l.meta.card, l.meta.card_title.clone(), l.meta.works(card)));
+        let Some((repo, mine, title, own)) = sender else { bail!("only a card's live run tells another card's agent") };
+        if own {
             bail!("that is your own card: use the note tool");
         }
         let r = self.repo(&repo)?;
         cards::get(&r, card)?;
         let run = self.live()
             .values()
-            .filter(|l| l.meta.kind == SessionKind::Run && l.meta.repo == r.root && l.meta.card == card && l.stdin.is_open() && !l.stop_requested)
+            .filter(|l| l.meta.kind == SessionKind::Run && l.meta.repo == r.root && l.meta.works(card) && l.stdin.is_open() && !l.stop_requested)
             .max_by_key(|l| l.meta.started_at)
             .map(|l| l.meta.id.clone());
         let said = format!(

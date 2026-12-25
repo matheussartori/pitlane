@@ -208,13 +208,28 @@ pub(crate) struct FlowOut {
     exists: bool,
     path: PathBuf,
     flow: pit_core::flow::FlowFile,
+    /// The branches it has, here or on the remote: what a stage can be.
+    branches: Vec<String>,
 }
 
 #[tauri::command]
 pub(crate) async fn flow_get(root: String) -> CmdResult<FlowOut> {
     blocking(move || {
         let r = Path::new(&root);
-        Ok(FlowOut { exists: r.join(pit_core::flow::FLOW_PATH).exists(), path: r.join(pit_core::flow::FLOW_PATH), flow: pit_core::flow::FlowFile::load(r)? })
+        let flow = pit_core::flow::FlowFile::load(r)?;
+        let git = pit_core::git::Git::new(r);
+        let remote = format!("refs/remotes/{}/", flow.flow.remote);
+        let mut branches: Vec<String> = git
+            .lines(&["for-each-ref", "--format=%(refname)", "refs/heads", &remote])
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|l| l.strip_prefix("refs/heads/").or_else(|| l.strip_prefix(remote.as_str())))
+            .filter(|b| *b != "HEAD")
+            .map(str::to_owned)
+            .collect();
+        branches.sort();
+        branches.dedup();
+        Ok(FlowOut { exists: r.join(pit_core::flow::FLOW_PATH).exists(), path: r.join(pit_core::flow::FLOW_PATH), flow, branches })
     })
     .await
 }

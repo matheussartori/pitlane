@@ -2,6 +2,7 @@
   "repo": "demo",
   "production": "main",
   "integration": "dev",
+  "stages": ["dev"],
   "fetched": false,
   "github": false,
   "lanes": [
@@ -23,6 +24,7 @@
       "ahead": 1,
       "worktree": null,
       "in_integration": null,
+      "in_stages": [],
       "in_production": null,
       "integration_commits": [],
       "idle_days": 23,
@@ -51,6 +53,7 @@
         "is_current": false
       },
       "in_integration": null,
+      "in_stages": [],
       "in_production": null,
       "integration_commits": [],
       "idle_days": 0,
@@ -79,6 +82,7 @@
         "is_current": false
       },
       "in_integration": "ancestor",
+      "in_stages": [{ "name": "dev", "landed": "ancestor" }],
       "in_production": null,
       "integration_commits": [],
       "idle_days": 0,
@@ -103,6 +107,7 @@
       "ahead": 1,
       "worktree": null,
       "in_integration": null,
+      "in_stages": [],
       "in_production": null,
       "integration_commits": [],
       "idle_days": 0,
@@ -126,6 +131,7 @@
       "ahead": 7,
       "worktree": null,
       "in_integration": null,
+      "in_stages": [],
       "in_production": null,
       "integration_commits": [
         "9dad17a2",
@@ -157,6 +163,7 @@
         "is_current": false
       },
       "in_integration": "ancestor",
+      "in_stages": [{ "name": "dev", "landed": "ancestor" }],
       "in_production": "merge-tree",
       "integration_commits": [],
       "idle_days": 0,
@@ -180,6 +187,7 @@
       "ahead": 1,
       "worktree": null,
       "in_integration": null,
+      "in_stages": [],
       "in_production": null,
       "integration_commits": [],
       "idle_days": 0,
@@ -203,6 +211,7 @@
       "ahead": 0,
       "worktree": null,
       "in_integration": null,
+      "in_stages": [],
       "in_production": null,
       "integration_commits": [],
       "idle_days": 0,
@@ -226,6 +235,7 @@
       "ahead": 0,
       "worktree": null,
       "in_integration": null,
+      "in_stages": [],
       "in_production": "ancestor",
       "integration_commits": [],
       "idle_days": 0,
@@ -255,6 +265,7 @@
         "is_current": false
       },
       "in_integration": null,
+      "in_stages": [],
       "in_production": null,
       "integration_commits": [],
       "idle_days": 0,

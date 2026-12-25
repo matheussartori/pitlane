@@ -135,21 +135,23 @@ impl Supervisor {
         }
     }
 
-    /// Production goes into integration in every repository of the project (main into dev), so
-    /// both match again; one step per repository.
+    /// Production goes into every stage before it, in every repository of the project (main into
+    /// dev), so they match again; one step per repository and stage.
     async fn sync_stages(&self, steps: &Steps<'_>, r: &Repo) {
         use pit_core::actions::StageSync;
-        let (prod, integ) = (r.flow.flow.production.clone(), r.flow.flow.integration.clone());
+        let prod = r.flow.flow.production.clone();
         for rr in pit_core::delivery::project(r) {
-            let st = steps.begin("sync", &format!("{} {prod}", rr.name), &integ, None);
-            let name = rr.name.clone();
-            match tokio::task::spawn_blocking(move || pit_core::actions::sync_stages(&rr)).await {
-                Ok(Ok(StageSync::Merged { sha })) => steps.end(&st, "ok", sha.chars().take(9).collect::<String>()),
-                Ok(Ok(StageSync::Already)) => steps.end(&st, "ok", format!("{integ} has all of {prod} already")),
-                Ok(Ok(StageSync::NoStage)) => steps.end(&st, "ok", format!("{name} has no {integ} on the remote")),
-                Ok(Ok(StageSync::Conflict { files })) => steps.end(&st, "fail", format!("{prod} conflicts with {integ} in {}: merge it by hand", files.join(", "))),
-                Ok(Err(e)) => steps.end(&st, "fail", format!("{e:#}")),
-                Err(e) => steps.end(&st, "fail", e.to_string()),
+            for integ in r.flow.flow.stages().map(str::to_owned) {
+                let st = steps.begin("sync", &format!("{} {prod}", rr.name), &integ, None);
+                let (rr, name, stage) = (rr.clone(), rr.name.clone(), integ.clone());
+                match tokio::task::spawn_blocking(move || pit_core::actions::sync_stage(&rr, &stage)).await {
+                    Ok(Ok(StageSync::Merged { sha })) => steps.end(&st, "ok", sha.chars().take(9).collect::<String>()),
+                    Ok(Ok(StageSync::Already)) => steps.end(&st, "ok", format!("{integ} has all of {prod} already")),
+                    Ok(Ok(StageSync::NoStage)) => steps.end(&st, "ok", format!("{name} has no {integ} on the remote")),
+                    Ok(Ok(StageSync::Conflict { files })) => steps.end(&st, "fail", format!("{prod} conflicts with {integ} in {}: merge it by hand", files.join(", "))),
+                    Ok(Err(e)) => steps.end(&st, "fail", format!("{e:#}")),
+                    Err(e) => steps.end(&st, "fail", e.to_string()),
+                }
             }
         }
     }
@@ -868,7 +870,7 @@ impl Supervisor {
         let Ok(r) = self.repo(root) else { return false };
         let Ok((all, _)) = cards::list(&r) else { return false };
         let ids: Vec<u32> = all.iter().filter(|c| c.lane.as_deref() == Some(branch)).map(|c| c.id).collect();
-        self.live().values().any(|l| l.meta.repo == root && matches!(l.meta.kind, SessionKind::Run | SessionKind::Judge) && ids.contains(&l.meta.card))
+        self.live().values().any(|l| l.meta.repo == root && matches!(l.meta.kind, SessionKind::Run | SessionKind::Judge) && l.meta.cards().any(|c| ids.contains(&c)))
     }
 
     /// `branch` got into `target` outside the queue: its card is Landed, and a job of it that

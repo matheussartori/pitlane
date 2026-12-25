@@ -100,11 +100,11 @@ pub fn ship(repo_path: &Path, home: &Path, pitlane_home: &Path, branch: &str, ta
     }
 }
 
-/// Whether all of `branch` is already in production or integration (locally known refs).
+/// Whether all of `branch` is already in production or a stage before it (locally known refs).
 fn in_a_stage(repo: &Repo, branch: &str) -> Result<bool> {
     let Some(sha) = repo.git.rev_parse(&format!("refs/heads/{branch}"))? else { anyhow::bail!("no local branch {branch}") };
     let flow = &repo.flow.flow;
-    for stage in std::iter::once(flow.production.as_str()).chain(flow.integration()) {
+    for stage in std::iter::once(flow.production.as_str()).chain(flow.stages()) {
         let Some(t) = crate::lanes::Target::resolve(repo, stage)? else { continue };
         if crate::lanes::landed(&repo.git, branch, &sha, &t, None)?.is_some() {
             return Ok(true);

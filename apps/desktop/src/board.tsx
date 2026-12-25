@@ -1,7 +1,7 @@
 // Board: cards grouped by who acts next. A card linked to a lane carries that lane's track.
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js";
 import { api, isLive, type Card, type Plan, type RunMeta, type Verification, type Yard } from "./api";
-import { columnEmpty, columnIcon, columnTitle, columns, holdNote, latestRun, movesFor, onItsWay, place, reviewSummary, unblockActions, type Column, type Move } from "./cards";
+import { columnEmpty, columnIcon, columnTitle, columns, holdNote, latestRun, movesFor, onItsWay, place, reviewSummary, unblockActions, type Column, type Move, works, cardsOf } from "./cards";
 import { Icon } from "./icons";
 import { Dictate } from "./dictate";
 import { attachImages, imagesIn } from "./images";
@@ -199,7 +199,7 @@ export function BoardView(props: {
   /** Every card the working batch took (started ones too). */
   batch?: number[];
 }) {
-  const liveRun = (id: number) => props.runs.find((r) => r.card === id && isLive(r.state));
+  const liveRun = (id: number) => props.runs.find((r) => works(r, id) && isLive(r.state));
   // The order you just dragged to, shown until the saved cards come back.
   const [order, setOrder] = createSignal<number[] | null>(null);
   createEffect(on(() => props.cards, () => setOrder(null), { defer: true }));
@@ -223,14 +223,14 @@ export function BoardView(props: {
   type Placed = { card: Card; p: ReturnType<typeof place> };
   const placed = createMemo<Placed[]>((prev) => {
     const before = new Map(prev.map((x) => [x.card.id, x]));
-    const busy = props.runs.filter((r) => isLive(r.state)).map((r) => r.card);
+    const busy = props.runs.filter((r) => isLive(r.state)).flatMap(cardsOf);
     const moving = onItsWay(props.cards ?? [], busy, props.queued, props.batch ?? props.queued);
     const same = (next: Placed) => {
       const o = before.get(next.card.id);
       return o && o.card === next.card && JSON.stringify(o.p) === JSON.stringify(next.p) ? o : next;
     };
     return sorted().map((c) => {
-      const asking = props.runs.find((r) => r.card === c.id && isLive(r.state) && r.waiting.length > 0);
+      const asking = props.runs.find((r) => works(r, c.id) && isLive(r.state) && r.waiting.length > 0);
       if (c.state === "review" && !asking) {
         const last = latestRun(props.runs, c.id);
         const r = reviewSummary(last, last ? verdicts.latest?.get(last.id) : null);

@@ -116,8 +116,10 @@ fn ensure_into(r: &Repo, into: &str, note: &impl Fn(String)) -> Result<()> {
 /// The cards at work at the same time as `card`, for its briefing: what each does and where, so
 /// its agent can tell them what its work changes for them (the `tell` tool). And, when it works in
 /// another card's lane, that it goes on from that card's work.
-pub(super) fn beside_briefing(r: &Repo, card: &cards::Card) -> String {
-    let Ok((all, _)) = cards::list(r) else { return String::new() };
+/// `with`: the cards of the same session, which are told of in the briefing itself.
+pub(super) fn beside_briefing(r: &Repo, card: &cards::Card, with: &[u32]) -> String {
+    let Ok((mut all, _)) = cards::list(r) else { return String::new() };
+    all.retain(|c| !with.contains(&c.id));
     let mut b = String::new();
     if let Some(lane) = &card.lane {
         let mates: Vec<String> = all.iter().filter(|c| c.id != card.id && c.lane.as_deref() == Some(lane) && !c.direct()).map(|c| format!("#{} {}", c.id, c.title)).collect();
@@ -180,6 +182,7 @@ pub(super) fn lane_to_join(r: &Repo, c: &cards::Card) -> Option<(String, Option<
 pub(super) fn prepare(
     repo: &Path,
     card: u32,
+    with: &[u32],
     home: &Path,
     continues: Option<(&RunMeta, &str)>,
     brief: bool,
@@ -297,6 +300,17 @@ pub(super) fn prepare(
     tools.push("mcp__pitlane_run__decisions".into());
     tools.extend(r.flow.run.allow.iter().cloned());
     let the_card = cards::get(&r, card)?;
+    // The others of this session are worked in the same lane and land with it.
+    let mut group = vec![the_card.clone()];
+    for id in with {
+        group.push(cards::update(&r, *id, CardPatch { lane: Some(the_card.lane.clone()), target: Some(the_card.target.clone()), ..Default::default() })?);
+    }
+    // What the map is looked up by: everything the session is about.
+    let about = cards::Card {
+        title: group.iter().map(|c| c.title.as_str()).collect::<Vec<_>>().join("; "),
+        body: group.iter().map(|c| c.body.as_str()).collect::<Vec<_>>().join("\n\n"),
+        ..the_card.clone()
+    };
     // The same branch in each related repository, made and landed like this one.
     let related = pit_core::related::prepare(
         &r,
@@ -307,7 +321,7 @@ pub(super) fn prepare(
     );
     // Where to look, from the index. A failure here never stops the run; it runs without the map.
     let map = if brief && r.flow.run.brief {
-        match pit_core::brief::compile(&r, home, &the_card, pit_core::brief::DEFAULT_BUDGET) {
+        match pit_core::brief::compile(&r, home, &about, pit_core::brief::DEFAULT_BUDGET) {
             Ok(b) if !b.text.is_empty() => {
                 note(format!(
                     "Briefed with {} from the index (~{} tokens)",
@@ -331,18 +345,18 @@ pub(super) fn prepare(
         None
     };
     Ok(Prepared {
-        images: cards::image_bytes(&r, &the_card),
+        images: group.iter().flat_map(|c| cards::image_bytes(&r, c)).collect(),
         related: related.clone(),
         branch,
         worktree: worktree.clone(),
         brief: map.as_ref().map(|b| b.stats.clone()),
         briefing: {
-            let mut b = runs::briefing(&r, &the_card);
+            let mut b = runs::group_briefing(&r, &group);
             let also = pit_core::related::briefing(&related);
             if !also.is_empty() {
                 add_to_briefing(&mut b, &also);
             }
-            let beside = beside_briefing(&r, &the_card);
+            let beside = beside_briefing(&r, &the_card, with);
             if !beside.is_empty() {
                 add_to_briefing(&mut b, &beside);
             }
@@ -380,13 +394,13 @@ pub(super) fn prepare(
             b
         },
         tools,
-        max_turns: r.flow.run.max_turns,
+        max_turns: r.flow.run.max_turns.saturating_mul(group.len() as u32),
         model: r.flow.run.model.clone(),
         browser: r.flow.run.browser,
         chrome: match r.flow.run.chrome.as_str() {
             "always" => true,
             "never" => false,
-            _ => the_card.chrome,
+            _ => group.iter().any(|c| c.chrome),
         },
         mcp: r.flow.run.mcp.clone(),
         sandbox: r.flow.run.sandbox,
@@ -408,7 +422,18 @@ pub(super) fn block_card(m: &RunMeta, reason: cards::BlockReason, detail: &str, 
             ..Default::default()
         },
     )?;
+    release_mates(&r, m);
     Ok(())
+}
+
+/// The other cards of a session that did not get through go back to the queue: only its first
+/// card says what went wrong. One you moved meanwhile stays where you put it.
+pub(super) fn release_mates(r: &Repo, m: &RunMeta) {
+    for id in &m.with {
+        if cards::get(r, *id).is_ok_and(|c| matches!(c.state, CardState::Running | CardState::Verifying)) {
+            let _ = cards::update(r, *id, CardPatch { state: Some(CardState::Queued), ..Default::default() });
+        }
+    }
 }
 
 /// Runs that failed are tried again by themselves this many times before the card waits for you.
@@ -431,9 +456,10 @@ pub(super) fn retry_policy(reason: cards::BlockReason, retries: u32, m: &RunMeta
 }
 
 /// What a run that handed off part of the card asked you to look at (`check`), if it did.
-pub(super) fn check_of(m: &RunMeta) -> Option<NewQuestion> {
+/// In a session of several cards it belongs to the first one left partial.
+pub(super) fn check_of(m: &RunMeta, card: u32) -> Option<NewQuestion> {
     let h = m.handoff.as_ref()?;
-    if m.handoff_status() != Some("partial") {
+    if m.cards().find(|c| m.status_of(*c) == Some("partial")) != Some(card) {
         return None;
     }
     serde_json::from_value::<NewQuestion>(h.get("check")?.clone()).ok().filter(|q| !q.text.trim().is_empty()).map(|q| q.sound().rooted(&m.worktree))
@@ -441,10 +467,10 @@ pub(super) fn check_of(m: &RunMeta) -> Option<NewQuestion> {
 
 /// Puts a run's check on its card as an open question, for the Inbox; returns the block that
 /// keeps the card waiting for the answer.
-pub(super) fn ask_check(r: &Repo, m: &RunMeta) -> Result<Option<cards::Block>> {
-    let Some(q) = check_of(m) else { return Ok(None) };
+pub(super) fn ask_check(r: &Repo, m: &RunMeta, card: u32) -> Result<Option<cards::Block>> {
+    let Some(q) = check_of(m, card) else { return Ok(None) };
     let detail = short(&q.text);
-    cards::ask(r, m.card, vec![q])?;
+    cards::ask(r, card, vec![q])?;
     Ok(Some(cards::Block::new(cards::BlockReason::Check, detail, Some(m.id.clone()))))
 }
 
@@ -456,14 +482,9 @@ pub(super) fn short(text: &str) -> String {
 
 pub(super) fn set_card_state(m: &RunMeta, state: CardState, home: &Path) -> Result<()> {
     let r = super::open_repo(&m.repo, home)?;
-    cards::update(
-        &r,
-        m.card,
-        CardPatch {
-            state: Some(state),
-            ..Default::default()
-        },
-    )?;
+    for card in m.cards() {
+        cards::update(&r, card, CardPatch { state: Some(state), ..Default::default() })?;
+    }
     Ok(())
 }
 
@@ -486,8 +507,8 @@ pub(super) fn resume_message(c: &cards::Card, prev: &RunMeta) -> String {
             q.decision.as_deref().or(q.answer.as_deref()).unwrap_or_default().trim()
         )
     }));
-    let asked = prev.handoff_status() == Some("blocked");
-    let checked = check_of(prev).is_some();
+    let asked = prev.status_of(c.id) == Some("blocked");
+    let checked = check_of(prev, c.id).is_some();
     let mut text = if asked {
         "You ended blocked on your questions; they are answered now, and you are resumed in the same session: carry on with the answers below. End with the handoff."
     } else if checked {
@@ -503,38 +524,28 @@ pub(super) fn resume_message(c: &cards::Card, prev: &RunMeta) -> String {
     text
 }
 
-/// Where the card goes when its run ends. `ran`: the agent got to start (it has a session).
+/// Where each card of a run goes when it ends. `ran`: the agent got to start (it has a session).
+/// One that cannot be moved keeps none of the others from it.
 pub(super) fn settle_card(m: &RunMeta, home: &Path, ran: bool) -> Result<()> {
     let r = super::open_repo(&m.repo, home)?;
-    let status = m.handoff_status();
+    let done: Vec<Result<()>> = m.cards().map(|card| settle_one(&r, m, card, ran)).collect();
+    done.into_iter().collect()
+}
+
+fn settle_one(r: &Repo, m: &RunMeta, card: u32, ran: bool) -> Result<()> {
+    let first = card == m.card;
+    let status = m.status_of(card);
     // The handoff stays on the card as a note: the next session starts from it.
-    if let Some(h) = &m.handoff
-        && let Some(summary) = h
-            .get("summary")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-    {
-        let mut text = format!(
-            "Run {} ended {}: {}",
-            m.id,
-            status.unwrap_or("done"),
-            summary.trim()
-        );
-        // What the card still needs (older runs called it next_steps), only when it is not finished.
-        let next: Vec<&str> = h
-            .get("left")
-            .or_else(|| h.get("next_steps"))
-            .filter(|_| status == Some("partial"))
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
+    if let Some(summary) = m.summary_of(card) {
+        let mut text = format!("Run {} ended {}: {summary}", m.id, status.unwrap_or("done"));
+        let next = m.left_of(card);
         if !next.is_empty() {
             text.push_str("\n\nLeft to do:\n");
             for n in next {
                 text.push_str(&format!("- {n}\n"));
             }
         }
-        let _ = cards::note(&r, m.card, "claude", &text);
+        let _ = cards::note(r, card, "claude", &text);
     }
     let mut asked = false;
     if let Some(qs) = m
@@ -543,32 +554,35 @@ pub(super) fn settle_card(m: &RunMeta, home: &Path, ran: bool) -> Result<()> {
         .and_then(|h| h.get("questions"))
         .and_then(Value::as_array)
     {
+        // One that names no card is the first blocked one's.
+        let whose = m.cards().find(|c| m.status_of(*c) == Some("blocked")).unwrap_or(m.card);
         let qs: Vec<NewQuestion> = qs
             .iter()
             .filter_map(|q| serde_json::from_value::<NewQuestion>(q.clone()).ok())
+            .filter(|q| q.card.filter(|c| m.works(*c)).unwrap_or(whose) == card)
             .filter(|q| !q.text.trim().is_empty())
             .map(|q| q.sound().rooted(&m.worktree))
             .collect();
         if status == Some("blocked") {
             if !qs.is_empty() {
                 asked = true;
-                cards::ask(&r, m.card, qs)?;
+                cards::ask(r, card, qs)?;
             }
         } else {
             // A run that finished does not get to ask: what it would have asked is on the card, for the review.
             for q in qs {
-                let _ = cards::note(&r, m.card, "claude", &unasked(&q));
+                let _ = cards::note(r, card, "claude", &unasked(&q));
             }
         }
     }
     // A costly call it asked while working and nobody answered stays open on the card: it stopped on that.
     if status == Some("blocked") && !asked {
-        asked = cards::get(&r, m.card).is_ok_and(|c| c.questions.iter().any(|q| q.is_open() && q.run.as_deref() == Some(m.id.as_str())));
+        asked = cards::get(r, card).is_ok_and(|c| c.questions.iter().any(|q| q.is_open() && q.run.as_deref() == Some(m.id.as_str())));
     }
-    let summary = m.handoff.as_ref().and_then(|h| h.get("summary")).and_then(Value::as_str).unwrap_or_default();
+    let summary = m.summary_of(card).unwrap_or_default();
     // It handed off part of the card and wants your look first. Under Run all its work lands
     // first, and the card waits for the answer instead of going back to the queue (autopilot.rs).
-    let check = if m.state == RunState::Done && !m.autopilot { ask_check(&r, m)? } else { None };
+    let check = if m.state == RunState::Done && !m.autopilot { ask_check(r, m, card)? } else { None };
     let (next, block) = match (m.state, status) {
         (RunState::Done, _) if check.is_some() => (CardState::Blocked, check),
         // It stopped to ask: once you answer, Pitlane rechecks the card and frees it.
@@ -577,15 +591,20 @@ pub(super) fn settle_card(m: &RunMeta, home: &Path, ran: bool) -> Result<()> {
         (RunState::Done, _) => (CardState::Review, None),
         // Moved by hand while it stopped: where it was moved stands. Else a Run all card waits in
         // the queue for the next Start, and any other card goes back to the Backlog.
-        (RunState::Stopped, _) => match cards::get(&r, m.card).map(|c| c.state) {
+        (RunState::Stopped, _) => match cards::get(r, card).map(|c| c.state) {
             Ok(s) if !matches!(s, CardState::Running | CardState::Verifying) => (s, None),
             _ if m.autopilot => (CardState::Queued, None),
             _ => (CardState::Ready, None),
         },
         // Out of turns under Run all: the same session goes on at once, so the card never waits on you.
         _ if super::autopilot::goes_on(m, r.flow.run.max_turns) => (CardState::Running, None),
+        // It says what went wrong on its first card; the others go back to the queue.
+        _ if !first => match cards::get(r, card).map(|c| c.state) {
+            Ok(s) if !matches!(s, CardState::Running | CardState::Verifying) => (s, None),
+            _ => (CardState::Queued, None),
+        },
         _ => {
-            let retries = cards::get(&r, m.card).map(|c| c.retries).unwrap_or_default();
+            let retries = cards::get(r, card).map(|c| c.retries).unwrap_or_default();
             // Out of turns is not tried again by itself: another run would spend as much again.
             let out_of_turns = super::autopilot::out_of_turns(m, r.flow.run.max_turns);
             let detail = if out_of_turns { "Ran out of turns before finishing." } else { m.error.as_deref().unwrap_or("The run ended without finishing.") };
@@ -600,15 +619,16 @@ pub(super) fn settle_card(m: &RunMeta, home: &Path, ran: bool) -> Result<()> {
     let paused = if m.kind != SessionKind::Run {
         None
     } else if m.state == RunState::Stopped {
-        if ran { Some(m.id.clone()) } else { m.resumed_from.clone() }
+        // Its first card holds the session; the others go along when it resumes (`Supervisor::start`).
+        if !first { None } else if ran { Some(m.id.clone()) } else { m.resumed_from.clone() }
     } else if block.as_ref().is_some_and(|b| matches!(b.reason, cards::BlockReason::Questions | cards::BlockReason::Check)) && ran {
         Some(m.id.clone())
     } else {
         None
     };
     cards::update(
-        &r,
-        m.card,
+        r,
+        card,
         CardPatch {
             state: Some(next),
             paused: Some(paused),

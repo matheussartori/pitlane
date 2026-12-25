@@ -50,7 +50,7 @@ pub(crate) async fn sessions_list(path: String) -> CmdResult<Vec<RunMeta>> {
 // The frontend sends these as named arguments; a struct would change what it sends.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
-pub(crate) async fn run_start(path: String, card: u32, allow_api_key: Option<bool>, into: Option<String>, direct: Option<bool>, instructions: Option<String>, autopilot: Option<bool>, fresh: Option<bool>) -> CmdResult<RunMeta> {
+pub(crate) async fn run_start(path: String, card: u32, allow_api_key: Option<bool>, into: Option<String>, direct: Option<bool>, instructions: Option<String>, autopilot: Option<bool>, fresh: Option<bool>, beside: Option<Vec<u32>>, crowded: Option<bool>) -> CmdResult<RunMeta> {
     blocking(move || {
         let root = open(&path)?.root;
         let args = StartArgs {
@@ -63,6 +63,8 @@ pub(crate) async fn run_start(path: String, card: u32, allow_api_key: Option<boo
             instructions,
             autopilot: autopilot.unwrap_or(false),
             fresh: fresh.unwrap_or(false),
+            beside: beside.unwrap_or_default(),
+            crowded: crowded.unwrap_or(false),
         };
         daemon()?.start(args)
     })

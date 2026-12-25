@@ -204,7 +204,7 @@ fn shots_of(pitlane_home: &Path, runs: &[&RunMeta]) -> Vec<ShotRef> {
 }
 
 fn card_runs(sessions: &[RunMeta], id: u32) -> Vec<&RunMeta> {
-    let mut runs: Vec<&RunMeta> = sessions.iter().filter(|m| m.card == id && m.kind == SessionKind::Run).collect();
+    let mut runs: Vec<&RunMeta> = sessions.iter().filter(|m| m.works(id) && m.kind == SessionKind::Run).collect();
     runs.sort_by_key(|m| m.started_at);
     runs
 }
@@ -239,9 +239,11 @@ pub(crate) fn build(repo: &Repo, pitlane_home: &Path, takes: &[Take]) -> Built {
     let (mut sessions, mut cost_usd) = (0, 0.0);
     for t in takes {
         let id = t.id;
-        let mine: Vec<&RunMeta> = all.iter().filter(|m| m.card == id && m.started_at >= t.from && m.started_at < t.until).collect();
-        sessions += mine.len();
-        cost_usd += mine.iter().filter_map(|m| m.cost_usd).sum::<f64>();
+        let mine: Vec<&RunMeta> = all.iter().filter(|m| m.works(id) && m.started_at >= t.from && m.started_at < t.until).collect();
+        // A session of several cards counts once, and each card carries an even part of its cost.
+        let share = |m: &RunMeta| m.cards().count() as f64;
+        sessions += mine.iter().filter(|m| m.card == id).count();
+        cost_usd += mine.iter().filter_map(|m| m.cost_usd.map(|c| c / share(m))).sum::<f64>();
         let mut runs: Vec<&RunMeta> = mine.iter().copied().filter(|m| m.kind == SessionKind::Run).collect();
         runs.sort_by_key(|m| m.started_at);
         for m in &runs {
@@ -260,7 +262,7 @@ pub(crate) fn build(repo: &Repo, pitlane_home: &Path, takes: &[Take]) -> Built {
             continue;
         }
         let Ok(c) = cards::get(repo, id) else { continue };
-        let summary = runs.iter().rev().find_map(|m| m.handoff.as_ref()?.get("summary")?.as_str().map(str::to_owned));
+        let summary = runs.iter().rev().find_map(|m| m.summary_of(id).map(str::to_owned));
         let verdict = runs.iter().rev().find_map(|m| m.verdict).map(|v| format!("{v:?}").to_lowercase());
         let base = runs.first().and_then(|m| m.base_sha.as_deref());
         let mut files = match &c.lane {
@@ -281,8 +283,8 @@ pub(crate) fn build(repo: &Repo, pitlane_home: &Path, takes: &[Take]) -> Built {
             summary,
             verdict,
             runs: runs.len(),
-            cost_usd: runs.iter().filter_map(|m| m.cost_usd).sum(),
-            duration_ms: runs.iter().filter_map(|m| m.duration_ms).sum(),
+            cost_usd: runs.iter().filter_map(|m| m.cost_usd.map(|c| c / share(m))).sum(),
+            duration_ms: runs.iter().filter_map(|m| m.duration_ms.map(|d| d / m.cards().count() as u64)).sum(),
             files,
             shots: Some(shots_of(pitlane_home, &runs)),
         });

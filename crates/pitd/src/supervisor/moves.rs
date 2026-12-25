@@ -17,7 +17,7 @@ impl Supervisor {
         let card = cards::get(&r, id)?;
         let run = self.live()
             .values()
-            .find(|l| l.meta.kind == SessionKind::Run && l.meta.repo == r.root && l.meta.card == id)
+            .find(|l| l.meta.kind == SessionKind::Run && l.meta.repo == r.root && l.meta.works(id))
             .map(|l| l.meta.id.clone());
         let moved = cards::move_rule(&card, to, run.is_some(), reason.as_deref())?;
         // The card first: when the run ends stopped, it finds the card already moved and leaves it there.

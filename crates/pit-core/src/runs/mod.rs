@@ -104,6 +104,10 @@ pub struct RunMeta {
     /// Main worktree of the repository.
     pub repo: PathBuf,
     pub card: u32,
+    /// The other cards this session works, in the same lane (Run all puts small and related cards
+    /// together, see `group`). Each has its own entry in the handoff's `cards`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub with: Vec<u32>,
     pub card_title: String,
     pub branch: String,
     pub worktree: PathBuf,
@@ -208,6 +212,55 @@ impl RunMeta {
     /// The handoff's `status` (`done`, `partial`, `blocked`), when the agent left one.
     pub fn handoff_status(&self) -> Option<&str> {
         self.handoff.as_ref()?.get("status")?.as_str()
+    }
+
+    /// Every card it works, the first one first.
+    pub fn cards(&self) -> impl Iterator<Item = u32> + '_ {
+        std::iter::once(self.card).chain(self.with.iter().copied())
+    }
+
+    pub fn works(&self, card: u32) -> bool {
+        self.cards().any(|c| c == card)
+    }
+
+    /// What the handoff says of `card`: its own entry when the session works several, else (or
+    /// when it left the entry out) the handoff itself.
+    fn said_of(&self, card: u32, key: &str) -> Option<&Value> {
+        let h = self.handoff.as_ref()?;
+        let entry = || h.get("cards")?.as_array()?.iter().find(|e| e.get("card").and_then(Value::as_u64) == Some(u64::from(card)));
+        match (!self.with.is_empty()).then(entry).flatten() {
+            Some(e) => e.get(key),
+            None => h.get(key),
+        }
+    }
+
+    /// `handoff_status` of one of its cards.
+    pub fn status_of(&self, card: u32) -> Option<&str> {
+        self.said_of(card, "status")?.as_str()
+    }
+
+    pub fn summary_of(&self, card: u32) -> Option<&str> {
+        self.said_of(card, "summary")?.as_str().map(str::trim).filter(|s| !s.is_empty())
+    }
+
+    /// What `card` still needs, when it was handed off as partial.
+    pub fn left_of(&self, card: u32) -> Vec<&str> {
+        if self.status_of(card) != Some("partial") {
+            return Vec::new();
+        }
+        // Older runs called it next_steps.
+        let list = self.said_of(card, "left").or_else(|| self.said_of(card, "next_steps")).and_then(Value::as_array);
+        list.map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default()
+    }
+
+    /// None of its cards got anywhere: there is nothing to check or to land.
+    pub fn all_blocked(&self) -> bool {
+        self.cards().all(|c| self.status_of(c) == Some("blocked"))
+    }
+
+    /// Its turn limit: `each` card's, for all it works.
+    pub fn turn_limit(&self, each: u32) -> u32 {
+        each.saturating_mul(1 + self.with.len() as u32)
     }
 
     /// A session about to start: Claude Code, nothing run yet. The rest is set by whoever starts it.

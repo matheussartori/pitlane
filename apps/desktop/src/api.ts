@@ -53,7 +53,10 @@ export interface Lane {
   unpushed: number;
   ahead: number;
   worktree: LaneWorktree | null;
+  /** In every stage before production. */
   in_integration: Landed | null;
+  /** The stages before production it is in, and how. */
+  in_stages: { name: string; landed: Landed }[];
   in_production: Landed | null;
   integration_commits: string[];
   idle_days: number;
@@ -71,7 +74,10 @@ interface Commit {
 export interface Yard {
   repo: string;
   production: string;
+  /** The first stage before production, if any. */
   integration: string | null;
+  /** Every stage before production, in order (dev, pre-prod); none: work goes straight to production. */
+  stages: string[];
   fetched: boolean;
   github: boolean;
   lanes: Lane[];
@@ -306,6 +312,8 @@ export interface DeliveryTrack {
 export interface GraphAt {
   ahead: number;
   in_integration: boolean;
+  /** The stages before production it is in. */
+  stages: string[];
   in_production: boolean;
   local: boolean;
   remote: boolean;
@@ -335,7 +343,8 @@ export interface GraphDelivery {
 /** The project's branches: every repository, each delivery, and the branches no delivery made. */
 export interface ProjectGraph {
   production: string;
-  integration: string | null;
+  /** Every stage before production, in order. */
+  stages: string[];
   repos: string[];
   deliveries: GraphDelivery[];
   loose: GraphNode[];
@@ -484,6 +493,8 @@ export interface RunMeta {
   id: string;
   repo: string;
   card: number;
+  /** The other cards the same session works, in the same lane. */
+  with?: number[];
   card_title: string;
   branch: string;
   worktree: string;
@@ -972,7 +983,7 @@ interface Capacity {
 }
 
 export interface FlowFile {
-  flow: { base: string; integration: string; production: string; remote: string; naming: string[]; stale_days: number };
+  flow: { base: string; integration: string[]; production: string; remote: string; naming: string[]; stale_days: number };
   run: { allow: string[]; max_turns: number; model: string | null; branch_prefix: string; brief: boolean; browser: boolean; sandbox: boolean };
   verify: { commands: string[]; judge: boolean; judge_model: string | null; max_rounds: number };
   ship?: { check: string | null };
@@ -983,7 +994,7 @@ export const api = {
   settings: () => invoke<Settings>("settings"),
   prefsSet: (prefs: Prefs) => invoke<void>("prefs_set", { prefs }),
   removeRepo: (path: string) => invoke<Settings>("remove_repo", { path }),
-  flowGet: (root: string) => invoke<{ exists: boolean; path: string; flow: FlowFile }>("flow_get", { root }),
+  flowGet: (root: string) => invoke<{ exists: boolean; path: string; flow: FlowFile; branches: string[] }>("flow_get", { root }),
   flowSet: (root: string, table: string, key: string, value: unknown) => invoke<void>("flow_set", { root, table, key, value }),
   reveal: (path: string) => invoke<void>("reveal", { path }),
   pitlaneHome: () => invoke<string>("pitlane_home"),
@@ -1018,8 +1029,8 @@ export const api = {
   projectContextSet: (path: string, text: string) => invoke<string>("project_context_set", { path, text }),
   /** `autopilot`: Run all's cards, which fix, continue and land on their own. */
   /** `fresh`: start over instead of resuming the card's stopped session. */
-  runStart: (path: string, card: number, allowApiKey = false, into: string | null = null, direct = false, instructions: string | null = null, autopilot = false, fresh = false) =>
-    invoke<RunMeta>("run_start", { path, card, allowApiKey, into, direct, instructions, autopilot, fresh }),
+  runStart: (path: string, card: number, allowApiKey = false, into: string | null = null, direct = false, instructions: string | null = null, autopilot = false, fresh = false, beside: number[] = [], crowded = false) =>
+    invoke<RunMeta>("run_start", { path, card, allowApiKey, into, direct, instructions, autopilot, fresh, beside, crowded }),
   runsStopAnalyses: () => invoke<number>("runs_stop_analyses"),
   /** A Run all into `into` begins: it joins that branch's open delivery, or starts one. */
   deliveryBegin: (path: string, into: string, direct: boolean, instructions: string, cards: number[]) => invoke<Report>("delivery_begin", { path, into, direct, instructions, cards }),

@@ -137,7 +137,7 @@ async fn tick(ctx: &Ctx<'_>) {
                 }
             }
             Some(p) if p.is_live() && !m.state.is_live() => {
-                ended_cards.insert((m.repo.clone(), m.card));
+                ended_cards.extend(m.cards().map(|c| (m.repo.clone(), c)));
                 let card = ctx.sup.repo(&m.repo).and_then(|r| cards::get(&r, m.card)).ok();
                 let mut html = view::run_ended(l, m);
                 if let Some(c) = &card {

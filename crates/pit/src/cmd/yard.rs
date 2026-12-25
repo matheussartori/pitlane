@@ -5,10 +5,8 @@ use pit_core::lanes::{self, Lane, Status, Sync, Yard};
 use crate::term::{ACCENT, BOLD, DONE, FAIL, MUTED, RUN, paint, term_width};
 
 pub fn print_yard(y: &Yard) {
-    let stage = match &y.integration {
-        Some(i) => format!("{} → {}", i, y.production),
-        None => y.production.clone(),
-    };
+    let stage = y.stages.iter().chain([&y.production]).cloned().collect::<Vec<_>>().join(" → ");
+    let stages = y.stages.join(", ");
     let mut head = vec![y.repo.clone(), stage];
     head.push(if y.fetched { "fetched".into() } else { "not fetched".into() });
     if y.github {
@@ -19,7 +17,7 @@ pub fn print_yard(y: &Yard) {
     if y.lanes.is_empty() {
         println!("no lanes. Start one: pit new feat/<thing>");
     } else {
-        let integ = y.integration.as_deref();
+        let integ = (!stages.is_empty()).then_some(stages.as_str());
         let mut rows: Vec<[Cell; 9]> = vec![[
             Cell::plain("#"),
             Cell::plain("LANE"),
@@ -32,7 +30,7 @@ pub fn print_yard(y: &Yard) {
             Cell::plain("NEXT"),
         ]];
         let header_len = rows.len();
-        let build = |compact: bool| -> Vec<[Cell; 9]> { y.lanes.iter().map(|l| row(l, integ, &y.production, compact)).collect() };
+        let build = |compact: bool| -> Vec<[Cell; 9]> { y.lanes.iter().map(|l| row(l, &y.stages, integ, &y.production, compact)).collect() };
         rows.extend(build(false));
         let measure = |rows: &[[Cell; 9]]| -> Vec<usize> {
             (0..9).map(|c| rows.iter().map(|r| r[c].text.chars().count()).max().unwrap_or(0)).collect()
@@ -85,7 +83,7 @@ pub fn print_yard(y: &Yard) {
     }
 
     if !y.only_in_integration.is_empty() {
-        let integ = y.integration.as_deref().unwrap_or("integration");
+        let integ = &stages;
         println!(
             "\n{} only in {integ}: {} commit(s) made straight on {integ}. The flow never takes them to {}.",
             paint(ACCENT, "●"),
@@ -118,7 +116,7 @@ fn remote_cell(l: &Lane) -> Cell {
     cell
 }
 
-fn row(l: &Lane, integ: Option<&str>, production: &str, compact: bool) -> [Cell; 9] {
+fn row(l: &Lane, stages: &[String], integ: Option<&str>, production: &str, compact: bool) -> [Cell; 9] {
     let wt = match &l.worktree {
         None => Cell::muted("–"),
         Some(w) if compact => {
@@ -154,7 +152,7 @@ fn row(l: &Lane, integ: Option<&str>, production: &str, compact: bool) -> [Cell;
         Status::NeedsProduction => (Cell::new(ACCENT, "● needs ship"), Cell::new(ACCENT, &format!("ship → {production}"))),
         Status::InProgress => (
             Cell::new(RUN, "▸ in progress"),
-            match (integ, l.worktree.as_ref().map_or(0, |w| w.dirty)) {
+            match (stages.iter().find(|s| !l.in_stages.iter().any(|i| i.name == **s)), l.worktree.as_ref().map_or(0, |w| w.dirty)) {
                 _ if !l.local => Cell::plain("check out"),
                 (Some(i), 0) if l.ahead > 0 => Cell::plain(&format!("ship → {i}")),
                 _ => Cell::muted("–"),
@@ -167,7 +165,13 @@ fn row(l: &Lane, integ: Option<&str>, production: &str, compact: bool) -> [Cell;
         Cell::muted(&l.number.to_string()),
         if l.status.needs_you() { Cell::bold(&l.branch) } else { Cell::plain(&l.branch) },
         wt,
-        if integ.is_some() { landed(l.in_integration) } else { Cell::plain("") },
+        // In several stages, the ones it is in by name; in the only one, how it got there.
+        match (stages.len(), l.in_stages.as_slice()) {
+            (0, _) => Cell::plain(""),
+            (1, _) => landed(l.in_integration),
+            (_, []) => landed(None),
+            (_, at) => Cell::new(DONE, &at.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")),
+        },
         landed(l.in_production),
         unpushed,
         Cell::muted(&format!("{}d", l.idle_days)),
