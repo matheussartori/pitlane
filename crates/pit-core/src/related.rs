@@ -19,6 +19,9 @@ pub struct RelatedLane {
     pub root: PathBuf,
     pub branch: String,
     pub worktree: PathBuf,
+    /// The branch's commit when this run took it: what the run did starts there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha: Option<String>,
 }
 
 /// The related repositories that exist, as main-worktree roots, in the order flow.toml lists them.
@@ -111,7 +114,8 @@ pub fn prepare(r: &Repo, branch: &str, into: Option<&str>, direct: bool, note: &
                 ensure_branch(&rr, t, None)?;
             }
             let worktree = if direct { ensure_branch(&rr, branch, None)? } else { ensure_branch(&rr, branch, into)? };
-            Ok(RelatedLane { name: rr.name.clone(), root: rr.root.clone(), branch: branch.to_owned(), worktree })
+            let base_sha = rr.git.rev_parse(&format!("refs/heads/{branch}"))?;
+            Ok(RelatedLane { name: rr.name.clone(), root: rr.root.clone(), branch: branch.to_owned(), worktree, base_sha })
         })();
         match made {
             Ok(l) if out.iter().any(|o| o.root == l.root) => {}

@@ -105,6 +105,7 @@ impl Supervisor {
                     ),
                 },
             );
+            self.update(id, |m| m.judging = true);
             let judge = self.judge(&meta, &r, &v.proofs, model.clone()).await;
             if let Some(j) = &judge.judgement {
                 let (verdict, summary, n) = (j.verdict, j.summary.clone(), j.findings.len());
@@ -130,6 +131,7 @@ impl Supervisor {
                 judge.decisions = self.judge_calls(id, &j).await;
             }
             v.judge = Some(judge);
+            self.update(id, |m| m.judging = false);
         }
         v.ended_at = Some(now_secs());
         let _ = fs::write(
@@ -202,11 +204,27 @@ impl Supervisor {
                 group.push(cards::get(r, id)?);
             }
             let c = group.first().context("no card to judge")?;
-            let diff = pit_core::verify::project_diff(r, &meta.branch, &meta.related, DIFF_BUDGET)?;
+            // A round of fixes: only the fix, against what was found, when it stands apart.
+            let earlier = meta
+                .resumed_from
+                .as_deref()
+                .filter(|_| meta.fix)
+                .and_then(|p| super::autopilot::read_verification(&self.dir(p)))
+                .and_then(|v| v.judge)
+                .and_then(|j| j.judgement);
+            let fix = match (&earlier, meta.base_sha.as_deref()) {
+                (Some(_), Some(base)) => pit_core::verify::fix_diff(r, &meta.branch, &meta.related, DIFF_BUDGET, base)?,
+                _ => None,
+            };
+            let earlier = earlier.filter(|_| fix.is_some());
+            let diff = match fix {
+                Some(d) => d,
+                None => pit_core::verify::project_diff(r, &meta.branch, &meta.related, DIFF_BUDGET)?,
+            };
             let (d, kept, total) = cards::decisions_for(r, c, cards::DECISIONS_BUDGET);
             let decisions = if kept < total { format!("The {kept} of the project's {total} decisions nearest this card (the decisions tool finds the others).\n\n{d}") } else { d };
             Ok(pit_core::verify::judge_prompt(
-                &group, &decisions, &diff, proofs,
+                &group, &decisions, &diff, proofs, earlier.as_ref(),
             ))
         })();
         let prompt = match prompt {

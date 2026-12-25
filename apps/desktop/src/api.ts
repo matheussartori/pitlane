@@ -547,6 +547,8 @@ export interface RunMeta {
   autopilot?: boolean;
   /** How many times the card's work was continued after running out of turns. */
   extensions?: number;
+  /** The judge is reading its work: it takes no agent's place meanwhile. */
+  judging?: boolean;
   /** The same branch in the project's related repositories, where the agent works too. */
   related?: RelatedLane[];
 }
@@ -910,6 +912,7 @@ export interface PerfAgent {
   started_at: number;
   pid: number | null;
   state: PerfAgentState;
+  judging?: boolean;
   paused_by: "you" | "mode" | "memory" | "heat" | null;
   paused_since: number | null;
   /** Bytes, as Activity Monitor counts them, for the whole process tree. */

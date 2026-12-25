@@ -103,6 +103,9 @@ impl Supervisor {
         if !self.perf.enabled() {
             return;
         }
+        // A round of fixes goes on from work already begun, whose place another card may have taken
+        // while the judge read: it goes in over the limit, one at most.
+        let extra = u32::from(self.get(id).is_ok_and(|m| m.fix));
         let mut said = false;
         loop {
             if self.stop_requested(id) {
@@ -110,7 +113,7 @@ impl Supervisor {
             }
             // Read before taking the list: Performance's own lock is never taken under it.
             let held = self.perf.held_ids();
-            let allowed = self.perf.allowed();
+            let allowed = self.perf.allowed() + extra;
             {
                 // Counted and claimed under one lock: runs waiting together never all go in.
                 let mut live = self.live();
@@ -120,6 +123,7 @@ impl Supervisor {
                         l.meta.id != id
                             && l.meta.kind == SessionKind::Run
                             && (l.meta.pid.is_some() || l.admitted)
+                            && !l.meta.judging
                             && !held.contains(&l.meta.id)
                     })
                     .count() as u32;

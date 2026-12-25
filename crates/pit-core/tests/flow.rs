@@ -691,7 +691,7 @@ fn a_related_lane_the_run_never_touched_goes() {
             let mut rr2 = rr.clone();
             rr2.flow.worktree.root = fx.tmp.path().join("wt/{repo}/{branch}").to_string_lossy().into_owned();
             let worktree = actions::ensure_worktree(&rr2, "pit/1").unwrap();
-            RelatedLane { name: rr.name.clone(), root: rr.root.clone(), branch: "pit/1".into(), worktree }
+            RelatedLane { name: rr.name.clone(), root: rr.root.clone(), branch: "pit/1".into(), worktree, base_sha: None }
         })
         .collect();
     assert_eq!(related::prune_untouched(&repo, &lanes, Some("feat/x")), vec!["art"]);
@@ -809,4 +809,28 @@ fn a_new_lane_comes_with_its_node_modules() {
     fs::create_dir_all(fx.work.join(".pitlane")).unwrap();
     fx.write(".pitlane/flow.toml", "[worktree]\nnode_modules = false\n");
     assert!(lane("feat/bare").cloned.is_empty());
+}
+
+/// A round's own diff stands apart only while the lane just grew: a merge or a rewrite means the
+/// judge reads it all.
+#[test]
+fn a_fix_round_is_read_by_itself_only_when_it_stands_apart() {
+    use pit_core::verify::fix_diff;
+    let fx = Fx::new();
+    fx.lane("feat/a", &["one.txt"]);
+    fx.sh(&["switch", "--quiet", "feat/a"]);
+    let base = git(&fx.work, &["rev-parse", "HEAD"]);
+    let read = || fix_diff(&fx.repo(), "feat/a", &[], 10_000, &base).unwrap().map(|d| d.files.into_iter().map(|f| f.path).collect::<Vec<_>>());
+    assert_eq!(read(), None, "nothing changed");
+    fx.write("fix.txt", "x\n");
+    fx.commit("fix");
+    assert_eq!(read(), Some(vec!["fix.txt".to_owned()]));
+    fx.sh(&["switch", "--quiet", "-c", "feat/b", "main"]);
+    fx.write("other.txt", "x\n");
+    fx.commit("other");
+    fx.sh(&["switch", "--quiet", "feat/a"]);
+    fx.sh(&["merge", "--quiet", "--no-ff", "-m", "bring b", "feat/b"]);
+    assert_eq!(read(), None, "it merged another branch in");
+    fx.sh(&["reset", "--quiet", "--hard", "main"]);
+    assert_eq!(read(), None, "rewritten");
 }

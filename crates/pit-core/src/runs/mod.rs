@@ -196,6 +196,12 @@ pub struct RunMeta {
     /// How many times this card's work was continued after running out of turns.
     #[serde(default, skip_serializing_if = "crate::time::is_zero")]
     pub extensions: u32,
+    /// This round fixes what the checks and the judge found: the judge then reads only the fix.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fix: bool,
+    /// The judge is reading its work: its agent is gone, so it takes no agent's place meanwhile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub judging: bool,
     /// Failed, but Pitlane carries it on by itself (out of turns under Run all, continued in the
     /// same session): nothing for you to look at, so no "it stopped" notice.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

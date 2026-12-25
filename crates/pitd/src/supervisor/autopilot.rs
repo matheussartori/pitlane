@@ -370,7 +370,7 @@ impl Supervisor {
             fix_request(&self.dir(id), cards::get(r, m.card).ok().as_ref())
         );
         let round = m.round + 1;
-        match self.start(m.repo.clone(), lead, Some(m.id.clone()), StartOpts { message: Some(first), round, extensions: 0, ..next }) {
+        match self.start(m.repo.clone(), lead, Some(m.id.clone()), StartOpts { message: Some(first), round, extensions: 0, fix: true, ..next }) {
             Ok(n) => {
                 self.record(id, RunEvent::Note { text: format!("Round {round} starts on its own: run {}.", n.id) });
                 note(format!("{said}Round {round} of {max} starts on its own: run {}.", n.id));
@@ -416,7 +416,7 @@ pub(super) fn rounds(r: &pit_core::Repo, card: u32) -> u32 {
     cards::get(r, card).map_or(default, |c| c.max_rounds(default))
 }
 
-fn read_verification(dir: &Path) -> Option<pit_core::verify::Verification> {
+pub(super) fn read_verification(dir: &Path) -> Option<pit_core::verify::Verification> {
     serde_json::from_str(&std::fs::read_to_string(dir.join("verify.json")).ok()?).ok()
 }
 

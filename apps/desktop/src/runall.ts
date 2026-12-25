@@ -85,6 +85,9 @@ const AGAIN = 5;
 /** After a run ends, its next step (a fix round, landing) is the daemon's and takes a moment to show. */
 const SETTLE = 45;
 
+/** A session that counts as one of the agents at work: a card's run, until the judge has it. */
+const takesPlace = (r: RunMeta) => isLive(r.state) && !r.judging && r.kind !== "analysis" && r.kind !== "judge" && r.kind !== "aside";
+
 const [batches, setBatches] = createSignal<Batch[]>([]);
 /** "Agents at once" as the last pass read it (the setting, lowered while the Mac is loaded). */
 const [room, setRoom] = createSignal(0);
@@ -360,7 +363,7 @@ export function createRunAll(shell: Shell) {
     const total = await api.capacity().then((c) => c.agents, () => room() || 3);
     setRoom(total);
     const parts = list.map((x) => `${x.name} ${shareOf(x, total)}`).join(" · ");
-    const over = list.filter((x) => x !== b && x.runs.filter((r) => isLive(r.state) && r.kind !== "analysis" && r.kind !== "judge" && r.kind !== "aside").length > shareOf(x, total));
+    const over = list.filter((x) => x !== b && x.runs.filter((r) => takesPlace(r)).length > shareOf(x, total));
     toast(
       {
         tone: "info",
@@ -450,11 +453,11 @@ export function createRunAll(shell: Shell) {
   async function onTheMac(): Promise<number> {
     try {
       const p = await api.perf();
-      if (p.agents) return p.agents.filter((a) => a.kind === "run").length;
+      if (p.agents) return p.agents.filter((a) => a.kind === "run" && !a.judging).length;
     } catch {
       /* no governor to ask: count the batches' own */
     }
-    return batches().reduce((n, x) => n + x.runs.filter((r) => isLive(r.state) && r.kind !== "analysis" && r.kind !== "judge" && r.kind !== "aside").length, 0);
+    return batches().reduce((n, x) => n + x.runs.filter((r) => takesPlace(r)).length, 0);
   }
 
   /** Advance passes, every repository's, one at a time: each counts the agents on the Mac
@@ -522,7 +525,7 @@ export function createRunAll(shell: Shell) {
       if (!alive(b, token)) return;
       const share = shareOf(b, total);
       const others = () => workingBatches().filter((x) => x !== b && x.hungry);
-      const mine = () => busy.filter((id) => b.runs.some((r) => r.card === id && isLive(r.state) && r.kind !== "analysis" && r.kind !== "judge" && r.kind !== "aside")).length + sessions;
+      const mine = () => busy.filter((id) => b.runs.some((r) => r.card === id && takesPlace(r))).length + sessions;
       let wanting = false;
       for (const [i, id] of ready.entries()) {
         if (!alive(b, token)) return;

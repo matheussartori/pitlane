@@ -70,6 +70,8 @@ pub struct StartOpts {
     pub autopilot: bool,
     /// Continuations after running out of turns so far.
     pub extensions: u32,
+    /// The round fixes what the checks and the judge found (see `RunMeta::fix`).
+    pub fix: bool,
     /// Start over: do not resume the session of the card's stopped run.
     pub fresh: bool,
     /// Run all: the cards that could start now too; those that fit share this session.

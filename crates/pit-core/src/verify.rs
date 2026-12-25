@@ -257,10 +257,39 @@ pub fn lane_diff(repo: &Repo, branch: &str, limit_bytes: usize, from: Option<&st
 /// start with the repository's name (`amity-games/src/x.ts`). A related repo without the branch
 /// or without changes adds nothing.
 pub fn project_diff(repo: &Repo, branch: &str, related: &[crate::related::RelatedLane], limit_bytes: usize) -> Result<LaneDiff> {
-    let mut d = lane_diff(repo, branch, limit_bytes, None)?;
+    diff_of(repo, branch, related, limit_bytes, None)
+}
+
+/// What one round of fixes changed, since `base` (its lane when the round started), here and in
+/// the related repositories. None when that cannot be told apart from the rest: the lane was
+/// rewritten, the round merged another branch in, or it changed nothing; the whole diff is read then.
+pub fn fix_diff(repo: &Repo, branch: &str, related: &[crate::related::RelatedLane], limit_bytes: usize, base: &str) -> Result<Option<LaneDiff>> {
+    let apart = |rr: &Repo, branch: &str, base: &str| -> Result<bool> {
+        Ok(rr.git.is_ancestor(base, branch)? && rr.git.lines(&["rev-list", "--merges", "-1", &format!("{base}..refs/heads/{branch}")])?.is_empty())
+    };
+    if !apart(repo, branch, base)? {
+        return Ok(None);
+    }
+    for l in related {
+        let Ok(rr) = crate::related::open(repo, &l.root) else { return Ok(None) };
+        if rr.git.rev_parse(&format!("refs/heads/{}", l.branch))?.is_none() {
+            continue;
+        }
+        match &l.base_sha {
+            Some(b) if apart(&rr, &l.branch, b)? => {}
+            _ => return Ok(None),
+        }
+    }
+    let d = diff_of(repo, branch, related, limit_bytes, Some(base))?;
+    Ok((!d.files.is_empty()).then_some(d))
+}
+
+/// `since`: from that commit of the lane, and from each related lane's `base_sha`; else all of it.
+fn diff_of(repo: &Repo, branch: &str, related: &[crate::related::RelatedLane], limit_bytes: usize, since: Option<&str>) -> Result<LaneDiff> {
+    let mut d = lane_diff(repo, branch, limit_bytes, since)?;
     for l in related {
         let Ok(rr) = crate::related::open(repo, &l.root) else { continue };
-        let Ok(o) = lane_diff(&rr, &l.branch, limit_bytes, None) else { continue };
+        let Ok(o) = lane_diff(&rr, &l.branch, limit_bytes, since.and(l.base_sha.as_deref())) else { continue };
         if o.files.is_empty() {
             continue;
         }
@@ -381,7 +410,8 @@ specific doubt that reading cannot.";
 
 /// The judge's prompt: the spec, the decisions and the diff. Nothing the working agent said.
 /// `cards`: the ones the change is for, one or several worked together.
-pub fn judge_prompt(cards: &[Card], project_decisions: &str, diff: &LaneDiff, proofs: &[Proof]) -> String {
+/// `earlier`: what the judge said last round, when `diff` is only the fix for it.
+pub fn judge_prompt(cards: &[Card], project_decisions: &str, diff: &LaneDiff, proofs: &[Proof], earlier: Option<&Judgement>) -> String {
     let mut p = String::new();
     if cards.len() > 1 {
         p.push_str(&format!("This change works {} cards together; judge it against each of them, and say which card a finding is about.\n\n", cards.len()));
@@ -397,6 +427,19 @@ pub fn judge_prompt(cards: &[Card], project_decisions: &str, diff: &LaneDiff, pr
         for pr in proofs {
             p.push_str(&format!("- `{}`: {}\n", pr.command, if pr.ok { "passed" } else { "failed" }));
         }
+    }
+    if let Some(j) = earlier {
+        p.push_str("\n## This is a round of fixes\n\nThe rest of the work was read in an earlier round. The diff below is only what changed since, to fix what was found then:\n\n");
+        p.push_str(&format!("The reviewer said: {}\n", j.summary.trim()));
+        for f in &j.findings {
+            let at = match (&f.file, f.line) {
+                (Some(file), Some(l)) => format!(" ({file}:{l})"),
+                (Some(file), None) => format!(" ({file})"),
+                _ => String::new(),
+            };
+            p.push_str(&format!("- [{}]{at} {}\n", f.severity, f.text.trim()));
+        }
+        p.push_str("\nJudge two things only: whether each blocker and major finding, and each check that failed, is settled (open the file when the diff does not show it), and whether the fix itself breaks anything. Minor findings and nits left as they were are fine. Raise nothing new about code the fix did not touch.\n");
     }
     p.push_str(&format!("\n## The diff ({}..{})\n\n", &diff.base[..diff.base.len().min(8)], &diff.head[..diff.head.len().min(8)]));
     for f in &diff.files {

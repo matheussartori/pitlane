@@ -20,6 +20,7 @@ use tempfile::TempDir;
 /// FAKE_MODE=linger hands off and then never leaves, whatever stdin does.
 /// FAKE_MODE=turns-once runs out of turns the first time in a worktree, then finishes.
 /// FAKE_MODE=partial hands off one stage of a larger card, with what is left.
+/// FAKE_MODE=fixer commits fix.ts when it is asked for another pass.
 /// FAKE_MODE=group hands off three cards: 1 done, 2 done, 3 stuck. FAKE_MODE=crash dies midway.
 const FAKE: &str = r#"#!/bin/bash
 # An aside, a copy of a run's session: one question on stdin, one answer.
@@ -33,7 +34,8 @@ fi
 # The judge, a side session: one prompt line on stdin, one result. FAKE_VERDICT picks the verdict;
 # FAKE_JUDGE, when set, is the whole verdict (JSON).
 if [[ " $* " == *" --permission-prompts none "* ]]; then
-  IFS= read -r line; echo "$line" > "$PWD/.judge-prompt"
+  IFS= read -r line; echo "$line" > "$PWD/.judge-prompt"; echo "$line" >> "$PWD/../.judge-prompts"
+  [ -n "$FAKE_JUDGE_SLOW" ] && sleep 2
   if [ -n "$FAKE_JUDGE" ]; then
     echo "{\"type\":\"result\",\"subtype\":\"success\",\"num_turns\":1,\"usage\":{},\"is_error\":false,\"total_cost_usd\":0.01,\"duration_ms\":40,\"structured_output\":$FAKE_JUDGE}"
     exit 0
@@ -51,6 +53,9 @@ while IFS= read -r line; do
     echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Reading the card."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"git status"}}]}}'
     echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"clean"}]}}'
     echo '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":99}}}}'
+    if [ "$FAKE_MODE" = "fixer" ] && grep -q "needs another pass" "$PWD/.briefing-seen"; then
+      echo "export const fixed = true;" > fix.ts && git add fix.ts && git -c user.name=T -c user.email=t@example.com commit -qm "fix"
+    fi
     if [ "$FAKE_MODE" = "slow" ]; then sleep 30 & wait $!; fi
     sleep 0.5
     if [ "$FAKE_MODE" = "ask" ]; then
@@ -2600,4 +2605,40 @@ async fn a_shared_session_takes_its_fix_round_with_all_its_cards() {
     let runs = s.list(None).unwrap();
     assert_eq!(runs.len(), 2, "one session and one round, for three cards");
     assert!(runs.iter().all(|m| m.with == ids[1..]));
+}
+
+/// After a round of fixes the judge reads only the fix, against what it had found; and while it
+/// reads, the run takes no agent's place.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_judge_reads_only_the_fix_and_holds_no_place() {
+    let judge = r#"{"verdict":"changes","summary":"No.","findings":[{"severity":"major","text":"Tier six is missing."}]}"#;
+    let (fx, _, id) = judged(judge, 1);
+    let wrapper = fx.home.join("judge.sh");
+    let text = fs::read_to_string(&wrapper).unwrap().replace("export FAKE_JUDGE=", "export FAKE_MODE=fixer FAKE_JUDGE_SLOW=1 FAKE_JUDGE=");
+    fs::write(&wrapper, text).unwrap();
+    aim(&fx, id, "deliv");
+    let s = Supervisor::new(Config { home: fx.home.clone(), claude_bin: wrapper.to_string_lossy().into_owned(), pit_bin: None });
+    s.start_queue();
+    let first = s.start(fx.repo.clone(), id, None, pitd::supervisor::StartOpts { autopilot: true, ..Default::default() }).unwrap();
+    let mut judging = false;
+    for _ in 0..400 {
+        let m = s.get(&first.id).unwrap();
+        judging |= m.judging && m.state == RunState::Verifying;
+        if !m.state.is_live() {
+            assert!(!m.judging, "over once it ends");
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(judging, "said while the judge reads");
+    settles(&fx, id, CardState::Done).await;
+    let runs = s.list(None).unwrap();
+    let fix = runs.iter().find(|m| m.round == 1).unwrap();
+    assert!(fix.fix && !first.fix);
+    let prompts = fs::read_to_string(fix.worktree.parent().unwrap().join(".judge-prompts")).unwrap();
+    let prompts: Vec<&str> = prompts.lines().collect();
+    assert_eq!(prompts.len(), 2);
+    assert!(prompts[0].contains("tiers = 6") && !prompts[0].contains("round of fixes"));
+    assert!(prompts[1].contains("Tier six is missing.") && prompts[1].contains("fixed = true"));
+    assert!(!prompts[1].contains("tiers = 6"), "what was read already is left out");
 }

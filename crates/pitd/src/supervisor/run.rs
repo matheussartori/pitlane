@@ -135,6 +135,7 @@ impl Supervisor {
             round: opts.round,
             autopilot: opts.autopilot,
             extensions: opts.extensions,
+            fix: opts.fix,
             with,
             ..RunMeta::new(id.clone(), r.root.clone(), card, SessionKind::Run, now)
         };

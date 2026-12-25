@@ -610,7 +610,7 @@ impl Perf {
                 top.sort_by_key(|x| std::cmp::Reverse(x.1));
                 json!({
                     "id": m.id, "card": m.card, "title": m.card_title, "kind": m.kind, "repo": m.repo, "branch": m.branch,
-                    "model": m.model, "started_at": m.started_at, "pid": m.pid, "state": state,
+                    "model": m.model, "started_at": m.started_at, "pid": m.pid, "state": state, "judging": m.judging,
                     "paused_by": hold.map(|h| h.why.word()), "paused_since": hold.map(|h| h.since),
                     "mem": mem, "cpu": cpu, "procs": pids.len(),
                     "top": top.iter().take(4).map(|(n, mm, c)| json!({ "name": n, "mem": mm, "cpu": c })).collect::<Vec<_>>(),
