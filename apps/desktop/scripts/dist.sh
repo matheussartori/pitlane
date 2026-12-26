@@ -12,12 +12,14 @@ cd "$(dirname "$0")/.."
 desktop=$(pwd)
 root=$(cd ../.. && pwd)
 out=$root/target/dist
+# Only this version's installers are copied: the build folders keep those of earlier versions.
+version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
 export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
 
 mac() {
   npx tauri build
   rm -rf "$out/mac" && mkdir -p "$out/mac"
-  cp "$root"/target/release/bundle/dmg/*.dmg "$out/mac/"
+  cp "$root"/target/release/bundle/dmg/*_"$version"_*.dmg "$out/mac/"
 }
 
 in_docker() {
@@ -44,11 +46,11 @@ in_docker() {
 }
 
 linux() {
-  in_docker linux linux.Dockerfile "npx tauri build" "/target/release/bundle/deb/*.deb /target/release/bundle/appimage/*.AppImage"
+  in_docker linux linux.Dockerfile "npx tauri build" "/target/release/bundle/deb/*_${version}_*.deb /target/release/bundle/appimage/*_${version}_*.AppImage"
 }
 
 win() {
-  in_docker win windows.Dockerfile "npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc" "/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe"
+  in_docker win windows.Dockerfile "npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc" "/target/x86_64-pc-windows-msvc/release/bundle/nsis/*_${version}_*.exe"
 }
 
 case ${1:-} in
