@@ -31,7 +31,7 @@
 You write cards on a board. Pitlane asks you every question about them up front, gives each card its own branch and worktree, runs Claude Code on it, has the work checked, and merges it through a queue. Every agent it starts shows up live, and you can stop any of them.
 
 > [!NOTE]
-> **Pre-release (v0.0.2).** Builds for macOS (Apple Silicon), Linux and Windows (x86_64). The [latest release](https://github.com/matheussartori/pitlane/releases/latest) has unsigned builds, or you can build it from source. This version supports Claude Code only. It still has rough edges, and Linux and Windows are newer than macOS; support for other agents (Codex and Antigravity first) follows.
+> **Pre-release (v0.0.3).** Builds for macOS (Apple Silicon), Linux and Windows (x86_64). The [latest release](https://github.com/matheussartori/pitlane/releases/latest) has unsigned builds, or you can build it from source. This version supports Claude Code only. It still has rough edges, and Linux and Windows are newer than macOS; support for other agents (Codex and Antigravity first) follows.
 
 ## Contents
 
