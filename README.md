@@ -14,13 +14,15 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="https://github.com/matheussartori/pitlane/releases"><img alt="Latest version" src="https://img.shields.io/github/v/release/matheussartori/pitlane?include_prereleases&label=version&color=8fb800"></a>
   <img alt="Platform: macOS, Linux, Windows" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey">
-  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-8fb800">
+  <img alt="Agents: Claude Code, Codex, Antigravity" src="https://img.shields.io/badge/agents-Claude%20Code%20%7C%20Codex%20%7C%20Antigravity-lightgrey">
   <img alt="Built with Rust and Tauri" src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri-b7410e">
 </p>
 
 <p align="center">
   <a href="#getting-started">Getting started</a> ·
+  <a href="#agents">Agents</a> ·
   <a href="#tour">Tour</a> ·
   <a href="#cli-reference">CLI</a> ·
   <a href="#contributing">Contributing</a>
@@ -40,11 +42,12 @@
 - **It fits your machine.** Agents start as memory allows, and step aside when it gets tight.
 
 > [!NOTE]
-> **Pre-release (v0.1.0).** Builds for macOS (Apple Silicon), Linux and Windows (x86_64). The [latest release](https://github.com/matheussartori/pitlane/releases/latest) has unsigned builds, or you can build it from source. It still has rough edges, and Linux and Windows are newer than macOS. Codex and Antigravity work cards; the analysis, the judge and the talks need Claude Code.
+> **Still a pre-release.** [Installers](https://github.com/matheussartori/pitlane/releases) for macOS (Apple Silicon), Linux and Windows (x86_64), not signed yet; or build it from source. It has rough edges, and Linux and Windows are the least tried.
 
 ## Contents
 
 - [How it works](#how-it-works)
+- [Agents](#agents)
 - [Tour](#tour)
 - [Features](#features)
 - [Architecture](#architecture)
@@ -84,12 +87,30 @@ flowchart TB
 
 <sub>Green marks the two steps that wait for you.</sub>
 
-1. **Cards.** Add work from the Board, the CLI (`pit card add`), the editor (select code and press ⌘L), your phone, or Claude Code itself through the `pitlane` MCP server.
+1. **Cards.** Add work from the Board, the CLI (`pit card add`), the editor (select code and press ⌘L), your phone, or an agent through the `pitlane` MCP server. Paste a list in the *Ask Claude* bar and it writes the cards for you. A card takes images too, and every run gets them.
 2. **Analyse.** One read-only session per card writes notes, sizes the card, finds what it depends on and sends its questions to the Inbox. Each answer becomes a project decision that every later run reads.
 3. **Run all.** Pitlane starts every card that can run now and the rest as work lands. Small cards that touch the same code may share one session and one lane, up to four at a time. It works in the daemon, so the app, `pit run-all` and the phone all show and control the same queue.
 4. **Work.** The agent starts at once, with the worktree's setup beside it, and gets a briefing of the files to look at. The card shows how far it is and about how long is left.
 5. **Check.** Your commands run while a separate Claude session judges the diff. While rounds are left (`max_rounds`), findings go back to the same session, and the judge then reads only the fix. A card that passes finishes by itself. It comes back to you only with a question, or when something still fails after the last round. Conflicts are resolved by the agent.
 6. **Deliver.** The cards of a round form a *delivery*, across every repository of the project (`[project] repos`). *Send to dev* takes what is ready through the merge queue and leaves the delivery open for more. *Deliver to main* can run a step that must pass first, such as your E2E tests, then ships, cleans the branches it proved are in main (with undo) and brings your stages level again.
+
+## Agents
+
+Pitlane has no agent of its own. It drives the official command lines you already have, signed in as you.
+
+| | Claude Code | Codex | Antigravity |
+| --- | --- | --- | --- |
+| Works cards | Yes | Yes | Yes |
+| Model and effort per card | Yes | Yes | Yes |
+| Live session, messages, approvals, stop and resume | Yes | Yes | Yes |
+| Plan left and resets in Usage | Yes | Yes | Yes |
+| Analyses cards, judges the result, answers *Ask Claude* | Yes | No | No |
+| Several accounts | Yes | No | No |
+| CLI it needs | `claude` | `codex` | `agy` |
+
+So Claude Code is required, and the other two are optional. Pick the agent on the card, or set the repository's own in `flow.toml`; a card that picks nothing uses that one.
+
+When the agent you picked is at its limit, the card goes on with the repository's own and says so. Pitlane can also fall back to another model. An API key, which is paid per token, always asks you first.
 
 ## Tour
 
@@ -153,14 +174,15 @@ flowchart TB
 | **Preview** | ⌥6 | A lane's dev server inside the app. The URL is detected from terminal output. |
 | **Usage** | ⌥7 | What is left of your Claude Code, Codex and Antigravity plans and when each limit resets, as their own CLIs say it, then what each card spent. |
 | **Reports** | ⌥8 | One report per delivery: what it came to in a sentence, what the agents suggest next (each a card in one click), and its cards, one line each. Exportable to PDF. |
-| **Performance** | ⌥9 | What the agents take of this machine, and how it is shared: a session starts only when what it usually takes fits in the free memory; when memory gets tight the newest one leaves at the end of a step and goes on, in the same conversation, once there is room. Setups and checks take turns. |
+| **Performance** | ⌥9 | What the agents take of this machine, and how it is shared: a session starts only when what it usually takes fits in the free memory; when memory gets tight the newest one leaves at the end of a step and goes on, in the same conversation, once there is room. Setups and checks take turns. *Full* gives the agents the machine; *Light* keeps it responsive while you use it, and Pitlane can switch between them by itself. |
 
-Also included:
+The first five are always in the bar; the others are behind its menu. Also included:
 
+- **⌘K for everything.** One field finds cards, lanes, agents, screens and actions, and shows each one's shortcut.
+- **Here or away.** Here, a run asks you what is yours to decide and waits a while. Away, it takes its own recommendation and writes it on the card. A decision that is costly to undo is never taken for you.
 - **Approvals in the app.** Agent permission prompts come to Pitlane. You can allow once, for the rest of the run, or always (saved to `flow.toml`), or deny with a reason.
 - **How far, and how long.** A card shows about how long it should take before it starts, from what the project's cards took, and a percentage with the time left while it works, on the Board and on the Terminal. The agent says it at the end of each step; when it says nothing, the bar follows the usual time. Both are estimates.
-- **An AI per card.** Pick Claude Code, Codex or Antigravity on the card, with its model and effort, or leave it to the project's own. If the one you picked is at its limit, the card goes on with the project's own and says so.
-- **Accounts and routing.** Use several Claude profiles and switch between them yourself. When a model hits its usage limit, the run can fall back to another model or to an API key, and the API key always asks you first.
+- **Several Claude accounts.** Keep more than one profile and switch between them yourself, per repository. Pitlane never does it for you.
 - **On-device dictation.** Whisper large-v3-turbo runs locally (with Metal on a Mac, on the CPU on Linux and Windows). Audio never leaves the machine.
 - **Your phone, through Telegram (opt-in).** A bot you create with @BotFather brings what a run asks you and the permissions it waits on to your phone, one topic per repository, with a button per option. Each message turns into how it ended once it is answered, there or on the computer. From the chat you also add cards, start or queue them, approve or send back a review, message or stop a run, and switch Presence. The bot obeys one chat, paired with a code from the app, and stops when Pitlane closes. Set it up in Settings → Telegram or with `pit telegram`.
 - **Nothing runs after you close the app.** Quitting stops every agent and shell and pauses the merge queue.
@@ -172,7 +194,7 @@ flowchart LR
   subgraph UIs
     D[Desktop app<br/>Tauri 2 + Solid]
     C[pit CLI]
-    M[pit mcp<br/>MCP server for Claude Code]
+    M[pit mcp<br/>MCP server]
   end
   D -- Unix socket --> P
   C -- Unix socket --> P
@@ -191,7 +213,7 @@ flowchart LR
 
 ### Account rules (non-negotiable)
 
-- Pitlane never reads, copies, stores or proxies login tokens, and never uses a subscription login through an SDK. You sign in with `claude auth login`, and API keys stay behind your own `apiKeyHelper`.
+- Pitlane never reads, copies, stores or proxies login tokens, and never uses a subscription login through an SDK. You sign in to each agent with its own CLI, and API keys stay behind your own `apiKeyHelper`.
 - Pitlane never switches between two accounts of the same provider automatically. It only falls back automatically to another model, another provider, or an API key.
 
 ## Requirements
@@ -200,9 +222,9 @@ flowchart LR
   - On Windows the Code tab needs `code-server` on your `PATH` (code-server publishes no Windows build to bundle), and the Performance governor cannot pause or deprioritize agents.
 - `git` 2.38 or newer (needed for `merge-tree --write-tree`)
 - [Claude Code](https://docs.claude.com/claude-code) installed and signed in (`claude auth login`)
-- Optional: the Codex and Antigravity CLIs, installed and signed in, to let them work cards
+- Optional: the Codex (`codex`) and Antigravity (`agy`) CLIs, on your `PATH` and signed in, to let them work cards
 - Optional: `gh`, to detect merged PRs
-- To build from source: [Rust](https://rustup.rs) 1.90 or newer (edition 2024), and Node.js 20.19 or newer with npm
+- To build from source: [Rust](https://rustup.rs) 1.96 or newer (edition 2024), and Node.js 20.19 or newer with npm
 
 > If rustup was installed with Homebrew, it is keg-only. Add `/opt/homebrew/opt/rustup/bin` to your `PATH`.
 
@@ -210,7 +232,7 @@ flowchart LR
 
 ### From a release
 
-Download your build from [Releases](https://github.com/matheussartori/pitlane/releases/latest).
+Download your build from [Releases](https://github.com/matheussartori/pitlane/releases).
 
 **macOS (Apple Silicon).** Open the `.dmg` and drag Pitlane to Applications. The build is not signed or notarized yet, so macOS blocks it as downloaded from the internet. Clear that flag once:
 
@@ -290,6 +312,8 @@ pit init                              # writes .pitlane/flow.toml and turns on g
 claude mcp add pitlane -- pit mcp     # lets Claude Code create and update cards
 ```
 
+Through that server an agent can list, read, add, change and delete cards, ask you questions, add notes, message a run and read a card's briefing.
+
 ## Configuration
 
 | File | Scope | Purpose |
@@ -363,6 +387,10 @@ Pitlane does not write anything into your repository except `.pitlane/flow.toml`
 ├── deliveries/          each delivery: its branch, rounds, open or concluded
 ├── queue.json           merge queue (survives restarts)
 ├── routing.toml         accounts and model route
+├── profiles/            sign-ins of the extra Claude accounts, written by Claude Code itself
+├── performance.json     how the machine is shared
+├── presence.json        here or away
+├── pitd.log             the daemon's log
 ├── trash.jsonl          what `pit clean` removed (undo for 30 days)
 ├── telegram.json        the Telegram bot's token and paired chat (only you can read it)
 └── pitd.sock            daemon socket
@@ -393,9 +421,9 @@ Conventions:
 
 ```
 crates/
-  pit-core/        all logic: cards, lanes, git, flow, index, brief, plan, queue, accounts, verify
-  pitd/            daemon: run supervisor, sessions, presence, performance
-  pit/             CLI, TUI helpers and the MCP server
+  pit-core/        all logic: cards, lanes, git, flow, index, brief, plan, queue, deliveries, accounts, verify
+  pitd/            daemon: run supervisor, Run all, presence, performance, Telegram bot
+  pit/             CLI, the MCP server, and the bridge to Codex and Antigravity
 apps/desktop/
   src/             Solid UI (one file per screen)
   src-tauri/       Tauri backend: PTY, dictation, code-server, preview, daemon client
@@ -439,10 +467,10 @@ Contributions are welcome. In short:
 
 ## Acknowledgements
 
-Pitlane stands on [Claude Code](https://github.com/anthropics/claude-code), [Tauri](https://tauri.app), [Solid](https://www.solidjs.com), [code-server](https://github.com/coder/code-server), [xterm.js](https://xtermjs.org), [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [tree-sitter](https://tree-sitter.github.io).
+Pitlane stands on [Claude Code](https://github.com/anthropics/claude-code), [Codex](https://github.com/openai/codex), Antigravity, [Tauri](https://tauri.app), [Solid](https://www.solidjs.com), [code-server](https://github.com/coder/code-server), [xterm.js](https://xtermjs.org), [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [tree-sitter](https://tree-sitter.github.io).
 
 ## License
 
 [MIT](LICENSE) © Matheus Sartori
 
-Pitlane is an independent project, not affiliated with or endorsed by Anthropic. Claude and Claude Code are trademarks of Anthropic.
+Pitlane is an independent project, not affiliated with or endorsed by Anthropic, OpenAI or Google. Claude and Claude Code are trademarks of Anthropic; Codex and Antigravity belong to OpenAI and Google.
