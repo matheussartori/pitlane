@@ -4,33 +4,34 @@ The locked system. Every UI change reads this first; surfaces share it. Change i
 Live specimen: `design/index.html`.
 
 ## System
-- Rebranded 31 dec 2026: the person found the previous look ugly, childish and dated. This section wins over any older line below that disagrees with it
-- Idea: a pit wall. Near-black, almost no boxes, big figures, one lime mark on what waits on you. Hierarchy comes from size and space, never from more borders
+- Rebranded 31 dec 2026, third pass the same day: wide type, 44px figures and slabs of lime read as childish. This section wins over any older line below that disagrees with it
+- Idea: Apple's minimalism. The system's own type at modest sizes, one material (glass over a lit, finely grained ground), and neon only as a small light on what waits on you. Hierarchy comes from space, weight and material, never from size or colour alone
 - Modes: dark (default) and light (re-derived, never inverted)
 
 ## Tokens
 `design/tokens.css` is the source of truth. Roles:
-- Ground: `--color-paper` is the whole window, edge to edge (no inset panel); `-2` what floats or waits on you (tiles, options, sheets, the line to Claude); `-3` buttons and hover; `-sunk` terminal, diff, code. All neutral, zero chroma. Regions part with a hairline (`--color-rule`), not with a box
-- Accent `--color-accent` (lime, hue 122) means "your move": the one primary button (lime fill, dark text), the current screen's underline, the count and the state of what waits on you, focus. In the light theme text takes `--color-accent-text`, a dark lime, never the fill's lime
+- Ground: `--ground` (lit from above) with `--grain` over it at `--grain-alpha`, the whole window, edge to edge. `--color-paper-sunk` is the terminal, diffs and code
+- Materials: tiles are `--glass` with `--glass-edge` (light caught on the top edge, a soft drop); what floats (menus, sheets, toasts, the line to Claude) is `--glass-float` with `--blur`; buttons are `--control` with `--control-edge`. Never a flat grey fill for these
+- Accent `--color-accent` (neon lime, hue 123) means "your move" and is a light, not a paint: a 5 to 6px dot with `--glow` beside a quiet word, the key and the hairline of the recommended option, the one primary button, focus. Never a filled row, a stripe or a paragraph in lime. In the bar only the Inbox's count is lit. In the light theme text takes `--color-accent-text`
 - States: `--color-fail` is the only other colour in the UI. Running and done are neutral, said by icon and word. Green and red stay in diffs and terminal output
-- Faces: Mona Sans (variable, bundled). `--font-body` at normal width; `--font-display` is the same face at 125% width ("Mona Wide"), for titles, figures and section heads only. Hack is the mono, for code, terminal and diffs; names of lanes and sessions are UI text, not mono
-- Scale: 14 UI, 13 secondary, 12 meta, 16 for a card or an option that waits on you, 22 sheet titles, 28 screen titles, 32 a question, 44 figures
-- Controls 32 high (40 large, 48 at the Board's foot), radius 9; tiles and options 14; sheets 20
+- Faces: SF Pro through `-apple-system`; Mona Sans (bundled) where there is no SF. Hack is the mono, for code, terminal and diffs; names of lanes and sessions are UI text, not mono
+- Scale: 13.5 UI, 12.5 secondary, 11.5 meta, 15 for an option, 19 sheet titles, 26 screen titles and a question, 28 figures. Weights 400, 510 and 600
+- Controls 28 high (34 large, 44 at the Board's foot), radius 8; tiles 14; the question 20
 - The terminal and the agent log are drawn crisp, with no bloom; rows at 1.22 (terminal) and 1.5 (log)
 
 ## Brand
 - The mark: a P drawn as a track, the pit lane leaving it and rejoining, the car as a dot on the lane
 
 ## Controls
-- Primary: lime fill, dark text. One per view; on the Board it is the first thing that waits on you
-- Secondary: paper-3 fill, no ring. Ghost: text only. Destructive: fail text, always undoable
+- Primary: neon fill, dark text, a faint light around it. One per view; on the Board it is the first thing that waits on you
+- Secondary: `--control`, lit on its top edge. Ghost: text only. Destructive: fail text, always undoable
 - Every interactive control ships 8 states: default, hover, focus-visible (instant, never animated), active (scale .97), disabled (.55), loading, error, success
 
 ## Screens (31 dec 2026)
-- Bar: one 52px bar on top: the repository, five screens by name (Inbox, Board, Lanes, Terminal, Code) with a lime figure when something there waits on you, then the account's meters, search, the side panel and "More screens" (Preview, Ledger, Reports, Performance, Settings). No icon stands alone for a screen
-- Board: a 44px figure heads each column. Needs you is wider, and its cards are the only filled tiles, each with the button that settles it (Answer, Review, Decide, Open). The other columns are plain rows. A card says its title, why, and one state; nothing that its column already says. The line to Claude, the agents at work and New card sit at the foot
+- Bar: one 52px bar on top: the repository at the left, the five screens (Inbox, Board, Lanes, Terminal, Code) as a segmented control in the middle, then the account's meters, search, the side panel and "More screens" (Preview, Ledger, Reports, Performance, Settings). No icon stands alone for a screen
+- Board: five equal columns, each headed by its name and a muted count. Every card is the same glass tile; one that waits on you adds the lit dot and the button that settles it (Answer, Review, Decide, Open). A card says its title, why, and one state; nothing that its column already says. The line to Claude, the agents at work and New card float at the foot
 - Deliveries, on the Board and on Lanes: one sentence for where it stands ("Ready to send to dev"), what each stage lacks in words ("missing 2 commits from demo-games"), and one next step. Never squares or fractions
-- Inbox: one question fills the screen at 32px; the recommended option is lime
+- Inbox: one question at a time on one tile, at 26px; the recommended option has a neon hairline and its key lit
 - Card sheet: its open questions come before the spec
 
 ## Product patterns (see the specimen)

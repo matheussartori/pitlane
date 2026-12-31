@@ -5,18 +5,18 @@
   color-scheme: dark;
 
   /* Ground: charcoal, never near-black, small elevation steps, one sunk step for terminals and wells. */
-  --color-paper: oklch(14.5% 0 0);
-  --color-paper-2: oklch(19.5% 0 0);
-  --color-paper-3: oklch(25% 0 0);
-  --color-paper-sunk: oklch(11.5% 0 0);
-  --color-frame: oklch(14.5% 0 0); /* the window around the content panel, darkest */
-  --color-rule: oklch(24% 0 0); /* felt, not seen (Linear 2026): one notch softer */
-  --color-rule-strong: oklch(36% 0 0);
+  --color-paper: oklch(16% 0.003 285);
+  --color-paper-2: oklch(21.5% 0.004 285);
+  --color-paper-3: oklch(27.5% 0.005 285);
+  --color-paper-sunk: oklch(12.5% 0.003 285);
+  --color-frame: oklch(16% 0.003 285); /* the window around the content panel, darkest */
+  --color-rule: oklch(100% 0 0 / 0.08); /* felt, not seen (Linear 2026): one notch softer */
+  --color-rule-strong: oklch(100% 0 0 / 0.16);
 
   /* Ink. */
-  --color-ink: oklch(98% 0 0);
-  --color-ink-2: oklch(82% 0 0);
-  --color-muted: oklch(64% 0 0);
+  --color-ink: oklch(96.5% 0.001 285);
+  --color-ink-2: oklch(82% 0.003 285);
+  --color-muted: oklch(65% 0.006 285);
   --color-term-ink: oklch(90.5% 0.003 90); /* terminal and agent text: a step under UI ink, as bright as Warp's (about #dededd) */
   --color-term-code: oklch(79% 0.1 268); /* code and links in the agent's words: Claude Code's lavender */
   --color-term-paper: var(--color-paper-sunk); /* what the terminal and the agent's log sit on */
@@ -34,11 +34,11 @@
   --ansi-white: oklch(86% 0.002 90); --ansi-bright-white: oklch(97% 0.002 90);
 
   /* Accent: your move. Primary action, focus, selection, "needs you". Under 5% of any screen. */
-  --color-accent: oklch(90% 0.21 122);
-  --color-accent-ink: oklch(20% 0.05 124);
-  --color-accent-text: oklch(90% 0.2 122);
-  --color-accent-wash: oklch(28% 0.05 124);
-  --color-focus: oklch(90% 0.21 122);
+  --color-accent: oklch(93% 0.24 123);
+  --color-accent-ink: oklch(21% 0.06 124);
+  --color-accent-text: oklch(93% 0.21 123);
+  --color-accent-wash: oklch(93% 0.24 123 / 0.12);
+  --color-focus: oklch(93% 0.22 123 / 0.75);
 
   /* Agent states. Never colour alone: every state also has an icon and a word. */
   --color-run: oklch(80% 0.07 235);
@@ -62,65 +62,80 @@
   --code-comment: var(--color-muted);
 
   /* Type. One family at small sizes: Geist (UI), Geist Mono (code, terminal, figures). A dense tool, not a page. */
-  --font-display: "Mona Wide", "Mona Sans Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-body: "Mona Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Mona Sans Variable", system-ui, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Mona Sans Variable", system-ui, sans-serif;
   --font-outlier: "Hack", "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace; /* Hack, the terminal's face (Warp's), is the one mono everywhere since 24 nov 2026: a branch name, a diff and the shell read alike */
   --font-mono: var(--font-outlier);
 
   /* Scale (revised 24 nov 2026, the reading pass): every step half a pixel up and nothing under 12.5, so the small text that fills
    * a dense screen (meta, sub-lines, labels) reads without leaning in; nothing in the app is larger than 20. Prose reads at --text-lg. */
-  --text-xs: 0.75rem;  /* 12.5: meta, kbd, figures under a row */
-  --text-sm: 0.8125rem;  /* 13.5: secondary rows, labels */
-  --text-md: 0.875rem;  /* 14.5: UI default */
-  --text-lg: 1rem;  /* 15.5: prose (specs, walkthroughs) */
-  --text-xl: 1.375rem;   /* 17: sheet and panel titles */
-  --text-2xl: 1.75rem;  /* 19: screen titles */
+  --text-xs: 0.71875rem;  /* 12.5: meta, kbd, figures under a row */
+  --text-sm: 0.78125rem;  /* 13.5: secondary rows, labels */
+  --text-md: 0.84375rem;  /* 14.5: UI default */
+  --text-lg: 0.9375rem;  /* 15.5: prose (specs, walkthroughs) */
+  --text-xl: 1.1875rem;   /* 17: sheet and panel titles */
+  --text-2xl: 1.375rem;  /* 19: screen titles */
   --text-3xl: 0.84375rem; /* 13.5: lane numbers, in mono */
-  --text-figure: 2.75rem; --text-display: 2rem; /* 20: an empty state's head */
-  --weight-regular: 420; --weight-strong: 560; --weight-display: 640; /* Geist is variable: a little fuller than 400/500/600, as Warp's text is; Hack has 400 and 700 only, so bold mono is written as 700 */
+  --text-figure: 1.75rem; --text-display: 1.625rem; /* 20: an empty state's head */
+  --weight-regular: 400; --weight-strong: 510; --weight-display: 600; /* Geist is variable: a little fuller than 400/500/600, as Warp's text is; Hack has 400 and 700 only, so bold mono is written as 700 */
   --leading-tight: 1.2; --leading-ui: 1.5; --leading-prose: 1.6;
-  --tracking-display: -0.022em;
+  --tracking-display: -0.018em;
 
   /* Space: 4px grid. */
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px;
   --space-lg: 24px; --space-xl: 32px; --space-2xl: 48px; --space-3xl: 64px; --space-4xl: 96px;
 
   /* Sizes. Desktop: controls 28 (default) and 32 (prominent), rows 32. */
-  --control-h: 32px; --control-h-lg: 40px; --row-h: 32px; --bar-h: 52px;
+  --control-h: 28px; --control-h-lg: 34px; --row-h: 32px; --bar-h: 52px;
   --tower-w: 264px; --rail-w: 220px; --measure: 72ch;
   --container: 1280px; --gutter: 28px;
 
   /* Radius: small and concentric. No pills: --radius-pill stays only for round marks (switches, meters). */
-  --radius-sm: 5px; --radius-md: 9px; --radius-lg: 14px; --radius-pill: 999px;
+  --radius-sm: 5px; --radius-md: 8px; --radius-lg: 14px; --radius-pill: 999px;
   --rule-hair: 1px;
 
   /* Depth: lightness and an inset hairline on dark; no drop shadows. */
-  --ring: inset 0 0 0 1px var(--color-rule);
-  --ring-strong: inset 0 0 0 1px var(--color-rule-strong);
-  --ring-field: inset 0 0 0 1px var(--color-rule-strong); /* field edges: a hairline on a filled field (the fill says "field") */
-  --shadow-pop: 0 0 0 1px var(--color-rule-strong);
+  --ring: inset 0 0 0 0.5px oklch(100% 0 0 / 0.14), inset 0 1px 0 oklch(100% 0 0 / 0.05);
+  --ring-strong: inset 0 0 0 0.5px oklch(100% 0 0 / 0.3), inset 0 1px 0 oklch(100% 0 0 / 0.08);
+  --ring-field: inset 0 0 0 0.5px oklch(100% 0 0 / 0.18), inset 0 1px 3px oklch(0% 0 0 / 0.35); /* field edges: a hairline on a filled field (the fill says "field") */
+  --shadow-pop: 0 0 0 0.5px oklch(100% 0 0 / 0.16), 0 24px 64px -12px oklch(0% 0 0 / 0.7), 0 4px 14px oklch(0% 0 0 / 0.35);
 
   /* Motion: state, never decoration. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-micro: 120ms; --dur-short: 200ms; --dur-long: 360ms;
 
   --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+
+  /* Materials: what a surface is made of. The ground is lit from above and has a fine grain; tiles are a sheet of glass that catches that light on its top edge; what floats is thicker glass over a blur. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  --grain-alpha: 0.16;
+  --ground: radial-gradient(120% 70% at 50% -20%, oklch(27% 0.008 285), transparent 70%), linear-gradient(oklch(17.5% 0.004 285), oklch(13% 0.003 285));
+  --glass: linear-gradient(oklch(100% 0 0 / 0.075), oklch(100% 0 0 / 0.035));
+  --glass-hover: linear-gradient(oklch(100% 0 0 / 0.115), oklch(100% 0 0 / 0.065));
+  --glass-edge: inset 0 0 0 0.5px oklch(100% 0 0 / 0.12), inset 0 1px 0 oklch(100% 0 0 / 0.09), 0 10px 24px -14px oklch(0% 0 0 / 0.8);
+  --glass-float: oklch(23% 0.005 285 / 0.72);
+  --blur: blur(36px) saturate(1.7);
+  --control: linear-gradient(oklch(100% 0 0 / 0.14), oklch(100% 0 0 / 0.09));
+  --control-hover: linear-gradient(oklch(100% 0 0 / 0.2), oklch(100% 0 0 / 0.14));
+  --control-edge: inset 0 0 0 0.5px oklch(100% 0 0 / 0.12), inset 0 1px 0 oklch(100% 0 0 / 0.12), 0 1px 2px oklch(0% 0 0 / 0.3);
+  /* The lit mark: neon, small, with its own light. */
+  --glow: 0 0 6px oklch(93% 0.24 123 / 0.75), 0 0 16px oklch(93% 0.24 123 / 0.4);
 }
 
 /* Light: re-derived per token. Hue never moves; elevation steps darker; accent darkens for text contrast.
  * Applied by an explicit [data-mode|data-theme="light"], or by the OS when no mode is set. */
 :root[data-mode="light"], :root[data-theme="light"] {
   color-scheme: light;
-  --color-paper: oklch(100% 0 0);
-  --color-paper-2: oklch(96.8% 0 0);
-  --color-paper-3: oklch(92.5% 0 0);
-  --color-paper-sunk: oklch(97.8% 0 0);
-  --color-frame: oklch(100% 0 0); /* the window around the content panel */
-  --color-rule: oklch(91.5% 0 0);
-  --color-rule-strong: oklch(82% 0 0);
-  --color-ink: oklch(15% 0 0);
-  --color-ink-2: oklch(36% 0 0);
-  --color-muted: oklch(48% 0 0);
+  --color-paper: oklch(97% 0.002 285);
+  --color-paper-2: oklch(99.4% 0.001 285);
+  --color-paper-3: oklch(92.5% 0.003 285);
+  --color-paper-sunk: oklch(99.6% 0 0);
+  --color-frame: oklch(97% 0.002 285); /* the window around the content panel */
+  --color-rule: oklch(0% 0 0 / 0.08);
+  --color-rule-strong: oklch(0% 0 0 / 0.18);
+  --color-ink: oklch(20% 0.004 285);
+  --color-ink-2: oklch(38% 0.005 285);
+  --color-muted: oklch(50% 0.007 285);
   --color-term-ink: oklch(19% 0.003 255);
   --color-term-paper: oklch(100% 0 0); /* Warp's light ground: pure white */
   --color-term-select: oklch(89% 0.004 255);
@@ -133,11 +148,11 @@
   --ansi-magenta: oklch(50% 0.16 320); --ansi-bright-magenta: oklch(57% 0.14 320);
   --ansi-cyan: oklch(52% 0.1 205); --ansi-bright-cyan: oklch(58% 0.09 205);
   --ansi-white: oklch(64% 0.003 255); --ansi-bright-white: oklch(74% 0.003 255);
-  --color-accent: oklch(84% 0.2 124);
-  --color-accent-ink: oklch(20% 0.05 124);
-  --color-accent-text: oklch(48% 0.13 128);
-  --color-accent-wash: oklch(95.5% 0.06 122);
-  --color-focus: oklch(55% 0.15 128);
+  --color-accent: oklch(88% 0.24 124);
+  --color-accent-ink: oklch(21% 0.06 124);
+  --color-accent-text: oklch(47% 0.14 128);
+  --color-accent-wash: oklch(88% 0.24 124 / 0.2);
+  --color-focus: oklch(62% 0.19 128 / 0.8);
   --color-run: oklch(47% 0.1 240);
   --color-done: oklch(49% 0.13 152);
   --color-fail: oklch(52% 0.19 25);
@@ -151,21 +166,34 @@
   --code-string: oklch(49% 0.11 152);
   --code-number: oklch(54% 0.095 195);
   --code-fn: oklch(50% 0.16 258);
-  --shadow-pop: 0 0 0 1px var(--color-rule), 0 4px 16px oklch(20% 0.02 255 / 0.10);
+  --shadow-pop: 0 0 0 0.5px oklch(0% 0 0 / 0.14), 0 24px 64px -12px oklch(0% 0 0 / 0.28), 0 4px 14px oklch(0% 0 0 / 0.08);
+  --grain-alpha: 0.3;
+  --ground: linear-gradient(oklch(97.5% 0.002 285), oklch(95.5% 0.003 285));
+  --glass: linear-gradient(oklch(100% 0 0), oklch(100% 0 0 / 0.86));
+  --glass-hover: linear-gradient(oklch(100% 0 0), oklch(100% 0 0));
+  --glass-edge: 0 0 0 0.5px oklch(0% 0 0 / 0.08), 0 1px 2px oklch(0% 0 0 / 0.05), 0 10px 24px -14px oklch(0% 0 0 / 0.18);
+  --glass-float: oklch(99% 0.001 285 / 0.76);
+  --control: linear-gradient(oklch(100% 0 0), oklch(98% 0 0));
+  --control-hover: linear-gradient(oklch(97% 0 0), oklch(95% 0 0));
+  --control-edge: 0 0 0 0.5px oklch(0% 0 0 / 0.14), 0 1px 1.5px oklch(0% 0 0 / 0.1);
+  --glow: 0 0 0 0.5px oklch(55% 0.18 128), 0 0 8px oklch(80% 0.24 126 / 0.6);
+  --ring: inset 0 0 0 0.5px oklch(0% 0 0 / 0.12);
+  --ring-strong: inset 0 0 0 0.5px oklch(0% 0 0 / 0.28);
+  --ring-field: inset 0 0 0 0.5px oklch(0% 0 0 / 0.2);
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-mode]):not([data-theme]) {
     color-scheme: light;
-    --color-paper: oklch(100% 0 0);
-    --color-paper-2: oklch(96.8% 0 0);
-    --color-paper-3: oklch(92.5% 0 0);
-    --color-paper-sunk: oklch(97.8% 0 0);
-    --color-frame: oklch(100% 0 0); /* the window around the content panel */
-    --color-rule: oklch(91.5% 0 0);
-    --color-rule-strong: oklch(82% 0 0);
-    --color-ink: oklch(15% 0 0);
-    --color-ink-2: oklch(36% 0 0);
-    --color-muted: oklch(48% 0 0);
+    --color-paper: oklch(97% 0.002 285);
+    --color-paper-2: oklch(99.4% 0.001 285);
+    --color-paper-3: oklch(92.5% 0.003 285);
+    --color-paper-sunk: oklch(99.6% 0 0);
+    --color-frame: oklch(97% 0.002 285); /* the window around the content panel */
+    --color-rule: oklch(0% 0 0 / 0.08);
+    --color-rule-strong: oklch(0% 0 0 / 0.18);
+    --color-ink: oklch(20% 0.004 285);
+    --color-ink-2: oklch(38% 0.005 285);
+    --color-muted: oklch(50% 0.007 285);
   --color-term-ink: oklch(19% 0.003 255);
   --color-term-paper: oklch(100% 0 0); /* Warp's light ground: pure white */
   --color-term-select: oklch(89% 0.004 255);
@@ -178,11 +206,11 @@
     --ansi-magenta: oklch(50% 0.16 320); --ansi-bright-magenta: oklch(57% 0.14 320);
     --ansi-cyan: oklch(52% 0.1 205); --ansi-bright-cyan: oklch(58% 0.09 205);
     --ansi-white: oklch(64% 0.003 255); --ansi-bright-white: oklch(74% 0.003 255);
-    --color-accent: oklch(84% 0.2 124);
-    --color-accent-ink: oklch(20% 0.05 124);
-    --color-accent-text: oklch(48% 0.13 128);
-    --color-accent-wash: oklch(95.5% 0.06 122);
-    --color-focus: oklch(55% 0.15 128);
+    --color-accent: oklch(88% 0.24 124);
+    --color-accent-ink: oklch(21% 0.06 124);
+    --color-accent-text: oklch(47% 0.14 128);
+    --color-accent-wash: oklch(88% 0.24 124 / 0.2);
+    --color-focus: oklch(62% 0.19 128 / 0.8);
     --color-run: oklch(47% 0.1 240);
     --color-done: oklch(49% 0.13 152);
     --color-fail: oklch(52% 0.19 25);
@@ -196,6 +224,19 @@
     --code-string: oklch(49% 0.11 152);
     --code-number: oklch(54% 0.095 195);
     --code-fn: oklch(50% 0.16 258);
-    --shadow-pop: 0 0 0 1px var(--color-rule), 0 4px 16px oklch(20% 0.02 255 / 0.10);
+    --shadow-pop: 0 0 0 0.5px oklch(0% 0 0 / 0.14), 0 24px 64px -12px oklch(0% 0 0 / 0.28), 0 4px 14px oklch(0% 0 0 / 0.08);
+  --grain-alpha: 0.3;
+  --ground: linear-gradient(oklch(97.5% 0.002 285), oklch(95.5% 0.003 285));
+  --glass: linear-gradient(oklch(100% 0 0), oklch(100% 0 0 / 0.86));
+  --glass-hover: linear-gradient(oklch(100% 0 0), oklch(100% 0 0));
+  --glass-edge: 0 0 0 0.5px oklch(0% 0 0 / 0.08), 0 1px 2px oklch(0% 0 0 / 0.05), 0 10px 24px -14px oklch(0% 0 0 / 0.18);
+  --glass-float: oklch(99% 0.001 285 / 0.76);
+  --control: linear-gradient(oklch(100% 0 0), oklch(98% 0 0));
+  --control-hover: linear-gradient(oklch(97% 0 0), oklch(95% 0 0));
+  --control-edge: 0 0 0 0.5px oklch(0% 0 0 / 0.14), 0 1px 1.5px oklch(0% 0 0 / 0.1);
+  --glow: 0 0 0 0.5px oklch(55% 0.18 128), 0 0 8px oklch(80% 0.24 126 / 0.6);
+  --ring: inset 0 0 0 0.5px oklch(0% 0 0 / 0.12);
+  --ring-strong: inset 0 0 0 0.5px oklch(0% 0 0 / 0.28);
+  --ring-field: inset 0 0 0 0.5px oklch(0% 0 0 / 0.2);
   }
 }

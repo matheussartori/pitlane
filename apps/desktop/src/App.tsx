@@ -921,7 +921,7 @@ export default function App() {
             </Show>
           </div>
         <nav class="nav" aria-label="Pitlane">
-          <NavItem label="Inbox" keys="⌥1" current={here("inbox")} onClick={() => setTab("inbox")} count={asking()} />
+          <NavItem label="Inbox" keys="⌥1" current={here("inbox")} onClick={() => setTab("inbox")} count={asking()} lit />
           <NavItem label="Board" keys="⌥2" current={here("board")} onClick={() => setTab("board")} />
           <NavItem label="Lanes" keys="⌥3" current={here("lanes")} onClick={() => setTab("lanes")} count={needs()} />
           <NavItem
@@ -1338,7 +1338,7 @@ export default function App() {
 }
 
 /** One of the five screens in the bar, by name; its figure says how many things there wait on you. */
-function NavItem(props: { label: string; keys: string; current: boolean; onClick: () => void; count?: number; live?: boolean; liveLabel?: string }) {
+function NavItem(props: { label: string; keys: string; current: boolean; onClick: () => void; count?: number; lit?: boolean; live?: boolean; liveLabel?: string }) {
   return (
     <button
       type="button"
@@ -1350,7 +1350,7 @@ function NavItem(props: { label: string; keys: string; current: boolean; onClick
     >
       {t(props.label)}
       <Show when={props.count} fallback={<Show when={props.live}><span class="nav-live" aria-hidden="true" /></Show>}>
-        <span class="nav-count" aria-hidden="true">{props.count! > 9 ? "9+" : props.count}</span>
+        <span class="nav-count" data-lit={props.lit ? "" : undefined} aria-hidden="true">{props.count! > 9 ? "9+" : props.count}</span>
       </Show>
     </button>
   );
