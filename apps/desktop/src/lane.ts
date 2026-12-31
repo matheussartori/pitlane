@@ -142,84 +142,41 @@ export function group(l: Lane): Group {
   return "progress";
 }
 
-// ---------------------------------------------------------------- the track
+// ---------------------------------------------------------------- where it is, in words
 
-/** off: not there · on: there · next: your move takes it here (the only lime) · ahead/behind: a count to settle · gone: deleted on the remote · fail: wrong. */
-type NodeState = "off" | "on" | "next" | "count" | "gone" | "fail";
-interface TrackNode {
-  stage: string;
-  state: NodeState;
-  /** A short figure under the node, e.g. 2↑. */
-  figure?: string;
-  title: string;
+interface Where {
+  /** How far its work got. */
+  text: string;
+  tone: "done" | "failed" | "plain" | "muted";
+  /** What is still between it and the next place, in a few words. */
+  rest: string[];
+  /** The long form, for the tooltip. */
+  detail: string;
 }
 
-/** The lane's place on local → remote → each stage → production. */
-export function track(l: Lane, y: Yard, now: number): TrackNode[] {
-  const s = syncView(l, now);
-  const atRisk = l.unpushed > 0 && !l.in_production;
-  const remote: TrackNode = { stage: t("Remote"), state: "off", title: s.detail };
-  switch (l.sync.kind) {
-    case "synced":
-    case "remote-only":
-      remote.state = "on";
-      break;
-    case "ahead":
-      remote.state = "on";
-      remote.figure = `${l.sync.ahead}↑`;
-      break;
-    case "behind":
-      remote.state = "count";
-      remote.figure = `${l.sync.behind}↓`;
-      break;
-    case "diverged":
-      remote.state = "fail";
-      remote.figure = `${l.sync.ahead}↑${l.sync.behind}↓`;
-      break;
-    case "local-only":
-      if (atRisk) {
-        remote.state = "count";
-        remote.figure = `${l.unpushed}↑`;
-      }
-      break;
-    case "gone":
-      remote.state = "gone";
-      remote.figure = t("deleted");
-      break;
-  }
-  if (l.tracks_other && remote.state === "off") remote.state = "count";
+/** How far the lane's work got, and what keeps it from going on: one answer, never a map to read. */
+export function where(l: Lane, y: Yard, now: number): Where {
+  const s = l.sync;
+  const rest: string[] = [];
+  const furthest = furthestStage(l);
+  const detail = [syncView(l, now).detail];
+  for (const x of l.in_stages) detail.push(t("In {stage}, {how}.", { stage: x.name, how: t(landedLabel[x.landed]) }));
+  if (l.in_production) detail.push(t("In {stage}, {how}.", { stage: y.production, how: t(landedLabel[l.in_production]) }) + " " + t(landedProof[l.in_production]));
 
-  const nodes: TrackNode[] = [
-    {
-      stage: t("Local"),
-      state: l.local ? "on" : "off",
-      title: l.local ? t("Local branch at {sha}.", { sha: l.sha.slice(0, 8) }) : t("No local branch."),
-    },
-    remote,
-  ];
-  for (const stage of y.stages) {
-    const contaminated = l.integration_commits.length > 0;
-    const how = l.in_stages.find((s) => s.name === stage)?.landed;
-    nodes.push({
-      stage,
-      state: contaminated ? "fail" : how ? "on" : "off",
-      title: contaminated
-        ? t("Carries commits that exist only in {integ}: {commits}.", { integ: stageNames(y), commits: l.integration_commits.join(", ") })
-        : how
-          ? t("In {stage}, {how}.", { stage, how: t(landedLabel[how]) }) + " " + t(landedProof[how])
-          : t("Not in {stage}.", { stage }),
-    });
-  }
-  nodes.push({
-    stage: y.production,
-    state: l.in_production ? "on" : l.status === "needs-production" ? "next" : "off",
-    title: l.in_production
-      ? t("In {stage}, {how}.", { stage: y.production, how: t(landedLabel[l.in_production]) }) + " " + t(landedProof[l.in_production])
-      : l.status === "needs-production"
-        ? t("Tested in {integ}; ready for {production}.", { integ: stageNames(y), production: y.production })
-        : t("Not in {stage}.", { stage: y.production }),
-  });
-  return nodes;
+  if (s.kind === "diverged") rest.push(t("{ahead} to push, {behind} to pull", { ahead: s.ahead, behind: s.behind }));
+  else if (s.kind === "ahead") rest.push(plural(s.ahead, "{n} commit to push", "{n} commits to push"));
+  else if (s.kind === "behind") rest.push(plural(s.behind, "{n} commit to pull", "{n} commits to pull"));
+  else if (s.kind === "gone" && !l.in_production) rest.push(t("deleted on the remote"));
+  if (l.worktree && l.worktree.dirty > 0) rest.push(plural(l.worktree.dirty, "{n} file not committed", "{n} files not committed"));
+
+  const say = (text: string, tone: Where["tone"], more?: string): Where => ({ text, tone, rest: more ? [more, ...rest] : rest, detail: detail.join("\n") });
+  if (l.integration_commits.length > 0) return say(t("Mixed with {integ}", { integ: stageNames(y) }), "failed");
+  if (l.in_production) return say(t("In {stage}", { stage: y.production }), "done");
+  if (furthest) return say(t("In {stage}", { stage: furthest }), "plain", t("not in {stage} yet", { stage: nextStage(l, y) }));
+  if (!l.local) return say(t("Only on the remote"), "muted");
+  if (l.status === "new" || l.ahead === 0) return say(t("Nothing yet"), "muted");
+  if (s.kind === "local-only" || s.kind === "gone") return say(t("Only on this computer"), "plain", plural(l.unpushed, "{n} commit", "{n} commits"));
+  return say(t("Pushed"), "plain", t("not in {stage} yet", { stage: nextStage(l, y) }));
 }
 
 // ---------------------------------------------------------------- the one line that says what is next
@@ -237,10 +194,7 @@ export function next(l: Lane, y: Yard): Next | null {
   if (l.sync.kind === "behind") return { text: plural(l.sync.behind, "Pull {n} commit first", "Pull {n} commits first"), tone: "needs" };
   if (l.status === "shipped-dirty") return { text: t("Uncommitted changes after shipping"), tone: "needs" };
   if (l.status === "needs-production") return null; // the Ship button says it
-  if (l.in_production) {
-    const how = { ancestor: t("Merged into {production}", { production: y.production }), "patch-id": t("Rebased into {production}", { production: y.production }), "merge-tree": t("Squashed into {production}", { production: y.production }), "pull-request": t("PR merged") }[l.in_production];
-    return { text: how, tone: "muted" };
-  }
+  if (l.in_production) return null; // where it is says it
   if (l.idle_days >= 2) return { text: plural(l.idle_days, "Idle {n} day", "Idle {n} days"), tone: "muted" };
   return null;
 }

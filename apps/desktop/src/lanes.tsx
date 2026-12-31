@@ -1,12 +1,12 @@
 // The Lanes screen: every lane grouped by who acts next, each with its place on the track
 // (local, remote, integration, production). The Tower is the same lanes, compact, for the other screens.
-import { For, Index, Show, createEffect, createSignal, type JSX } from "solid-js";
+import { For, Show, createEffect, createSignal, type JSX } from "solid-js";
 import { ProjectGraphView } from "./graph";
 import { DeliveryTracks, type DeliveryMove } from "./deliveries";
 import { isLive, isOpenJob, isStandingStop, type Lane, type Report, type RunMeta, type ShipJob, type Yard } from "./api";
 import { ago, clock, elapsed } from "./format";
 import { Icon } from "./icons";
-import { group, groupOrder, groupTitle, laneView, next, pad2, shipTarget, stageNames, syncView, track, worktreeName, type Group } from "./lane";
+import { group, groupOrder, groupTitle, laneView, next, pad2, shipTarget, stageNames, syncView, where, type Group } from "./lane";
 import { ErrorLine, Spinner } from "./ui";
 import { Grip, TOWER_W } from "./layout";
 import { lang, plural, t, tx } from "./i18n";
@@ -142,8 +142,7 @@ export function LanesView(props: LanesProps) {
               <colgroup>
                 <col class="c-no" />
                 <col class="c-lane" />
-                <col class="c-track" />
-                <col class="c-wt" />
+                <col class="c-where" />
                 <col class="c-next" />
               </colgroup>
               <thead>
@@ -152,12 +151,7 @@ export function LanesView(props: LanesProps) {
                     <span class="visually-hidden">{t("Lane number")}</span>
                   </th>
                   <th scope="col">{t("Lane")}</th>
-                  <th scope="col">
-                    <span class="rail rail-head">
-                      <Index each={track(y().lanes[0]!, y(), props.now)}>{(n) => <span>{n().stage}</span>}</Index>
-                    </span>
-                  </th>
-                  <th scope="col">{t("Worktree")}</th>
+                  <th scope="col">{t("Where it is")}</th>
                   <th scope="col" class="end">
                     {t("Next")}
                   </th>
@@ -167,7 +161,7 @@ export function LanesView(props: LanesProps) {
                 {(g) => (
                   <tbody data-group={g.key}>
                     <tr class="group-row">
-                      <th scope="rowgroup" colspan="5">
+                      <th scope="rowgroup" colspan="4">
                         <span class="group-head">
                           <GroupTitle group={g.key} count={g.lanes.length} />
                           <Show when={g.key === "release" && readyForMain().length > 1}>
@@ -265,7 +259,7 @@ function LaneRow(p: { lane: Lane; yard: Yard; props: LanesProps; ref: (el: HTMLT
   };
   const target = () => (job() && isOpenJob(job()!) ? null : shipTarget(l, p.yard));
   const n = () => next(l, p.yard);
-  const wt = () => worktreeName(l);
+  const at = () => where(l, p.yard, p.props.now);
 
   let action: () => JSX.Element = () => null;
   if (!l.local) {
@@ -316,46 +310,33 @@ function LaneRow(p: { lane: Lane; yard: Yard; props: LanesProps; ref: (el: HTMLT
         </span>
       </td>
       <td>
-        <span class="rail">
-          {/* By place, not by identity: the track is worked out again with every tick of the
-              clock, and its stops would otherwise be torn down and drawn again each second. */}
-          <Index each={track(l, p.yard, p.props.now)}>
-            {(node) => (
-              <span class="node" data-state={node().state} title={node().title}>
-                <span class="dot" aria-hidden="true" />
-                <span class="visually-hidden">
-                  {node().stage}: {node().title}
-                </span>
-                <Show when={node().figure}>
-                  <span class="fig" aria-hidden="true">
-                    {node().figure}
-                  </span>
-                </Show>
-              </span>
-            )}
-          </Index>
-        </span>
-      </td>
-      <td>
-        <Show when={wt()}>
-          <span class="wt-cell">
-            <span class="wt" title={l.worktree!.path} data-dirty={l.worktree!.dirty > 0 ? "" : undefined}>
-              {l.worktree!.dirty > 0 ? t("{n} changed", { n: l.worktree!.dirty }) : t("Clean")}
-            </span>
-            <button
-              type="button"
-              class="btn btn-ghost btn-icon wt-term"
-              aria-label={t("Open a terminal in {branch}", { branch: l.branch })}
-              title={t("Open a terminal here")}
-              onClick={(e) => {
-                e.stopPropagation();
-                props.onTerminal(l);
-              }}
-            >
-              <Icon name="term" small />
-            </button>
+        <span class="where" data-tone={at().tone} title={at().detail}>
+          <span class="where-main">
+            <Show when={at().tone === "done" || at().tone === "failed"}>
+              <Icon name={at().tone === "done" ? "done" : "fail"} small />
+            </Show>
+            {at().text}
+            <Show when={l.worktree}>
+              {(w) => (
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-icon wt-term"
+                  aria-label={t("Open a terminal in {branch}", { branch: l.branch })}
+                  title={`${t("Open a terminal here")}\n${w().path}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    props.onTerminal(l);
+                  }}
+                >
+                  <Icon name="term" small />
+                </button>
+              )}
+            </Show>
           </span>
-        </Show>
+          <Show when={at().rest.length > 0}>
+            <span class="where-rest">{at().rest.join(" · ")}</span>
+          </Show>
+        </span>
       </td>
       <td>
         <div class="next">
@@ -449,8 +430,7 @@ function Skeleton() {
       <colgroup>
         <col class="c-no" />
         <col class="c-lane" />
-        <col class="c-track" />
-        <col class="c-wt" />
+        <col class="c-where" />
         <col class="c-next" />
       </colgroup>
       <thead>
@@ -459,8 +439,7 @@ function Skeleton() {
             <span class="visually-hidden">{t("Lane number")}</span>
           </th>
           <th scope="col">{t("Lane")}</th>
-          <th scope="col" />
-          <th scope="col">{t("Worktree")}</th>
+          <th scope="col">{t("Where it is")}</th>
           <th scope="col" class="end">
             {t("Next")}
           </th>
@@ -468,7 +447,7 @@ function Skeleton() {
       </thead>
       <tbody>
         <tr class="group-row">
-          <th scope="rowgroup" colspan="5">
+          <th scope="rowgroup" colspan="4">
             <span class="group-head">
               <span class="skeleton keep-motion" style={{ width: "120px" }} />
             </span>
