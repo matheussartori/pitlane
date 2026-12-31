@@ -121,6 +121,11 @@ impl Supervisor {
             None => (uuid::Uuid::new_v4().to_string(), None),
         };
         let now = now_secs();
+        // The bar of a card goes on from where its last run left it, whatever ended that one.
+        let before = opts.handoff_from.as_deref().and_then(|p| self.get(p).ok()).or_else(|| prev.clone());
+        let sizes = with.iter().map(|id| cards::get(&r, *id).ok().and_then(|c| c.size)).chain([c.size]);
+        let expected = pit_core::pace::expected(pit_core::pace::typical(&r.root, &self.cfg.home), sizes.collect::<Vec<_>>());
+        let progress = pit_core::pace::Progress::begin(expected, before.and_then(|m| Some(m.progress?.shown(m.ended_at.unwrap_or(now)))), now);
         let id = format!(
             "{card}-{now}-{}",
             &uuid::Uuid::new_v4().simple().to_string()[..4]
@@ -143,6 +148,7 @@ impl Supervisor {
             fix: opts.fix,
             conflicts: opts.conflicts,
             with,
+            progress: Some(progress),
             ..RunMeta::new(id.clone(), r.root.clone(), card, SessionKind::Run, now)
         };
         self.register(meta.clone())?;

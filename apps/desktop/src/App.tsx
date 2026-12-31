@@ -499,7 +499,7 @@ export default function App() {
     let unmounted = false;
     void onRun(
       (run, _i, e) => {
-        if (e.kind !== "approval" && e.kind !== "decided") return;
+        if (e.kind !== "approval" && e.kind !== "decided" && e.kind !== "progress") return;
         void loadRuns();
         // Not looking at Pitlane: say so where the person is.
         if (e.kind === "approval" && !document.hasFocus()) notify(run, e.approval.detail || e.approval.tool);

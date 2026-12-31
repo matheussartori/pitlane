@@ -299,6 +299,7 @@ pub(super) fn prepare(
     note(format!("Working in {}", worktree.display()));
     let mut tools: Vec<String> = RUN_BASE_TOOLS.iter().map(|s| s.to_string()).collect();
     tools.push("mcp__pitlane_run__note".into());
+    tools.push("mcp__pitlane_run__progress".into());
     tools.push("mcp__pitlane_run__ask".into());
     tools.push("mcp__pitlane_run__tell".into());
     tools.push("mcp__pitlane_run__setup".into());

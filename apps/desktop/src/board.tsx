@@ -1,5 +1,6 @@
 // Board: cards grouped by who acts next. A card linked to a lane carries that lane's track.
 import { engineLabel } from "./engine";
+import { FarLine, far, farWords, guess } from "./progress";
 import { modelLabel } from "./console";
 import { AGENT_NAME } from "./store/plans";
 import { isLanding } from "./store/repo";
@@ -736,13 +737,16 @@ export function BoardView(props: {
                               }
                             >
                               {(r) => (
-                                <span class="chip" data-state="running">
+                                <span class="chip" data-state="running" title={[far(r(), props.now)?.doing, t("{time} so far", { time: clock(elapsed(r(), props.now)) })].filter(Boolean).join(" · ")}>
                                   <Icon name="run" small />
-                                  {t("Running")} <span class="figure">{clock(elapsed(r(), props.now))}</span>
+                                  <Show when={far(r(), props.now)} fallback={<>{t("Running")} <span class="figure">{clock(elapsed(r(), props.now))}</span></>}>
+                                    {(f) => <>{farWords(f())}</>}
+                                  </Show>
                                 </span>
                               )}
                             </Show>
                             <Show when={p.column === "backlog" || p.column === "queued"}>
+                              <Show when={!liveRun(card.id) && guess(card)}>{(g) => <span class="card-engine" title={t("What cards of this size usually take in this project")}>{g()}</span>}</Show>
                               <Show
                                 when={!card.analyzed && !liveRun(card.id) && props.repo}
                               >
@@ -831,6 +835,7 @@ export function BoardView(props: {
                             </Show>
                           </div>
                           <div class="card-title"><Linked text={card.title} /></div>
+                          <FarLine far={p.column === "needs" ? null : far(liveRun(card.id), props.now)} />
                           <Show when={p.why}>
                             <div class="card-why"><Linked text={p.why ?? ""} /></div>
                           </Show>

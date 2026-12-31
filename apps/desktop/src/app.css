@@ -1126,6 +1126,13 @@ dialog.card-sheet[open] { display: flex; flex-direction: column; }
 .ag-crumb { flex-shrink: 0; border: 0; background: none; padding: 0; color: var(--color-ink-2); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--color-rule-strong); }
 .ag-bar-meta { flex-shrink: 0; font: var(--text-xs)/1 var(--font-mono); color: var(--color-muted); white-space: pre; }
 .ag-bar-fill { flex: 1; }
+/* How far a card is: a hairline, still unless the number moves. */
+.far-line { display: block; height: 2px; border-radius: 1px; overflow: hidden; background: var(--color-rule); }
+.far-line > i { display: block; height: 100%; border-radius: inherit; background: var(--color-accent); transform-origin: left; transition: transform var(--dur-base, .3s) var(--ease-out); }
+.tt-text > .far-line { margin-top: 3px; }
+.card > .far-line { order: 4; margin-top: 4px; }
+.ag-bar { position: relative; }
+.ag-bar > .far-line { position: absolute; inset: auto 0 -1px 0; border-radius: 0; background: none; }
 .ag-log { overflow: auto; padding: var(--space-sm) var(--space-md) var(--space-md); font: var(--weight-regular) var(--term-size, 13px)/1.5 var(--term-face, var(--font-mono)); color: var(--color-term-ink); text-shadow: var(--text-soft); user-select: text; text-rendering: optimizeLegibility; font-variant-numeric: tabular-nums; -webkit-font-smoothing: subpixel-antialiased; }
 /* Jump to present: sticks to the log's bottom edge while you read above, as in Discord and Warp. */
 .ag-jump-dock { position: sticky; bottom: 0; height: 0; display: flex; justify-content: center; pointer-events: none; }

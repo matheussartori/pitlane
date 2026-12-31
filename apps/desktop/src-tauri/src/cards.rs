@@ -82,6 +82,12 @@ pub(crate) async fn card_engine(path: String, id: u32, engine: Option<pit_core::
     blocking(move || Ok(cards::update(&open(&path)?, id, CardPatch { engine: Some(engine), ..Default::default() })?.into())).await
 }
 
+/// The seconds a medium card of this repository usually takes.
+#[tauri::command]
+pub(crate) async fn pace(path: String) -> CmdResult<u64> {
+    blocking(move || Ok(pit_core::pace::typical(&open(&path)?.root, &default_homes().1))).await
+}
+
 /// Puts the cards in this order on the board.
 #[tauri::command]
 pub(crate) async fn card_reorder(path: String, ids: Vec<u32>) -> CmdResult<()> {

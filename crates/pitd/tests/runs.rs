@@ -405,6 +405,7 @@ async fn a_run_from_start_to_review_with_a_note_on_the_way() {
             RunEvent::Judged { .. } => "judged",
             RunEvent::Decided { .. } => "decided",
             RunEvent::Exited { .. } => "exited",
+            RunEvent::Progress { .. } => "progress",
         })
         .filter(|k| *k != "note")
         .collect();

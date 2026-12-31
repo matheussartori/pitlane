@@ -437,6 +437,7 @@ pub(crate) async fn handle(sup: &Arc<Supervisor>, req: Request) -> Result<Value>
         Request::Telegram => Ok(sup.telegram.status()),
         Request::TelegramSet { config } => sup.telegram.set(&config),
         Request::TelegramPair => sup.telegram.pair().await,
+        Request::Progress { run, percent, minutes, doing } => reply(sup.progress(run_arg(&run)?, percent, minutes, doing)?),
         Request::Tell { run, card, text } => reply(protocol::Relayed { run: sup.tell(run_arg(&run)?, card, &text).await? }),
         Request::Consult { run, question, costly } => Ok(json!({ "text": sup.consult(run_arg(&run)?, question, costly).await })),
         Request::SetupWait { run } => Ok(json!({ "text": sup.setup_wait(run_arg(&run)?).await })),

@@ -66,6 +66,14 @@ pub fn serve_approver(run: String) -> Result<()> {
                 "inputSchema": { "type": "object", "properties": { "text": { "type": "string" },
                     "card": { "type": "integer", "description": "The card it is about, when this session works several." } }, "required": ["text"] }
             }, {
+                "name": "progress",
+                "description": "Says how far the whole card is, for the person following it: once you know what there is to do, then at the end of each big step. Send it in the same message as your next tool call. Be honest: a lower number or a longer time than before is fine.",
+                "inputSchema": { "type": "object", "properties": {
+                    "percent": { "type": "number", "description": "How much of the card's work is behind you, 0 to 100, tests and commit included." },
+                    "minutes_left": { "type": "number", "description": "The minutes you think are left." },
+                    "doing": { "type": "string", "description": "The step you are on now, in a few words, in the language of the card." } },
+                    "required": ["percent", "minutes_left"] }
+            }, {
                 "name": "decisions",
                 "description": "Looks up the project's decisions (answers the person gave on earlier cards): give words from what you are deciding, or an id such as D-12. The briefing holds the ones nearest your card; this finds the rest.",
                 "inputSchema": { "type": "object", "properties": {
@@ -102,6 +110,18 @@ pub fn serve_approver(run: String) -> Result<()> {
                     Ok(Some(_)) => json!({ "content": [{ "type": "text", "text": "Told: its agent reads it after its current step." }] }),
                     Ok(None) => json!({ "content": [{ "type": "text", "text": "No agent is working that card now: it is a note on it, which its next run reads." }] }),
                     Err(e) => json!({ "content": [{ "type": "text", "text": format!("{e:#}") }], "isError": true }),
+                }
+            }
+            ("tools/call", "progress") => {
+                let arg = |k: &str| params.pointer(&format!("/arguments/{k}"));
+                let told = arg("percent").and_then(Value::as_f64).context("percent is required").and_then(|percent| {
+                    let (_, home) = pit_core::default_homes();
+                    pit_core::runs::Client::connect(&home, None)?.progress(&run, percent, arg("minutes_left").and_then(Value::as_f64), arg("doing").and_then(Value::as_str).map(str::to_owned))
+                });
+                match told {
+                    Ok(()) => json!({ "content": [{ "type": "text", "text": "Shown." }] }),
+                    // Nothing for the agent to do about it.
+                    Err(_) => json!({ "content": [{ "type": "text", "text": "Not shown; go on." }] }),
                 }
             }
             ("tools/call", "note") => {

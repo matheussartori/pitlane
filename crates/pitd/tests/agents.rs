@@ -100,6 +100,11 @@ impl Fx {
         self.s.start(self.repo.clone(), card, None, StartOpts::default()).unwrap()
     }
 
+    /// The agent of this run has its first message.
+    fn repo_said(&self, id: &str) -> bool {
+        self.s.get(id).unwrap().worktree.join(".said").exists()
+    }
+
     async fn end(&self, id: &str) -> RunMeta {
         for _ in 0..600 {
             let m = self.s.get(id).unwrap();
@@ -145,6 +150,38 @@ async fn the_card_picks_who_works_it() {
     let other = fx.end(&fx.start(fx.card("Do it.", None)).id).await;
     assert_eq!((other.agent.as_str(), other.state), ("claude-code", RunState::Done));
     assert!(fs::read_to_string(other.worktree.join(".claude-args")).unwrap().contains("--model opus"));
+}
+
+/// The bar starts from what cards take here, hears the agent, stops with it and goes on from
+/// there when the card is picked up again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_says_how_far_it_is() {
+    let fx = fx("");
+    let card = fx.card("Take long.", codex());
+    let id = fx.start(card).id;
+    let far = |id: &str| fx.s.get(id).unwrap().progress.unwrap();
+    assert_eq!((far(&id).left, far(&id).told, far(&id).held.is_some()), (15 * 60, false, true), "nothing to go by yet: a medium card");
+    for _ in 0..400 {
+        if far(&id).held.is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    fx.s.progress(&id, 50.0, Some(4.0), Some("Tests".into())).unwrap();
+    let p = far(&id);
+    assert_eq!((p.percent, p.left, p.doing.as_deref(), p.told, p.held), (45.0, 240, Some("Tests"), true, None));
+    // It can be stopped once it has a turn to end.
+    while !fx.repo_said(&id) {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    fx.s.stop(&id).unwrap();
+    let end = fx.end(&id).await;
+    assert_eq!(end.state, RunState::Stopped);
+    assert!(end.progress.unwrap().held.is_some());
+    assert!(fx.s.progress(&id, 60.0, None, None).is_err(), "only while it lives");
+    let next = fx.start(card);
+    assert!(next.progress.as_ref().unwrap().percent >= 45.0, "{:?}", next.progress);
+    fx.end(&next.id).await;
 }
 
 /// An agent can only say where its picture is: Pitlane shows the new ones it names, once.

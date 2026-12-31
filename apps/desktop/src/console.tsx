@@ -17,7 +17,7 @@ import { TERMINAL_FACES, terminalPrefs } from "./terminals/model";
 import { STEP, selectAgent, sessions } from "./store/agents";
 import { holdTimeline, timelineOf } from "./store/timelines";
 import { keyLabel } from "./platform";
-import { AGENT_NAME, agentOf, modelName, modelsOf } from "./store/plans";
+import { AGENT_NAME, agentOf, modelName, modelsOf, needPlans } from "./store/plans";
 
 type Done = Extract<RunEvent, { kind: "tool-done" }>;
 type StepDone = Extract<RunEvent, { kind: "step-done" }>;
@@ -276,6 +276,8 @@ export function AgentConsole(props: {
   // Slash commands, as in Claude Code: /model and /effort change the live session.
   const [pick, setPick] = createSignal(0);
   const agent = () => agentOf(m().agent);
+  // The names and lists of the other AIs come from their own CLIs.
+  createEffect(() => agent() !== "claude" && needPlans());
   /** What `/model` and `/effort` offer: Claude Code's with what each is for, the others' as their CLI lists them. */
   const models = () => (agent() === "claude" ? MODELS : modelsOf(agent()).map((x) => ({ id: x.id, hint: x.name })));
   const efforts = () => {
@@ -696,6 +698,7 @@ function Line(props: { e: RunEvent; m: RunMeta; done?: Done; step?: StepDone; as
         </div>
       );
     case "tool": {
+      if (e.name === "mcp__pitlane_run__progress") return null;
       // Read through props each time: the result arrives after the call is drawn.
       const d = () => props.done;
       const dot = () => {
@@ -791,6 +794,9 @@ function Line(props: { e: RunEvent; m: RunMeta; done?: Done; step?: StepDone; as
       return null;
     case "tool-done":
       return e.ok ? <div class="cc-result">⎿  {e.detail}</div> : <Sys glyph="✕" tone="fail">{e.detail}</Sys>;
+    // The line at the top of the session shows it.
+    case "progress":
+      return null;
     case "shot":
       return <Shot run={props.m.id} file={e.file} />;
     case "aside":

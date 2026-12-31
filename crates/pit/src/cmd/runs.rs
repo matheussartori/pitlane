@@ -179,6 +179,7 @@ fn run_figures(m: &RunMeta) -> String {
 
 fn print_event(e: &RunEvent) {
     match e {
+        RunEvent::Progress { percent, doing, .. } => println!("· {percent:.0}%{}", doing.as_deref().map(|d| format!(" · {}", plain(d))).unwrap_or_default()),
         RunEvent::Started { model, .. } => println!("{} agent started ({model})", paint(RUN, "▸")),
         RunEvent::Text { text, .. } => println!("{}", plain(text.trim_end())),
         RunEvent::Tool { name, detail, .. } => println!("  {} {}", paint(MUTED, &plain(name)), paint(MUTED, &plain(detail))),

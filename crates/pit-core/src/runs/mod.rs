@@ -220,9 +220,21 @@ pub struct RunMeta {
     /// The delivery a conclusion concludes, when it concludes one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery: Option<String>,
+    /// How far a card's run is, and how long it should still take.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<crate::pace::Progress>,
 }
 
 impl RunMeta {
+    /// Its progress counts only the time its agent works: not while it waits for you, for memory
+    /// or for its process to come up.
+    pub fn mind_the_clock(&mut self, now: u64) {
+        let still = self.pid.is_none() || !self.waiting.is_empty() || !self.asking.is_empty();
+        if let Some(p) = self.progress.as_mut() {
+            p.hold(still, now);
+        }
+    }
+
     /// The handoff's `status` (`done`, `partial`, `blocked`), when the agent left one.
     pub fn handoff_status(&self) -> Option<&str> {
         self.handoff.as_ref()?.get("status")?.as_str()

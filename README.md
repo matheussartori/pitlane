@@ -141,6 +141,7 @@ flowchart TB
 Also included:
 
 - **Approvals in the app.** Agent permission prompts come to Pitlane. You can allow once, for the rest of the run, or always (saved to `flow.toml`), or deny with a reason.
+- **How far, and how long.** A card shows about how long it should take before it starts, from what the project's cards took, and a percentage with the time left while it works, on the Board and on the Terminal. The agent says it at the end of each step; when it says nothing, the bar follows the usual time. Both are estimates.
 - **An AI per card.** Pick Claude Code, Codex or Antigravity on the card, with its model and effort, or leave it to the project's own. If the one you picked is at its limit, the card goes on with the project's own and says so.
 - **Accounts and routing.** Use several Claude profiles and switch between them yourself. When a model hits its usage limit, the run can fall back to another model or to an API key, and the API key always asks you first.
 - **On-device dictation.** Whisper large-v3-turbo runs locally (with Metal on a Mac, on the CPU on Linux and Windows). Audio never leaves the machine.

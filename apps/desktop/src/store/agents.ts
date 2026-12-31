@@ -26,7 +26,7 @@ const [kept, setKept] = createSignal<string[]>(readKept());
 const [selected, setSelected] = createSignal<{ id: string; sub: string | null } | null>(null);
 export { selected };
 const [watching, setWatching] = createSignal(false);
-const [now, setNow] = createSignal(Date.now());
+export const [now, setNow] = createSignal(Date.now());
 /** Ended sessions you closed by hand; kept across launches, so a stopped run you closed does
  *  not come back after a restart. */
 const [closed, setClosedSignal] = createSignal<string[]>(readList(CLOSED_KEY));

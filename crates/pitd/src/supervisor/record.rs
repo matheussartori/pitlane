@@ -262,9 +262,24 @@ impl Supervisor {
             let mut live = self.live();
             let Some(l) = live.get_mut(id) else { return };
             f(&mut l.meta);
+            l.meta.mind_the_clock(now_secs());
             l.meta.clone()
         };
         let _ = self.write_meta(&snapshot);
+    }
+
+    /// How far a run's agent says it is.
+    pub fn progress(&self, id: &str, percent: f64, minutes: Option<f64>, doing: Option<String>) -> Result<()> {
+        if self.live().get(id).is_none_or(|l| l.meta.progress.is_none()) {
+            anyhow::bail!("only a card's live run says how far it is");
+        }
+        self.update(id, |m| {
+            if let Some(p) = m.progress.as_mut() {
+                p.tell(percent, minutes, doing.clone(), now_secs());
+            }
+        });
+        self.emit(id, RunEvent::Progress { percent, minutes, doing });
+        Ok(())
     }
 
     /// The run's timeline, opened once to append to: every event is written under the live

@@ -81,6 +81,9 @@ recommend, unless the ask tool says it is already on the card. \
 As you learn something the next session on this \
 card would need (where the code is, a choice you made and why, what is left), add it with the note tool, short and \
 one finding per note. \
+The person follows how far you are: call the progress tool once you know what there is to do, then at the end of each \
+big step, no more than once every couple of minutes, and always in the same message as your next tool call, so it takes \
+no step of its own. \
 Other sessions work on this computer at the same time, so be quick and light. While you work, run only the tests that \
 cover what you changed (by file or by name); run the whole suite, the type check and the build at most once, after the \
 last change, and one heavy command at a time. Give a slow command a timeout long enough to end and wait for it in the \

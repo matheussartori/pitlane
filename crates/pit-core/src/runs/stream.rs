@@ -6,6 +6,8 @@ use super::*;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum RunEvent {
+    /// How far the agent says it is (its `progress` tool).
+    Progress { percent: f64, #[serde(default, skip_serializing_if = "Option::is_none")] minutes: Option<f64>, #[serde(default, skip_serializing_if = "Option::is_none")] doing: Option<String> },
     Started { model: String, session: String },
     /// `parent` is set inside a subagent: the id of the Task/Agent tool call that started it.
     Text {

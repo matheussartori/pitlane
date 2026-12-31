@@ -2,10 +2,11 @@
 // card in the Terminal screen, its sessions and their subagents inside it. You can write to a session while it works and stop it with Ctrl+C. A session closes
 // itself a moment after it ends, unless you talked to it.
 import { AGENT_NAME, agentOf } from "./store/plans";
+import { FarLine, far, farWords } from "./progress";
 import { For, Show, onMount, type JSX } from "solid-js";
 import { api, type RunMeta } from "./api";
 import { ensureTimeline, timelineOf } from "./store/timelines";
-import { agentGroups, agentSessions, backgroundOf, closeAll, keep, kindLabel, live, look, refreshAgents, selectAgent, selected, sessions, since, stopAllAgents, subagentsOf, whole, type AgentGroup, type Look } from "./store/agents";
+import { agentGroups, agentSessions, backgroundOf, closeAll, keep, kindLabel, live, look, now, refreshAgents, selectAgent, selected, sessions, since, stopAllAgents, subagentsOf, whole, type AgentGroup, type Look } from "./store/agents";
 import { Icon } from "./icons";
 import { t } from "./i18n";
 import { toast } from "./ui";
@@ -72,6 +73,8 @@ export function AgentList(props: { compact: boolean; actions?: JSX.Element }) {
 function Row(props: { g: AgentGroup; compact: boolean }) {
   const w = () => whole(props.g);
   const over = () => !props.g.sessions.some(live);
+  // Waiting for you says so instead: nothing moves until you answer.
+  const farNow = () => (w().look.s === "work" ? far(w().m, now()) : null);
   onMount(() => props.g.sessions.forEach((m) => void ensureTimeline(m.id)));
   return (
     <div class="tt" classList={{ "ag-row": !props.compact, "ag-chip": props.compact }} data-active={holds(props.g) ? "" : undefined} data-ended={over() ? "" : undefined}>
@@ -80,7 +83,8 @@ function Row(props: { g: AgentGroup; compact: boolean }) {
         <Show when={!props.compact} fallback={<span class="tt-name">{name(props.g)}</span>}>
           <span class="tt-text">
             <span class="tt-name">{name(props.g)}</span>
-            <span class="tt-sub">{[w().says, live(w().m) ? since(w().m) : null].filter(Boolean).join(" · ")}</span>
+            <span class="tt-sub" title={farNow()?.doing ?? undefined}>{farNow() ? farWords(farNow()!) : [w().says, live(w().m) ? since(w().m) : null].filter(Boolean).join(" · ")}</span>
+            <FarLine far={farNow()} />
           </span>
         </Show>
       </button>
@@ -195,7 +199,7 @@ export function AgentPane(props: { onOpenRun: (id: string) => void; onContinue?:
               {mm().card_title}
             </span>
             <span class="ag-bar-meta">
-              {[since(mm()), money(mm().cost_usd)].filter(Boolean).join("  ·  ")}
+              {[far(mm(), now()) ? farWords(far(mm(), now())!) : null, since(mm()), money(mm().cost_usd)].filter(Boolean).join("  ·  ")}
             </span>
             <span class="ag-bar-fill" />
             <Show when={props.onContinue && resumable(mm())}>
@@ -220,6 +224,7 @@ export function AgentPane(props: { onOpenRun: (id: string) => void; onContinue?:
                 <Icon name="stop" small /> {t("Stop")}
               </button>
             </Show>
+            <FarLine far={far(mm(), now())} />
           </div>
           <Inside m={mm()} />
           <AgentConsole

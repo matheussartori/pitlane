@@ -33,6 +33,7 @@ Live specimen: `design/index.html`.
 - Deliveries, on the Board and on Lanes: one sentence for where it stands ("Ready to send to dev"), what each stage lacks in words ("missing 2 commits from demo-games"), and one next step. Never squares or fractions
 - Inbox: one question at a time on one tile, at 26px; the recommended option has a neon hairline and its key lit
 - Card sheet: its open questions come before the spec
+- How far a card is (`progress.tsx`): a 2px accent line and `43% · about 8 min left`, only while its agent works; waiting for you says that instead. Same words on the card, on the agent's row and at the top of its session. It never goes back, stops at 90% until the checks and the review pass, and past the expected time it drops the minutes instead of making them up.
 - Images in a terminal: a program that draws them does so in the text (iTerm2's protocol, Sixel). A new image file the output only names goes to a strip of small thumbnails under the text, never over it, with one button to put it away. In an agent's session it is a line of the log.
 - A control goes from a gradient to a gradient on hover, over the same solid ground: from a gradient to a plain colour it blinks.
 - Who works a card: one picker everywhere (`engine.tsx`): the AI, then its model and effort side by side, filled with what each CLI says it has. First option is the project's own, named. A card that picked shows only the AI's name, muted, beside its number; one that picked nobody shows nothing.

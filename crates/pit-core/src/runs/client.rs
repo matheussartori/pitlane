@@ -175,6 +175,11 @@ impl Client {
         Ok(self.request_as::<crate::protocol::Relayed>(&Request::Tell { run: run.to_owned(), card, text: text.to_owned() })?.run)
     }
 
+    pub fn progress(&mut self, run: &str, percent: f64, minutes: Option<f64>, doing: Option<String>) -> Result<()> {
+        self.request(&Request::Progress { run: run.to_owned(), percent, minutes, doing })?;
+        Ok(())
+    }
+
     /// Stops the conversation on a card's questions; how many sessions stopped.
     pub fn stop_talk(&mut self, repo: &Path, card: u32) -> Result<usize> {
         Ok(self.request_as::<Stopped>(&Request::StopTalk { repo: repo.to_owned(), card })?.stopped)

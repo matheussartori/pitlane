@@ -99,6 +99,12 @@ const perfSnap = () => ({
   ],
 });
 
+/** A run at work that says how far it is. */
+const kartRun = () => ({
+  ...liveRun(), id: "5-live-1", card: 5, card_title: "Kart drift tier 3", branch: "feat/kart-drift", agent: "codex", model: "gpt-6.3-astra", waiting: [], started_at: now() - 610,
+  progress: { percent: 38, left: 560, at: now() - 60, doing: "Writing the tests", told: true },
+});
+
 /** A picture for the fixtures, drawn here. */
 function drawn(name: string): string {
   const c = Object.assign(document.createElement("canvas"), { width: 320, height: 200 });
@@ -166,7 +172,7 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
     }
     case "runs_list": {
       if (new URLSearchParams(location.search).get("state") === "empty") return [] as T;
-      return [liveRun(), failedRun(), { ...runMeta, round: 0, verdict: "changes", proofs_ok: false }] as T;
+      return [liveRun(), kartRun(), failedRun(), { ...runMeta, round: 0, verdict: "changes", proofs_ok: false }] as T;
     }
     case "sessions_list": {
       if (new URLSearchParams(location.search).get("state") === "empty") return [] as T;
@@ -176,6 +182,7 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
         { ...live, id: "7-analysis-1", kind: "analysis", card: 7, card_title: "Rate-limit the invite endpoint", state: "running", started_at: now - 40, model: "sonnet", cost_usd: 0.03 },
         { ...live, id: "8-analysis-1", kind: "analysis", card: 8, card_title: "Avatar upload refuses SVG", state: "running", started_at: now - 35, model: "sonnet", waiting: [] },
         { ...live, started_at: now - 90 },
+        kartRun(),
         // A delivery being concluded: Pitlane's steps, with the gate's Claude Code session under it.
         { ...live, id: "0-conclude-1", kind: "conclude", card: 0, card_title: "feat/29-11 → dev, main", agent: "pitlane", state: "running", started_at: now - 1500, pid: null, model: null, cost_usd: null, account: "", delivery: "d-1", waiting: [] },
         { ...live, id: "0-finish-1", kind: "finish", card: 0, card_title: "Before concluding", parent: "0-conclude-1", state: "running", started_at: now - 1490, model: "opus", waiting: [] },
@@ -372,6 +379,8 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       } as T;
     case "cards_list":
       return { cards: new URLSearchParams(location.search).get("state") === "empty" ? [] : structuredClone(cards).sort((a, b) => ((a as { rank?: number }).rank ?? a.id) - ((b as { rank?: number }).rank ?? b.id)), problems: [] } as T;
+    case "pace":
+      return 1500 as T;
     case "card_engine": {
       const { id, engine } = args as { id: number; engine: unknown };
       const c = cards.find((x) => x.id === id) as { engine?: unknown } | undefined;

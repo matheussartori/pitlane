@@ -369,4 +369,12 @@ export default {
   "For every card that picks nobody, and where a card goes on when the AI it picked hits its limit.": "Para todo card que não escolhe ninguém, e onde o card continua quando a IA escolhida bate no limite.",
   "Go on in the terminal": "Continuar no terminal",
   "Go on with this conversation in {name}, in a terminal tab": "Continuar esta conversa no {name}, em uma aba de terminal",
+  // How far a card is.
+  "about a minute": "cerca de 1 min",
+  "about {n} min": "cerca de {n} min",
+  "about {n}": "cerca de {n}",
+  "{about} left": "faltam {about}",
+  "How far it is": "Quanto já andou",
+  "{time} so far": "{time} até agora",
+  "What cards of this size usually take in this project": "Quanto cards desse tamanho costumam levar neste projeto",
 } as Record<string, string>;

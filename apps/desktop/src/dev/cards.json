@@ -122,6 +122,7 @@
   {
     "id": 6,
     "title": "Copy invite link button",
+    "size": "large",
     "state": "queued",
     "created": "2026-11-20T18:29:52Z",
     "updated": "2026-11-20T18:29:52Z",
@@ -148,6 +149,7 @@
   {
     "id": 7,
     "title": "Onboarding checklist for new hosts",
+    "size": "small",
     "state": "inbox",
     "created": "2026-11-20T18:29:52Z",
     "updated": "2026-11-20T18:29:52Z",

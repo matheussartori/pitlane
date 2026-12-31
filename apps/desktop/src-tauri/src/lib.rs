@@ -132,6 +132,7 @@ pub fn run() {
             cards::card_add,
             cards::card_update,
             cards::card_engine,
+            cards::pace,
             cards::card_answer,
             cards::card_reanswer,
             cards::card_unblock,

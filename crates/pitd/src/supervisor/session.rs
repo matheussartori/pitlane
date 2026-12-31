@@ -93,6 +93,7 @@ impl Supervisor {
         let mut child = cmd.spawn().with_context(|| format!("could not start {}", self.cfg.claude_bin))?;
         if let Some(l) = self.live().get_mut(id) {
             l.meta.pid = child.id();
+            l.meta.mind_the_clock(pit_core::time::now_secs());
         }
         let stdin = Stdin::new(child.stdin.take().context("no stdin")?);
         if let Err(e) = stdin.write(&format!("{first}\n")).await {
@@ -155,6 +156,7 @@ impl Supervisor {
         };
         if let Some(l) = self.live().get_mut(id) {
             l.meta.pid = None;
+            l.meta.mind_the_clock(pit_core::time::now_secs());
             l.admitted = false;
         }
         if let Some(pid) = pid {

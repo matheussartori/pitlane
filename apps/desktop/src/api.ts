@@ -230,6 +230,8 @@ export interface Card {
   summary?: string;
   /** The run stopped mid-work: the next Run resumes its Claude Code session instead of starting over. */
   paused?: string;
+  /** How much work it is, once analysed. */
+  size?: "small" | "medium" | "large";
   /** Who works it, when you picked; absent: the repository's own. */
   engine?: Engine;
   /** Held by you in the Backlog, with why (maybe empty): Analyse and Start leave it out. */
@@ -509,6 +511,8 @@ export interface RunMeta {
   /** The other cards the same session works, in the same lane. */
   with?: number[];
   card_title: string;
+  /** How far it is: `percent` was true at `at` (unix seconds), with `left` seconds to go. `held`: its clock is stopped since then. */
+  progress?: { percent: number; left: number; at: number; held?: number; doing?: string; told: boolean };
   branch: string;
   worktree: string;
   agent: string;
@@ -687,6 +691,7 @@ export type RunEvent =
   | { kind: "quota"; window: string; used: number; resets_at: number }
   | { kind: "finished"; ok: boolean; cost_usd: number; duration_ms: number; turns: number; tokens: Tokens; handoff: Handoff | null; denied: string[] }
   | { kind: "note"; text: string }
+  | { kind: "progress"; percent: number; minutes?: number; doing?: string }
   /** A step of a conclusion, carried out by Pitlane itself; `session` is the Claude Code session doing it. */
   | { kind: "step"; id: string; what: StepWhat; branch?: string; to?: string; session?: string }
   /** How a step went; a later one for the same step says how it went in the end. */
@@ -1157,6 +1162,8 @@ export const api = {
     patch: { title?: string; body?: string; state?: CardState; lane?: string },
   ) => invoke<Card>("card_update", { path, id, ...patch }),
   /** Who works the card; null: the repository's own. */
+  /** The seconds a medium card of this repository usually takes. */
+  pace: (path: string) => invoke<number>("pace", { path }),
   cardEngine: (path: string, id: number, engine: Engine | null) => invoke<Card>("card_engine", { path, id, engine }),
   /** What you chose for a blocked card; the run it started, if any. */
   unblockCard: (path: string, id: number, action: "retry" | "review" | "backlog") => invoke<RunMeta | null>("card_unblock", { path, id, action }),
