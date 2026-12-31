@@ -577,6 +577,31 @@ export interface Quota {
 
 export type AccountKind = "subscription" | "team" | "api-key";
 
+/** One meter of a plan. */
+export interface PlanMeter {
+  /** `5h`, `week`, or its length (`3h`, `30d`). */
+  window: string;
+  /** The models it counts, when not all. */
+  group?: string | null;
+  /** Percent used. */
+  used: number;
+  /** Unix seconds; 0 when not said. */
+  resets_at: number;
+}
+/** One login of one AI, as its own CLI last said. */
+export interface PlanUsage {
+  provider: "claude" | "codex" | "antigravity";
+  account: string;
+  plan?: string | null;
+  meters: PlanMeter[];
+  extra?: boolean | null;
+  /** Limit resets given to you and unused; absent when the provider does not say. */
+  resets?: { left: number; each: { title?: string | null; about?: string | null; given_at: number; expires_at: number }[] } | null;
+  /** When the meters were read (unix seconds); 0 when never. */
+  at: number;
+  standing: "ok" | "missing" | "signed_out" | "failed";
+  error?: string | null;
+}
 export interface AccountView {
   id: string;
   kind: AccountKind;
@@ -1100,6 +1125,8 @@ export const api = {
     invoke<void>("run_decide", { run, approval, decision, message: message ?? null }),
   runTimeline: (run: string) => invoke<[number, RunEvent][]>("run_timeline", { run }),
   runFollow: (run: string, from: number) => invoke<void>("run_follow", { run, from }),
+  /** The last reading of every plan, at once; `refresh` reads again behind it. */
+  usage: (refresh = false) => invoke<{ sources: PlanUsage[]; reading: boolean }>("usage", { refresh }),
   quota: (path: string) => invoke<Quota>("quota", { path }),
   /** Whether Claude Code has Pitlane's MCP server (asks `claude mcp get pitlane`). */
   mcpConnected: (path: string) => invoke<boolean>("mcp_connected", { path }),

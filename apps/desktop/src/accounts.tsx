@@ -241,7 +241,7 @@ export function AccountsSheet(props: { repo: string; repoName: string; onChanged
           <p class="sheet-note usage-note">
             {ok(data)?.accounts.some((a) => a.kind !== "api-key" && !a.live)
               ? t("Where Claude Code could not be asked, figures are what it reported during that account's last run, so they can trail /usage by a few minutes.")
-              : t("Figures are what /usage shows, asked of Claude Code when this opened.")}
+              : t("Figures are Claude Code's own, as last read; Usage reads them again.")}
           </p>
 
           <p class="accounts-rule">

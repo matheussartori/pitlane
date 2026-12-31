@@ -1,4 +1,4 @@
-// Ledger: what each run cost, in time, tokens and money, as the agents reported it. An overview on
+// What the cards spent (the lower half of Usage): what each run cost, in time, tokens and money, as the agents reported it. An overview on
 // top (today, the last 7 days, all, what works now, where the money went), then the runs by day.
 import { For, Show, createMemo } from "solid-js";
 import { isLive, type RunMeta } from "./api";
@@ -68,8 +68,8 @@ export function LedgerView(props: { runs: RunMeta[] | null; now: number; onOpen:
 
   return (
     <div class="ledger">
-      <header class="screen-head">
-        <h1 class="title">{t("Ledger")}</h1>
+      <header class="ledger-head">
+        <h2 class="ledger-title">{t("Spent by the cards")}</h2>
         <Show when={runs().length > 0}>
           <p class="summary">{t("{runs}, {cost} in all.", { runs: plural(runs().length, "{n} run", "{n} runs"), cost: money(overview().all.cost) })}</p>
         </Show>

@@ -27,6 +27,7 @@ pub mod runs;
 pub mod sys;
 pub mod time;
 pub mod trash;
+pub mod usage;
 pub mod verify;
 
 use std::path::{Path, PathBuf};

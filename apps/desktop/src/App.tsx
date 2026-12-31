@@ -5,7 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { systemNotify } from "./notify";
 import { NEEDS_API_KEY, api, dictation, isLive, onRun, type Lane, type Report, type RepoEntry, type RunMeta, type Settings, byRecent, isOpenJob } from "./api";
 import { AccountsSheet } from "./accounts";
-import { LedgerView } from "./ledger";
+import { UsageView } from "./usage";
 import { PerformanceView } from "./performance";
 import { ReviewScreen } from "./review";
 import { RunScreen } from "./run";
@@ -784,7 +784,7 @@ export default function App() {
       ["terminal", "term", t("Terminal"), "⌥4"],
       ["code", "code", t("Code"), "⌥5"],
       ["preview", "preview", t("Preview"), "⌥6"],
-      ["ledger", "ledger", t("Ledger"), "⌥7"],
+      ["ledger", "ledger", t("Usage"), "⌥7"],
       ["reports", "note", t("Reports"), "⌥8"],
       ["performance", "gauge", t("Performance"), "⌥9"],
     ];
@@ -942,11 +942,11 @@ export default function App() {
               <button
                 type="button"
                 class="navrail-quota"
-                aria-label={t("Usage of the {account} account. Open Accounts", { account: qa().account })}
+                aria-label={t("Usage of the {account} account. Open Usage", { account: qa().account })}
                 title={qa()
                   .events.map((q) => `${q.window === "five_hour" ? t("5-hour") : q.window === "seven_day" ? t("7-day") : q.window}: ${Math.round(q.used * 100)}%`)
                   .join("\n")}
-                onClick={() => setSheet({ kind: "accounts" })}
+                onClick={() => setTab("ledger")}
               >
                 <For each={qa().events}>
                   {(q) => (
@@ -1174,7 +1174,7 @@ export default function App() {
                   <PerformanceView onOpen={openRun} />
                 </Match>
                 <Match when={tab() === "ledger"}>
-                  <LedgerView runs={runs()} now={now()} onOpen={openRun} />
+                  <UsageView runs={runs()} now={now()} onOpen={openRun} onAccounts={() => setSheet({ kind: "accounts" })} />
                 </Match>
                 <Match when={tab() === "preview"}>
                   <PreviewScreen onTerminal={() => void terminalHere()} />
@@ -1366,7 +1366,7 @@ function NavTool(props: { icon: IconName; label: string; keys: string; onClick: 
 
 const MORE: { to: Tab; icon: IconName; label: string; keys: string }[] = [
   { to: "preview", icon: "preview", label: "Preview", keys: "⌥6" },
-  { to: "ledger", icon: "ledger", label: "Ledger", keys: "⌥7" },
+  { to: "ledger", icon: "ledger", label: "Usage", keys: "⌥7" },
   { to: "reports", icon: "note", label: "Reports", keys: "⌥8" },
   { to: "performance", icon: "gauge", label: "Performance", keys: "⌥9" },
   { to: "settings", icon: "settings", label: "Settings", keys: "⌘," },

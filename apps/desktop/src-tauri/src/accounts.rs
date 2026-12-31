@@ -42,6 +42,16 @@ pub(crate) async fn quota(path: String) -> CmdResult<QuotaOut> {
     .await
 }
 
+/// How much of each plan is used, as the daemon last read it: at once, never waiting on a CLI.
+#[tauri::command]
+pub(crate) async fn usage(refresh: bool) -> CmdResult<pit_core::protocol::UsageReply> {
+    blocking(move || match running() {
+        Some(mut c) => c.usage(refresh),
+        None => Ok(pit_core::protocol::UsageReply { sources: pit_core::usage::load(&default_homes().1), reading: false }),
+    })
+    .await
+}
+
 #[derive(Debug, Serialize)]
 struct AccountOut {
     id: String,
@@ -169,16 +179,17 @@ pub(crate) async fn accounts_list(path: String) -> CmdResult<AccountsOut> {
         let routing = Routing::load(&pitlane_home)?;
         let mine = routing.repo_account(&root, &home);
         let quota: HashMap<String, Vec<RunEvent>> = running().and_then(|mut c| c.quota().ok()).unwrap_or_default();
-        // Each account asked at once: its login, then its meters when it is signed in.
-        let asked: Vec<(AccountStatus, Option<accounts::LiveUsage>)> = std::thread::scope(|s| {
+        // Its login is asked now, every account at once; its meters are the daemon's last reading.
+        let read = running().and_then(|mut c| c.usage(false).ok()).map_or_else(|| pit_core::usage::load(&pitlane_home), |u| u.sources);
+        let asked: Vec<(AccountStatus, Option<pit_core::usage::Source>)> = std::thread::scope(|s| {
             let jobs: Vec<_> = routing
                 .accounts
                 .iter()
                 .map(|a| {
-                    let pitlane_home = &pitlane_home;
+                    let (pitlane_home, read) = (&pitlane_home, &read);
                     s.spawn(move || {
                         let status = accounts::status(a, pitlane_home, "claude");
-                        let live = (status.logged_in && !a.kind.is_api_key()).then(|| accounts::live_usage(a, pitlane_home, "claude").ok()).flatten();
+                        let live = read.iter().find(|s| s.provider == pit_core::usage::Provider::Claude && s.account == a.id && s.at > 0 && status.logged_in).cloned();
                         (status, live)
                     })
                 })
@@ -210,9 +221,14 @@ pub(crate) async fn accounts_list(path: String) -> CmdResult<AccountsOut> {
                 live: live.is_some(),
                 windows: match &live {
                     Some(l) => l
-                        .limits
+                        .meters
                         .iter()
-                        .map(|m| Window { window: m.kind.clone(), model: m.model.clone(), used: m.percent, resets_at: m.resets_at })
+                        .map(|m| Window {
+                            window: if m.window == "5h" { "session" } else if m.group.is_some() { "weekly_scoped" } else { "weekly_all" }.into(),
+                            model: m.group.clone(),
+                            used: m.used,
+                            resets_at: m.resets_at,
+                        })
                         .collect(),
                     None => quota
                     .get(&a.id)
@@ -235,7 +251,7 @@ pub(crate) async fn accounts_list(path: String) -> CmdResult<AccountsOut> {
                     None
                 } else {
                     overage_of(&pitlane_home, &a.id).or_else(|| {
-                        let on = live.as_ref()?.extra_usage?;
+                        let on = live.as_ref()?.extra?;
                         Some(Overage { status: if on { "allowed" } else { "rejected" }.into(), reason: None, using: false, at: 0 })
                     })
                 },

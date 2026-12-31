@@ -295,6 +295,11 @@ impl Client {
         Ok(self.request_as::<QuotaReply>(&Request::Quota)?.quota)
     }
 
+    /// How much of each plan is used, as last read; `refresh` reads again behind the answer.
+    pub fn usage(&mut self, refresh: bool) -> Result<crate::protocol::UsageReply> {
+        self.request_as(&Request::Usage { refresh })
+    }
+
     /// Your decision on a card in review. The answer is the review's own.
     pub fn review(&mut self, repo: &Path, card: u32, action: ReviewAction, message: Option<String>) -> Result<Value> {
         self.request(&Request::Review { repo: repo.to_owned(), card, action, message })

@@ -33,6 +33,7 @@ Live specimen: `design/index.html`.
 - Deliveries, on the Board and on Lanes: one sentence for where it stands ("Ready to send to dev"), what each stage lacks in words ("missing 2 commits from demo-games"), and one next step. Never squares or fractions
 - Inbox: one question at a time on one tile, at 26px; the recommended option has a neon hairline and its key lit
 - Card sheet: its open questions come before the spec
+- Usage (joins the old Ledger and the figures of Accounts): a tile per AI with what is left of each limit, when it resets and how old the reading is; it opens with the last reading, never a spinner over it. Then what the cards spent. A limit is said by what is left; the bar turns lime under 20% and red under 5%
 - Terminal: the side lists one row per card at work, never one per session: a mark (spinner, or the lit dot when it waits on you), the title, and what is going on in plain words ("Reading the card", "Working", "Checking the work", "Delivering", "Needs you"). The sessions and subagents that do it are a quiet row of tabs inside the opened card, only when there is more than one; nothing that runs is out of reach there. Under it, your terminals by name; the folder is in the tip
 
 ## Product patterns (see the specimen)

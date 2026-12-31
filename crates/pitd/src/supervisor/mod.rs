@@ -28,6 +28,7 @@ mod session;
 mod setup;
 mod side;
 mod unblock;
+mod usage;
 mod verify;
 
 pub use launch::EFFORTS;
@@ -190,6 +191,7 @@ pub struct Supervisor {
     closing: std::sync::atomic::AtomicBool,
     /// The turn to describe a card: one at a time, first asked first served.
     describing: tokio::sync::Semaphore,
+    usage: usage::Usage,
 }
 
 /// A file's date and size: when both are the same, it was not rewritten.
@@ -241,6 +243,7 @@ impl Supervisor {
             records: Mutex::default(),
             closing: Default::default(),
             describing: tokio::sync::Semaphore::new(1),
+            usage: usage::Usage::default(),
         })
     }
 

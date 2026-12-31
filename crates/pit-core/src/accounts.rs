@@ -369,6 +369,10 @@ pub struct LiveUsage {
     pub limits: Vec<Limit>,
     /// Whether extra usage past the plan is turned on, when said.
     pub extra_usage: Option<bool>,
+    /// Limit resets given to you and not used yet. Claude Code asks for them apart, so it often
+    /// does not say; none here is "not said".
+    #[serde(default)]
+    pub resets_left: Option<u32>,
 }
 
 const USAGE_WITHIN: std::time::Duration = std::time::Duration::from_secs(20);
@@ -437,11 +441,11 @@ fn usage_in(response: &serde_json::Value) -> std::result::Result<LiveUsage, Stri
             }
         }
     }
-    Ok(LiveUsage { limits, extra_usage: r["extra_usage"]["is_enabled"].as_bool() })
+    Ok(LiveUsage { limits, extra_usage: r["extra_usage"]["is_enabled"].as_bool(), resets_left: r["cedar_ember"]["resets_left_total"].as_u64().map(|n| n as u32) })
 }
 
 /// Unix seconds of an RFC 3339 time (`2026-11-27T15:00:00.268613+00:00`, `…Z`).
-fn unix_of(s: &str) -> Option<u64> {
+pub(crate) fn unix_of(s: &str) -> Option<u64> {
     let n = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
     let (y, mo, d, h, mi, sec) = (n(0..4)?, n(5..7)?, n(8..10)?, n(11..13)?, n(14..16)?, n(17..19)?);
     // Days from the civil date (Howard Hinnant's algorithm).

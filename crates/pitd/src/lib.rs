@@ -59,6 +59,7 @@ pub async fn serve(cfg: Config) -> Result<()> {
     sup.start_queue();
     sup.start_unblocker();
     sup.start_perf();
+    sup.start_usage();
     let recovered = sup.recover()?;
     sup.start_housekeeping();
     sup.telegram.start(&sup);
@@ -444,6 +445,7 @@ pub(crate) async fn handle(sup: &Arc<Supervisor>, req: Request) -> Result<Value>
         // Taken by the connection itself, which answers only once everything has stopped.
         Request::Shutdown => ok(),
         Request::Quota => reply(QuotaReply { quota: sup.quota() }),
+        Request::Usage { refresh } => reply(sup.plans(refresh)),
         Request::Review { repo, card, action, message } => sup.review(repo, card, action, message).await,
         Request::Enqueue { repo, branch, to } => reply(JobReply { job: sup.enqueue(&repo, &branch, to.as_deref())? }),
         Request::Queue { repo } => reply(JobsReply { jobs: sup.queue_list(repo.as_deref()) }),

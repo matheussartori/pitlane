@@ -134,7 +134,7 @@ flowchart TB
 | **Terminal** | ⌥4 | Real PTY shells in split panes and tabs, plus every agent session shown live in Claude Code's style. |
 | **Code** | ⌥5 | VS Code (bundled code-server) opened on the repo or on a lane's worktree. |
 | **Preview** | ⌥6 | A lane's dev server inside the app. The URL is detected from terminal output. |
-| **Ledger** | ⌥7 | Runs, accounts, models, tokens and cost. |
+| **Usage** | ⌥7 | What is left of your Claude Code, Codex and Antigravity plans and when each limit resets, as their own CLIs say it, then what each card spent. |
 | **Reports** | ⌥8 | One report per delivery, growing with every card that lands in its branch, and what its conclusion merged and did. Exportable to PDF. |
 | **Performance** | ⌥9 | What the agents take of this machine, and how it is shared: a session starts only when what it usually takes fits in the free memory; when memory gets tight the newest one leaves at the end of a step and goes on, in the same conversation, once there is room. Setups and checks take turns. |
 

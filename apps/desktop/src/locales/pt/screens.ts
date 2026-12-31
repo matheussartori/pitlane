@@ -6,7 +6,7 @@ export default {
   "all models": "todos os modelos",
   "{model} only": "só {model}",
   "Where Claude Code could not be asked, figures are what it reported during that account's last run, so they can trail /usage by a few minutes.": "Onde não deu para perguntar ao Claude Code, os números são o que ele informou na última execução daquela conta, então podem atrasar alguns minutos em relação ao /usage.",
-  "Figures are what /usage shows, asked of Claude Code when this opened.": "Os números são os do /usage, perguntados ao Claude Code ao abrir esta janela.",
+  "Figures are Claude Code's own, as last read; Usage reads them again.": "Os números são do próprio Claude Code, da última leitura; a tela Uso lê de novo.",
   "with extra usage": "com uso extra",
   "Reset time not reported yet": "Horário de reset ainda não informado",
   "Reset, fills again from zero": "Zerou, volta a encher do zero",

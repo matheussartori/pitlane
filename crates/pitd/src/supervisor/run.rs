@@ -464,6 +464,7 @@ impl Supervisor {
                 m.error = error;
             }
         });
+        self.usage_moved();
         card_result?;
         if self.get(&id).is_ok_and(|m| m.autopilot) {
             self.autopilot(&id).await;

@@ -146,6 +146,12 @@ pub enum Request {
     /// daemon started stops and the daemon ends.
     Hold,
     Quota,
+    /// How much of each plan is used: the last reading at once, a new one behind it when that is
+    /// old, or when `refresh` asks for it.
+    Usage {
+        #[serde(default)]
+        refresh: bool,
+    },
     Review { repo: PathBuf, card: u32, action: ReviewAction, message: Option<String> },
     Enqueue { repo: PathBuf, branch: String, to: Option<String> },
     Queue { repo: Option<PathBuf> },
@@ -287,6 +293,7 @@ impl Request {
             Self::Shutdown => "shutdown",
             Self::Hold => "hold",
             Self::Quota => "quota",
+            Self::Usage { .. } => "usage",
             Self::Review { .. } => "review",
             Self::Enqueue { .. } => "enqueue",
             Self::Queue { .. } => "queue",
@@ -318,6 +325,7 @@ impl Request {
             | Self::List { .. }
             | Self::Sessions { .. }
             | Self::Quota
+            | Self::Usage { .. }
             | Self::Follow { .. }
             | Self::Approvals
             | Self::Perf
@@ -432,6 +440,13 @@ pub struct Relayed {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Changed {
     pub changed: bool,
+}
+
+/// `usage`: each login's meters as last read, and whether a new reading is on its way.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UsageReply {
+    pub sources: Vec<crate::usage::Source>,
+    pub reading: bool,
 }
 
 /// `quota`: the last usage events seen, per account.

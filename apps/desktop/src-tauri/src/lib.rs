@@ -218,7 +218,8 @@ pub fn run() {
             runs::run_follow,
             runs::sessions_list,
             accounts::mcp_connected,
-            accounts::quota
+            accounts::quota,
+            accounts::usage
         ]))
         .build(tauri::generate_context!())
         .expect("Pitlane failed to start")

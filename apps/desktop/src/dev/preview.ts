@@ -325,6 +325,18 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
     case "queue_add":
     case "queue_remove":
       return null as T;
+    case "usage":
+      return {
+        reading: false,
+        sources: [
+          { provider: "claude", account: "default", plan: "Ultra", at: now() - 70, standing: "ok", extra: false, meters: [
+            { window: "5h", used: 38, resets_at: now() + 2 * 3600 + 900 }, { window: "week", used: 27, resets_at: now() + 3 * 86400 }, { window: "week", group: "Fable", used: 84, resets_at: now() + 3 * 86400 }] },
+          { provider: "codex", account: "default", plan: "pro", at: now() - 70, standing: "ok", meters: [{ window: "5h", used: 12, resets_at: now() + 4 * 3600 }, { window: "week", used: 14, resets_at: now() + 5 * 86400 }], resets: { left: 2, each: [{ title: "Weekly limit reset", about: "Fills your weekly limit again.", given_at: now() - 4 * 86400, expires_at: now() + 9 * 86400 }] } },
+          { provider: "antigravity", account: "default", at: now() - 68, standing: "ok", meters: [
+            { window: "5h", group: "Gemini Models", used: 0, resets_at: now() + 4 * 3600 }, { window: "week", group: "Gemini Models", used: 1, resets_at: now() + 5 * 86400 },
+            { window: "5h", group: "Claude and GPT models", used: 0, resets_at: 0 }, { window: "week", group: "Claude and GPT models", used: 0, resets_at: 0 }] },
+        ],
+      } as T;
     case "quota":
       return {
         account: "default",
