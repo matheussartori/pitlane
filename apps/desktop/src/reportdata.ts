@@ -1,11 +1,10 @@
-// What the Reports screen and its PDF both read from a report: its cards by application (Claude's
-// outline, with what it left out under Other) and its screenshots with their titles.
+// What the Reports screen and its PDF both read from a report: what is done and what is not, the
+// suggestions still open (the ones worth doing first on top) and the screenshots of a card.
 import type { Report } from "./api";
-import { t } from "./i18n";
 
 export type ReportCard = Report["cards"][number];
 
-/** A screenshot of a report, with its card and, once Claude has outlined the report, a title. */
+/** A screenshot of a report, with its card and, in older reports, a title. */
 export interface ReportShotItem {
   key: string;
   run: string;
@@ -15,27 +14,34 @@ export interface ReportShotItem {
   summary?: string;
 }
 
-/** An application the batch worked on, with its cards, screenshots and suggestions (by index). */
-export interface AppGroup {
-  name: string;
-  summary: string;
-  cards: ReportCard[];
-  shots: ReportShotItem[];
-  ideas: number[];
-  cost: number;
-}
-
-/** The first sentence of a suggestion's spec, for when Claude's line is not there. */
-export const firstLine = (body: string) => {
+/** The first sentence of a suggestion's spec. */
+const firstLine = (body: string) => {
   const line = body.replace(/[#*_`>]/g, "").split(/\n+/).map((l) => l.trim()).find(Boolean) ?? "";
   const cut = line.search(/[.!?](\s|$)/);
   return cut > 0 ? line.slice(0, cut + 1) : line;
 };
 
-/** A suggestion's one line: Claude's, or the start of its spec. */
-export const ideaLine = (r: Report, i: number) => r.digest?.suggestions[i] || firstLine(r.suggestions?.[i]?.body ?? "");
+/** A suggestion's one line. */
+export const ideaLine = (r: Report, i: number) => r.digest?.suggestions?.[i] || firstLine(r.suggestions?.[i]?.body ?? "");
 
-/** The screenshots of `cards`, in their order, titled from the outline when it has them. */
+/** The suggestions nobody has settled, by index: the picks first, in their order. */
+export function openIdeas(r: Report): number[] {
+  const picks = r.digest?.picks ?? [];
+  const rank = (i: number) => {
+    const at = picks.indexOf(r.suggestions![i]!.title);
+    return at < 0 ? picks.length : at;
+  };
+  return (r.suggestions ?? [])
+    .flatMap((s, i) => (s.made == null && !s.dismissed ? [i] : []))
+    .sort((a, b) => rank(a) - rank(b) || a - b);
+}
+
+export const isDone = (c: ReportCard) => c.state === "done" || c.state === "in-dev";
+
+/** The cards, what did not finish first. */
+export const byOutcome = (r: Report) => [...r.cards.filter((c) => !isDone(c)), ...r.cards.filter(isDone)];
+
+/** The screenshots of `cards`, in their order. */
 export function shotsOf(r: Report, cards: ReportCard[]): ReportShotItem[] {
   const notes = new Map((r.outline?.shots ?? []).map((s) => [`${s.run}/${s.file}`, s]));
   return cards.flatMap((card) =>
@@ -47,32 +53,5 @@ export function shotsOf(r: Report, cards: ReportCard[]): ReportShotItem[] {
   );
 }
 
-/** The report's applications, in Claude's order; cards it placed nowhere go last, under Other.
- *  Empty until the outline is written. */
-export function appGroups(r: Report): AppGroup[] {
-  const o = r.outline;
-  if (!o) return [];
-  const byId = new Map(r.cards.map((c) => [c.id, c]));
-  const placed = new Set<number>();
-  const raw = o.groups.map((g) => {
-    const cards = g.cards.map((id) => byId.get(id)).filter((c): c is ReportCard => !!c && !placed.has(c.id));
-    cards.forEach((c) => placed.add(c.id));
-    return { name: g.name, summary: g.summary, cards };
-  });
-  const rest = r.cards.filter((c) => !placed.has(c.id));
-  if (rest.length) raw.push({ name: t("Other"), summary: "", cards: rest });
-  return raw
-    .filter((g) => g.cards.length > 0)
-    .map((g) => {
-      const ids = new Set(g.cards.map((c) => c.id));
-      return {
-        ...g,
-        shots: shotsOf(r, g.cards),
-        ideas: (r.suggestions ?? []).flatMap((s, i) => (ids.has(s.card) ? [i] : [])),
-        cost: g.cards.reduce((n, c) => n + c.cost_usd, 0),
-      };
-    });
-}
-
-/** The caption of a screenshot when Claude has not titled it: its card. */
+/** The caption of a screenshot: its title, else its card. */
 export const shotTitle = (s: ReportShotItem) => s.title ?? `#${s.card.id} ${s.card.title}`;

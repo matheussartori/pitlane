@@ -92,8 +92,10 @@ impl Fx {
     }
 }
 
+/// Longer than the ten seconds a session has to leave: started in the background by a script
+/// (`cargo test &`), these processes inherit SIGINT ignored, and the fake only leaves when killed.
 async fn until(what: &str, ok: impl Fn() -> bool) {
-    for _ in 0..500 {
+    for _ in 0..2000 {
         if ok() {
             return;
         }

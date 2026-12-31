@@ -35,6 +35,7 @@ Live specimen: `design/index.html`.
 - Card sheet: its open questions come before the spec
 - Usage (joins the old Ledger and the figures of Accounts): a tile per AI with what is left of each limit, when it resets and how old the reading is; it opens with the last reading, never a spinner over it. Then what the cards spent. A limit is said by what is left; the bar turns lime under 20% and red under 5%
 - Lanes: one column says in words where the work is (Only on this computer, Pushed, In dev, In main) and, under it, what is left; never a row of dots to decode. The same words on the card's sheet and beside a run
+- Reports: read from the top, never a pile. The answer first (one sentence, at most four points), then Suggested next (five rows, the ones worth doing first on top, each a card in one click or dismissed), then the cards, one line each, what did not finish first. Words, screenshots and files open with their card; dates, sessions and cost wait under Details. One short AI call per report, never repeated unless asked for
 - Terminal: the side lists one row per card at work, never one per session: a mark (spinner, or the lit dot when it waits on you), the title, and what is going on in plain words ("Reading the card", "Working", "Checking the work", "Delivering", "Needs you"). The sessions and subagents that do it are a quiet row of tabs inside the opened card, only when there is more than one; nothing that runs is out of reach there. Under it, your terminals by name; the folder is in the tip
 
 ## Product patterns (see the specimen)

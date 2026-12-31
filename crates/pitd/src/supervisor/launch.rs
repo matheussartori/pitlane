@@ -28,7 +28,7 @@ const ONE_SHOT_LIMIT: Duration = Duration::from_secs(120);
 
 impl Supervisor {
     /// A one-shot Claude Code call with no tools (a card's description, a report's digest and
-    /// outline) on `model`, JSON out, in `cwd` on the account's directory. `what` names it in errors.
+    /// digest) on `model`, JSON out, in `cwd` on the account's directory. `what` names it in errors.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn one_shot(
         &self,

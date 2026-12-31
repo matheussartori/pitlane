@@ -379,11 +379,20 @@ export interface Report {
   cost_usd: number;
   finish: Finish | null;
   /** What the runs noticed beyond their cards; `made` is the card made from it. */
-  suggestions?: { card: number; title: string; body: string; made: number | null }[];
+  suggestions?: { card: number; title: string; body: string; made: number | null; dismissed?: boolean }[];
   /** Claude's short reading (Sonnet): a headline, a few points, one line per suggestion. */
-  digest?: { headline: string; points: string[]; suggestions: string[] };
-  /** Claude's map (Haiku): the cards by application, and a title and line for each screenshot. */
-  outline?: ReportOutline;
+  digest?: {
+    headline: string;
+    points: string[];
+    /** The suggestions worth doing first, by title. */
+    picks?: string[];
+    /** Cards changed since it was written; a new one is written only when asked for. */
+    stale?: boolean;
+    /** A line per suggestion, by position (older reports). */
+    suggestions?: string[];
+  };
+  /** Titles for the screenshots (older reports). */
+  outline?: { shots: { run: string; file: string; title: string; summary: string }[] };
   /** The delivery this is the report of: the work aimed at one branch, across Run alls. */
   delivery?: Delivery | null;
 }
@@ -401,11 +410,6 @@ export interface Delivery {
   shipped?: string | null;
   /** Each time it went into a stage and stayed open. */
   sent?: Sent[];
-}
-
-export interface ReportOutline {
-  groups: { name: string; summary: string; cards: number[] }[];
-  shots: { run: string; file: string; title: string; summary: string }[];
 }
 
 interface CardList {
@@ -1084,7 +1088,7 @@ export const api = {
   deliveryReopen: (path: string, id: string) => invoke<Report>("delivery_reopen", { path, id }),
   reports: (path: string) => invoke<Report[]>("reports_list", { path }),
   reportDigest: (path: string, id: string) => invoke<Report>("report_digest", { path, id }),
-  reportOutline: (path: string, id: string) => invoke<Report>("report_outline", { path, id }),
+  reportDismiss: (id: string, index: number, on: boolean) => invoke<void>("report_dismiss", { id, index, on }),
   reportDelete: (id: string) => invoke<void>("report_delete", { id }),
   reportSuggestCard: (path: string, id: string, index: number) => invoke<Card>("report_suggest_card", { path, id, index }),
   reportRestore: (id: string) => invoke<void>("report_restore", { id }),

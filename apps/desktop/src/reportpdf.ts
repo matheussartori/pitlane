@@ -1,11 +1,10 @@
-// A report as a PDF of its own: white paper, Geist, one warm accent, the figures in mono. By
-// application when the screen is (each one opens a page, numbered like a chapter), else in one
-// piece. Loaded only when a report is exported (pdfmake is large).
+// A report as a PDF of its own: white paper, Geist, one warm accent, the figures in mono. Loaded
+// only when a report is exported (pdfmake is large).
 import pdfMake from "pdfmake/build/pdfmake";
 import type { Report } from "./api";
 import { locale, plural, t } from "./i18n";
 import { clock, money } from "./format";
-import { ideaLine, shotTitle, shotsOf, type AppGroup, type ReportCard, type ReportShotItem } from "./reportdata";
+import { ideaLine, shotTitle, shotsOf, isDone, openIdeas, type ReportCard, type ReportShotItem } from "./reportdata";
 import light from "./fonts/Geist-Light.ttf?url";
 import regular from "./fonts/Geist-Regular.ttf?url";
 import medium from "./fonts/Geist-Medium.ttf?url";
@@ -95,18 +94,11 @@ const clip = (s: string, n: number) => {
 const stateColor = (state: string) => (state === "done" || state === "in-dev" ? DONE : state === "blocked" ? FAIL : MUTED);
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
-/** A titled block that opens on its own page: its number in accent, its name large. */
-function opener(n: number | null, name: string, summary: string | null, meta: string): Node[] {
+/** A titled block that opens on its own page. */
+function opener(name: string, meta: string): Node[] {
   return [
-    {
-      columns: [
-        n == null ? { text: "", width: 0 } : { text: pad2(n), font: "GeistMono", fontSize: 9, color: ACCENT, width: 28, margin: [0, 9, 0, 0] },
-        { text: name, font: "GeistLight", fontSize: 24, color: INK, lineHeight: 1.1 },
-      ],
-      columnGap: n == null ? 0 : 6,
-    },
-    summary ? { text: summary, fontSize: 10.5, color: INK_2, lineHeight: 1.4, margin: [n == null ? 0 : 34, 8, 0, 0] } : "",
-    { text: meta, font: "GeistMono", fontSize: 7.5, color: MUTED, margin: [n == null ? 0 : 34, 8, 0, 0] },
+    { text: name, font: "GeistLight", fontSize: 24, color: INK, lineHeight: 1.1 },
+    { text: meta, font: "GeistMono", fontSize: 7.5, color: MUTED, margin: [0, 8, 0, 0] },
     rule(14, 18),
   ];
 }
@@ -205,11 +197,10 @@ function cards(list: ReportCard[]): Node[] {
 
 // ---------------------------------------------------------------- the document
 
-/** The report as a PDF: a `data:` URL and a file name. `groups` arranges it by application;
- *  null keeps it in one piece. `src` reads a screenshot. */
-export async function reportPdf(r: Report, groups: AppGroup[] | null, src: (s: ReportShotItem) => Promise<string>): Promise<{ data: string; name: string }> {
+/** The report as a PDF: a `data:` URL and a file name. `src` reads a screenshot. */
+export async function reportPdf(r: Report, src: (s: ReportShotItem) => Promise<string>): Promise<{ data: string; name: string }> {
   await loadFonts();
-  const all = groups ? groups.flatMap((g) => g.shots) : shotsOf(r, r.cards);
+  const all = shotsOf(r, r.cards);
   const imgs = new Map<string, { data: string; w: number; h: number } | null>();
   // A few at a time: decoding dozens of screenshots at once stalls the window.
   for (let i = 0; i < all.length; i += 4) {
@@ -217,7 +208,7 @@ export async function reportPdf(r: Report, groups: AppGroup[] | null, src: (s: R
   }
 
   const date = (secs: number, time = true) => new Date(secs * 1000).toLocaleString(locale(), time ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "long" });
-  const done = r.cards.filter((c) => c.state === "done").length;
+  const done = r.cards.filter(isDone).length;
   const secs = Math.max(0, r.ended_at - r.started_at);
   const figure = (value: string, name: string): Node => ({
     stack: [
@@ -259,41 +250,12 @@ export async function reportPdf(r: Report, groups: AppGroup[] | null, src: (s: R
     );
   }
 
-  if (groups) {
-    // A table of contents: the applications, numbered as their chapters are.
-    content.push(
-      { ...(label(t("Applications"), ACCENT) as object), margin: [0, 22, 0, 8] },
-      ...groups.map((g, i) => ({
-        stack: [
-          rule(0, 6),
-          {
-            columns: [
-              { text: pad2(i + 1), font: "GeistMono", fontSize: 8, color: ACCENT, width: 28, margin: [0, 1.5, 0, 0] },
-              { text: g.name, font: "GeistMedium", fontSize: 10, color: INK },
-              { text: [plural(g.cards.length, "{n} card", "{n} cards"), g.shots.length ? ` · ${plural(g.shots.length, "{n} screen", "{n} screens")}` : ""].join(""), font: "GeistMono", fontSize: 7.5, color: MUTED, width: 150, alignment: "right", margin: [0, 2, 0, 0] },
-            ],
-          },
-        ],
-        margin: [0, 0, 0, 6],
-      })),
-    );
-    groups.forEach((g, i) => {
-      content.push(
-        { text: "", pageBreak: "before" },
-        ...opener(i + 1, g.name, g.summary || null, [plural(g.cards.length, "{n} card", "{n} cards"), g.shots.length ? plural(g.shots.length, "{n} screen", "{n} screens") : null, money(g.cost)].filter(Boolean).join("  ·  ")),
-        ...screens(g.shots, imgs),
-        ...ideas(r, g.ideas),
-        ...cards(g.cards),
-      );
-    });
-  } else {
-    if (all.length) content.push({ text: "", pageBreak: "before" }, ...opener(null, t("Screens"), null, plural(all.length, "{n} screen", "{n} screens")), ...screens(all, imgs));
-    const every = (r.suggestions ?? []).map((_, i) => i);
-    if (every.length || r.cards.length) {
-      content.push({ text: "", pageBreak: "before" }, ...opener(null, t("Cards and suggestions"), null, [plural(r.cards.length, "{n} card", "{n} cards"), plural(every.length, "{n} suggestion", "{n} suggestions")].join("  ·  ")));
-      content.push(...ideas(r, every), ...cards(r.cards));
-    }
+  const open = openIdeas(r);
+  if (open.length || r.cards.length) {
+    content.push({ text: "", pageBreak: "before" }, ...opener(t("Cards and suggestions"), [plural(r.cards.length, "{n} card", "{n} cards"), plural(open.length, "{n} suggestion", "{n} suggestions")].join("  ·  ")));
+    content.push(...ideas(r, open), ...cards(r.cards));
   }
+  if (all.length) content.push({ text: "", pageBreak: "before" }, ...opener(t("Screens"), plural(all.length, "{n} screen", "{n} screens")), ...screens(all, imgs));
 
   if (r.instructions || r.finish) {
     content.push({ stack: [rule(18, 16)], unbreakable: true });

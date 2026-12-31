@@ -46,34 +46,29 @@ pub struct ShotRef {
     pub file: String,
 }
 
-/// Claude's short reading of a report (Sonnet, no tools): one line on what the batch came to,
-/// a few points on what was built, and one line per suggestion, in the suggestions' order.
+/// Claude's short reading of a report (Sonnet, no tools): one line on what the batch came to, a
+/// few points on what was built, and the suggestions worth looking at first, by title.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Digest {
     pub headline: String,
     #[serde(default)]
     pub points: Vec<String>,
     #[serde(default)]
+    pub picks: Vec<String>,
+    /// The cards or their states changed since it was written. It stays until the person asks
+    /// for a new one: a batch that lands card by card would pay for one each time.
+    #[serde(default)]
+    pub stale: bool,
+    /// One line per suggestion, in their order (older reports only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub suggestions: Vec<String>,
 }
 
-/// Claude's map of a report (Haiku, no tools): the cards grouped by the application they touch,
-/// and a title and a line for each screenshot, read from what the agent said around it.
+/// The titles older reports have for their screenshots. No longer written.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Outline {
     #[serde(default)]
-    pub groups: Vec<Group>,
-    #[serde(default)]
     pub shots: Vec<ShotNote>,
-}
-
-/// An application (or product, or part) of the repository the batch worked on, and its cards.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Group {
-    pub name: String,
-    #[serde(default)]
-    pub summary: String,
-    pub cards: Vec<u32>,
 }
 
 /// What a screenshot shows: `runs/<run>/shots/<file>`.
@@ -96,6 +91,9 @@ pub struct Suggestion {
     /// The card made from it, once made.
     #[serde(default)]
     pub made: Option<u32>,
+    /// The person does not want it.
+    #[serde(default)]
+    pub dismissed: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -149,7 +147,7 @@ pub struct Report {
     pub delivery: Option<crate::delivery::Delivery>,
 }
 
-/// One writer at a time on a report's file: its digest and its outline are written by calls
+/// One writer at a time on a report's file: its digest is written by a call
 /// that end around the same moment.
 pub(crate) static WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -254,7 +252,7 @@ pub(crate) fn build(repo: &Repo, pitlane_home: &Path, takes: &[Take]) -> Built {
                 if title.is_empty() || suggestions.iter().any(|s: &Suggestion| s.title.eq_ignore_ascii_case(&title)) {
                     continue;
                 }
-                suggestions.push(Suggestion { card: id, title, body: body.trim().to_owned(), made: None });
+                suggestions.push(Suggestion { card: id, title, body: body.trim().to_owned(), made: None, dismissed: false });
             }
         }
         if let Some(k) = &t.keep {
@@ -323,6 +321,15 @@ pub fn suggest_card(repo: &Repo, pitlane_home: &Path, id: &str, index: usize) ->
     Ok(card)
 }
 
+/// The person does not want suggestion `index` of report `id` (or wants it back).
+pub fn dismiss(pitlane_home: &Path, id: &str, index: usize, on: bool) -> Result<()> {
+    let _w = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut r = get(pitlane_home, id)?;
+    let s = r.suggestions.get_mut(index).ok_or_else(|| anyhow::anyhow!("report {id} has no suggestion {index}"))?;
+    s.dismissed = on;
+    save(pitlane_home, &r)
+}
+
 /// Deletes a report: its file waits in `reports/deleted/` so the app can undo.
 pub fn delete(pitlane_home: &Path, id: &str) -> Result<()> {
     let name = file_of(id)?;
@@ -385,23 +392,14 @@ pub fn set_digest(pitlane_home: &Path, id: &str, d: Digest) -> Result<Report> {
     Ok(r)
 }
 
-/// Writes Claude's outline on report `id`.
-pub fn set_outline(pitlane_home: &Path, id: &str, o: Outline) -> Result<Report> {
-    let _w = WRITE.lock().unwrap_or_else(|e| e.into_inner());
-    let mut r = get(pitlane_home, id)?;
-    r.outline = Some(o);
-    save(pitlane_home, &r)?;
-    Ok(r)
-}
-
 /// The rules of the digest: short, plain, for someone who did not watch the run.
 pub const DIGEST_RULES: &str = "You are Pitlane's report writer. You get the report of a batch of coding cards an \
 agent worked through. You do not read files or run anything. Write for the person who asked for the work and did not \
 watch it: plain words, no jargon they did not use, no file paths, no costs, no markdown. headline: one sentence (at \
-most 140 characters) saying what the batch came to. points: two to five short lines (at most 110 characters each), \
+most 120 characters) saying what the batch came to. points: at most four short lines (at most 100 characters each), \
 one per thing that was built, fixed or left undone, most important first; name what the person can now see or do. \
-suggestions: exactly one line per suggestion given, in the same order (at most 100 characters each), saying what it \
-would do and why it matters. Never invent work the report does not show.";
+picks: the numbers of at most five suggestions worth doing first, best first: what breaks or misleads people before \
+what only tidies the code; an empty list when none is given. Never invent work the report does not show.";
 
 pub fn digest_schema() -> serde_json::Value {
     serde_json::json!({
@@ -409,50 +407,67 @@ pub fn digest_schema() -> serde_json::Value {
         "properties": {
             "headline": { "type": "string" },
             "points": { "type": "array", "items": { "type": "string" } },
-            "suggestions": { "type": "array", "items": { "type": "string" } }
+            "picks": { "type": "array", "items": { "type": "integer" } }
         },
-        "required": ["headline", "points", "suggestions"]
+        "required": ["headline", "points", "picks"]
     })
 }
 
-/// What the digest reads: the ask, each card's outcome and the agent's words, the suggestions.
+/// What the digest reads: the ask, each card's outcome and the agent's words, the suggestions
+/// still open. The words share a budget, so a batch of a hundred cards costs about what one of
+/// twenty does.
 pub fn digest_prompt(r: &Report) -> String {
-    let clip = |s: &str, n: usize| s.trim().chars().take(n).collect::<String>();
+    let clip = |s: &str, n: usize| s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(n).collect::<String>();
     let mut p = String::new();
     if !r.instructions.trim().is_empty() {
-        p.push_str(&format!("## What the person asked when it was all done\n\n{}\n\n", clip(&r.instructions, 2000)));
+        p.push_str(&format!("## What the person asked when it was all done\n\n{}\n\n", clip(&r.instructions, 1000)));
     }
     p.push_str("## Cards\n\n");
+    let words = (24_000 / r.cards.len().max(1)).clamp(200, 1200);
     for c in &r.cards {
-        let added: u64 = c.files.iter().map(|f| f.added).sum();
-        let removed: u64 = c.files.iter().map(|f| f.removed).sum();
-        p.push_str(&format!("### #{} {} [{}] ({} files, +{added} -{removed})\n\n", c.id, c.title, c.state, c.files.len()));
+        p.push_str(&format!("- #{} {} [{}]", c.id, c.title, c.state));
         if let Some(s) = &c.summary {
-            p.push_str(&clip(s, 3000));
-            p.push_str("\n\n");
+            p.push_str(&format!(": {}", clip(s, words)));
         }
+        p.push('\n');
     }
     if let Some(f) = &r.finish {
-        p.push_str(&format!("## Closing step ({})\n\n{}\n\n", if f.ok { "done" } else { "failed" }, clip(f.summary.as_deref().unwrap_or(""), 2000)));
+        p.push_str(&format!("\n## Closing step ({})\n\n{}\n", if f.ok { "done" } else { "failed" }, clip(f.summary.as_deref().unwrap_or(""), 1000)));
     }
-    p.push_str(&format!("## Suggestions ({})\n\n", r.suggestions.len()));
-    for (i, s) in r.suggestions.iter().enumerate() {
-        p.push_str(&format!("{}. {}: {}\n", i + 1, s.title, clip(&s.body, 600).replace('\n', " ")));
+    let open = r.suggestions.iter().filter(|s| s.made.is_none() && !s.dismissed).count();
+    let words = (12_000 / open.max(1)).clamp(60, 240);
+    p.push_str(&format!("\n## Suggestions ({open})\n\n"));
+    for (i, s) in r.suggestions.iter().enumerate().filter(|(_, s)| s.made.is_none() && !s.dismissed) {
+        p.push_str(&format!("{}. {}: {}\n", i + 1, s.title, clip(&s.body, words)));
     }
     p
 }
 
-/// Reads `claude -p --output-format json` for a digest.
-pub fn read_digest(stdout: &str) -> Result<Digest> {
-    let mut d: Digest = crate::runs::answer::structured(stdout, "digest")?.output;
+#[derive(Deserialize)]
+struct RawDigest {
+    headline: String,
+    #[serde(default)]
+    points: Vec<String>,
+    #[serde(default)]
+    picks: Vec<usize>,
+}
+
+/// Reads `claude -p --output-format json` for the digest of `r`.
+pub fn read_digest(stdout: &str, r: &Report) -> Result<Digest> {
+    let raw: RawDigest = crate::runs::answer::structured(stdout, "digest")?.output;
     let tidy = |s: &str, n: usize| s.trim().trim_start_matches(['-', '•', '*', ' ']).chars().take(n).collect::<String>();
-    d.headline = tidy(&d.headline, 240);
-    d.points = d.points.iter().map(|s| tidy(s, 200)).filter(|s| !s.is_empty()).take(6).collect();
-    d.suggestions = d.suggestions.iter().map(|s| tidy(s, 200)).collect();
-    if d.headline.is_empty() {
+    let headline = tidy(&raw.headline, 240);
+    if headline.is_empty() {
         anyhow::bail!("the digest is empty");
     }
-    Ok(d)
+    let mut picks: Vec<String> = Vec::new();
+    for s in raw.picks.iter().filter_map(|n| r.suggestions.get(n.checked_sub(1)?)) {
+        if !picks.contains(&s.title) && picks.len() < 5 {
+            picks.push(s.title.clone());
+        }
+    }
+    let points = raw.points.iter().map(|s| tidy(s, 200)).filter(|s| !s.is_empty()).take(4).collect();
+    Ok(Digest { headline, points, picks, stale: false, suggestions: Vec::new() })
 }
 
 /// A list that older files hold as a single value.
@@ -547,188 +562,55 @@ pub fn finish_prompt(repo: &Repo, ids: &[u32], instructions: &str, into: Option<
 /// The closing session's last line when what it saw says the branch must not ship.
 pub const NOT_READY: &str = "DO NOT SHIP";
 
-/// The outline is sorting and captioning: the cheapest model does it.
-pub const OUTLINE_MODEL: &str = "haiku";
-
-/// The rules of the outline: the applications a batch touched, and what each screenshot shows.
-pub const OUTLINE_RULES: &str = "You map the report of a batch of coding cards an agent worked through. You do not \
-read files or run anything. groups: the applications or products the cards worked on (a game, a landing page, a \
-desktop app, a shared engine, the build tooling), named the way the person names them in the card titles and paths, \
-at most three words each, in title case for product names (for example Siege Protocol, Landing page, Desktop app). \
-Every card goes in exactly one group: the application it changes for the person. Two to eight groups; only one when \
-every card touches the same application; never one group per card unless they truly differ. Order the groups by how \
-much of the batch they hold. summary: one plain line (at most 120 characters) on what the batch did in that \
-application. shots: one entry for every screenshot given, with its id. title: what the picture shows, two to six \
-words (for example Lobby after the redesign). summary: one plain line (at most 110 characters) saying what it shows \
-or proves, taken from the agent's words around it and the card; never invent details the words do not give. No \
-markdown, no file paths, no costs.";
-
-pub fn outline_schema() -> serde_json::Value {
-    serde_json::json!({
-        "type": "object",
-        "properties": {
-            "groups": { "type": "array", "items": { "type": "object", "properties": {
-                "name": { "type": "string" },
-                "summary": { "type": "string" },
-                "cards": { "type": "array", "items": { "type": "integer" } }
-            }, "required": ["name", "summary", "cards"] } },
-            "shots": { "type": "array", "items": { "type": "object", "properties": {
-                "id": { "type": "string" },
-                "title": { "type": "string" },
-                "summary": { "type": "string" }
-            }, "required": ["id", "title", "summary"] } }
-        },
-        "required": ["groups", "shots"]
-    })
-}
-
-/// Every screenshot of a report, in the order the report shows them, with its card.
-fn shots_in(r: &Report) -> Vec<(u32, &ShotRef)> {
-    r.cards.iter().flat_map(|c| c.shots.iter().flatten().map(move |s| (c.id, s))).collect()
-}
-
-/// What the agent was doing when a screenshot was taken: the tool that took it, its last words
-/// before and its first words after (from the run's timeline).
-fn shot_context(pitlane_home: &Path, s: &ShotRef) -> (String, String, String) {
-    let path = runs::runs_dir(pitlane_home).join(&s.run).join("timeline.jsonl");
-    let text = std::fs::read_to_string(path).unwrap_or_default();
-    let (mut tools, mut before, mut tool) = (std::collections::HashMap::new(), String::new(), String::new());
-    let mut seen = false;
-    for v in text.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()) {
-        let get = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_owned();
-        match v.get("kind").and_then(|k| k.as_str()) {
-            Some("text") if seen => return (tool, before, get("text")),
-            Some("text") => before = get("text"),
-            Some("tool") if !seen => {
-                tools.insert(get("id"), format!("{} {}", get("name"), get("detail")));
-            }
-            Some("shot") if !seen && get("file") == s.file => {
-                tool = tools.get(&get("tool")).cloned().unwrap_or_default();
-                seen = true;
-            }
-            _ => {}
-        }
-    }
-    (tool, before, String::new())
-}
-
-/// What the outline reads: each card with the parts of the repository it touched, and each
-/// screenshot with its card and the agent's words around it.
-pub fn outline_prompt(pitlane_home: &Path, r: &Report) -> String {
-    let clip = |s: &str, n: usize| s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(n).collect::<String>();
-    let mut p = format!("## Repository\n\n{}\n\n## Cards\n\n", r.repo_name);
-    for c in &r.cards {
-        let mut parts: Vec<String> = Vec::new();
-        for f in &c.files {
-            let part = f.path.split('/').take(2).collect::<Vec<_>>().join("/");
-            if !parts.contains(&part) && parts.len() < 6 {
-                parts.push(part);
-            }
-        }
-        p.push_str(&format!("- #{} {} [{}]", c.id, c.title, c.state));
-        if let Some(l) = &c.lane {
-            p.push_str(&format!(" lane {l}"));
-        }
-        if !parts.is_empty() {
-            p.push_str(&format!(" touches {}", parts.join(", ")));
-        }
-        if let Some(s) = &c.summary {
-            p.push_str(&format!("\n  {}", clip(s, 280)));
-        }
-        p.push('\n');
-    }
-    let shots = shots_in(r);
-    p.push_str(&format!("\n## Screenshots ({})\n\n", shots.len()));
-    for (i, (card, s)) in shots.iter().enumerate() {
-        let (tool, before, after) = shot_context(pitlane_home, s);
-        p.push_str(&format!("S{} (card #{card}, taken by {})\n", i + 1, clip(&tool, 160)));
-        if !before.is_empty() {
-            p.push_str(&format!("  before: {}\n", clip(&before, 360)));
-        }
-        if !after.is_empty() {
-            p.push_str(&format!("  after: {}\n", clip(&after, 360)));
-        }
-    }
-    p
-}
-
-#[derive(Deserialize)]
-struct RawOutline {
-    #[serde(default)]
-    groups: Vec<Group>,
-    #[serde(default)]
-    shots: Vec<RawShot>,
-}
-
-#[derive(Deserialize)]
-struct RawShot {
-    id: String,
-    title: String,
-    #[serde(default)]
-    summary: String,
-}
-
-/// Reads `claude -p --output-format json` for the outline of `r`: groups keep only the report's
-/// cards, each once (the app puts any left out under Other); shots are matched back by id.
-pub fn read_outline(stdout: &str, r: &Report) -> Result<Outline> {
-    let raw: RawOutline = crate::runs::answer::structured(stdout, "outline")?.output;
-    let tidy = |s: &str, n: usize| s.trim().trim_start_matches(['-', '•', '*', ' ']).chars().take(n).collect::<String>();
-    let mut placed = std::collections::HashSet::new();
-    let groups: Vec<Group> = raw
-        .groups
-        .into_iter()
-        .filter_map(|g| {
-            let cards: Vec<u32> = g.cards.into_iter().filter(|id| r.cards.iter().any(|c| c.id == *id) && placed.insert(*id)).collect();
-            let name = tidy(&g.name, 60);
-            (!cards.is_empty() && !name.is_empty()).then(|| Group { name, summary: tidy(&g.summary, 200), cards })
-        })
-        .collect();
-    let all = shots_in(r);
-    let shots = raw
-        .shots
-        .into_iter()
-        .filter_map(|s| {
-            let n: usize = s.id.trim().trim_start_matches(['S', 's']).parse().ok()?;
-            let (_, at) = all.get(n.checked_sub(1)?)?;
-            let title = tidy(&s.title, 80);
-            (!title.is_empty()).then(|| ShotNote { run: at.run.clone(), file: at.file.clone(), title, summary: tidy(&s.summary, 200) })
-        })
-        .collect();
-    if groups.is_empty() {
-        anyhow::bail!("the outline has no groups");
-    }
-    Ok(Outline { groups, shots })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn reads_a_digest() {
-        let out = r#"{"type":"result","is_error":false,"structured_output":{"headline":" Login novo no ar. ","points":["- Tela de login refeita",""],"suggestions":["Cachear avatares"]}}"#;
-        let d = read_digest(out).unwrap();
-        assert_eq!(d.headline, "Login novo no ar.");
-        assert_eq!(d.points, vec!["Tela de login refeita"]);
-        assert_eq!(d.suggestions.len(), 1);
-        assert!(read_digest(r#"{"is_error":true,"result":"x"}"#).is_err());
+    fn report(suggestions: Vec<Suggestion>, cards: usize) -> Report {
+        let card = |id: u32| CardReport { id, title: format!("c{id}"), state: "done".into(), lane: None, target: None, summary: Some("word ".repeat(2000)), verdict: None, runs: 1, cost_usd: 0.0, duration_ms: 0, files: vec![], shots: None };
+        Report {
+            id: "1".into(), repo: "/x".into(), repo_name: "x".into(), started_at: 0, ended_at: 0, into: None, direct: false,
+            instructions: String::new(), cards: (1..=cards as u32).map(card).collect(),
+            sessions: 0, cost_usd: 0.0, finish: None, suggestions, digest: None, outline: None, delivery: None,
+        }
+    }
+
+    fn idea(title: &str) -> Suggestion {
+        Suggestion { card: 1, title: title.into(), body: "why ".repeat(400), made: None, dismissed: false }
     }
 
     #[test]
-    fn reads_an_outline() {
-        let card = |id: u32, shots: Vec<ShotRef>| CardReport { id, title: format!("c{id}"), state: "done".into(), lane: None, target: None, summary: None, verdict: None, runs: 1, cost_usd: 0.0, duration_ms: 0, files: vec![], shots: Some(shots) };
-        let shot = |f: &str| ShotRef { run: "r1".into(), file: f.into() };
-        let r = Report {
-            id: "1".into(), repo: "/x".into(), repo_name: "x".into(), started_at: 0, ended_at: 0, into: None, direct: false,
-            instructions: String::new(), cards: vec![card(1, vec![shot("0001.png")]), card(2, vec![shot("0002.png")]), card(3, vec![])],
-            sessions: 0, cost_usd: 0.0, finish: None, suggestions: vec![], digest: None, outline: None, delivery: None,
-        };
-        let out = r#"{"type":"result","is_error":false,"structured_output":{"groups":[{"name":" Siege ","summary":"s","cards":[1,9,1]},{"name":"LP","summary":"","cards":[2]},{"name":"Empty","summary":"","cards":[1]}],"shots":[{"id":"S2","title":"Lobby","summary":"after"},{"id":"S7","title":"x","summary":""}]}}"#;
-        let o = read_outline(out, &r).unwrap();
-        assert_eq!(o.groups.len(), 2);
-        assert_eq!(o.groups[0].name, "Siege");
-        assert_eq!(o.groups[0].cards, vec![1]);
-        assert_eq!(o.shots.len(), 1);
-        assert_eq!(o.shots[0].file, "0002.png");
+    fn reads_a_digest() {
+        let r = report(vec![idea("a"), idea("b")], 1);
+        let out = r#"{"type":"result","is_error":false,"structured_output":{"headline":" Login novo no ar. ","points":["- Tela de login refeita",""],"picks":[2,0,9,2,1]}}"#;
+        let d = read_digest(out, &r).unwrap();
+        assert_eq!(d.headline, "Login novo no ar.");
+        assert_eq!(d.points, vec!["Tela de login refeita"]);
+        assert_eq!(d.picks, vec!["b", "a"]);
+        assert!(read_digest(r#"{"is_error":true,"result":"x"}"#, &r).is_err());
+    }
+
+    #[test]
+    fn a_big_batch_does_not_cost_more_to_summarise() {
+        let many = digest_prompt(&report((0..200).map(|i| idea(&format!("s{i}"))).collect(), 100));
+        assert!(many.len() < 45_000, "{}", many.len());
+        // What was settled already is not read again, and the numbers stay the report's own.
+        let mut r = report(vec![idea("gone"), idea("made"), idea("open")], 1);
+        r.suggestions[0].dismissed = true;
+        r.suggestions[1].made = Some(7);
+        let p = digest_prompt(&r);
+        assert!(p.contains("\n3. open") && !p.contains("gone") && !p.contains("made"));
+    }
+
+    #[test]
+    fn a_dismissed_suggestion_is_saved_and_comes_back() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir(home.path())).unwrap();
+        save(home.path(), &report(vec![idea("a")], 1)).unwrap();
+        dismiss(home.path(), "1", 0, true).unwrap();
+        assert!(get(home.path(), "1").unwrap().suggestions[0].dismissed);
+        dismiss(home.path(), "1", 0, false).unwrap();
+        assert!(!get(home.path(), "1").unwrap().suggestions[0].dismissed);
+        assert!(dismiss(home.path(), "1", 3, true).is_err());
     }
 }

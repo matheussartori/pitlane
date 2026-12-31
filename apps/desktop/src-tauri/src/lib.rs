@@ -172,7 +172,7 @@ pub fn run() {
             runs::delivery_reopen,
             runs::reports_list,
             runs::report_digest,
-            runs::report_outline,
+            runs::report_dismiss,
             runs::report_delete,
             runs::report_restore,
             runs::report_suggest_card,

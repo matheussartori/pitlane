@@ -5,7 +5,7 @@ import cards from "./cards.json";
 import runMeta from "./run-meta.json";
 import runTimeline from "./run-timeline.json";
 import yard from "./yard.json";
-import { fakeShot, reportFixture, concludeFixture } from "./report";
+import { fakeShot, reportFixture, concludeFixture, settleIdea } from "./report";
 
 const repo = { path: "/Users/you/Projects/demo", name: "demo" };
 // ?repos=many fills the switcher, to see it scroll and filter.
@@ -498,8 +498,18 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       const { run, file } = args as { run: string; file: string };
       return fakeShot(run, file) as T;
     }
+    case "report_suggest_card": {
+      const { index } = args as { index: number };
+      await new Promise((r) => setTimeout(r, 400));
+      settleIdea(index, { made: 31 + index });
+      return { id: 31 + index } as T;
+    }
+    case "report_dismiss": {
+      const { index, on } = args as { index: number; on: boolean };
+      settleIdea(index, { dismissed: on });
+      return undefined as T;
+    }
     case "report_digest":
-    case "report_outline":
       await new Promise((r) => setTimeout(r, 1500));
       return reportFixture()[0] as T;
     case "save_image": {

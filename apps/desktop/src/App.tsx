@@ -1168,7 +1168,7 @@ export default function App() {
                   </div>
                 </Match>
                 <Match when={tab() === "reports"}>
-                  <ReportsView reports={reports()} now={now()} onChanged={() => void loadReports()} onCardMade={() => void loadCards()} />
+                  <ReportsView reports={reports()} now={now()} onChanged={() => void loadReports()} onCardMade={() => void loadCards()} onOpenCard={(id) => setSheet({ kind: "card", id })} />
                 </Match>
                 <Match when={tab() === "performance"}>
                   <PerformanceView onOpen={openRun} />

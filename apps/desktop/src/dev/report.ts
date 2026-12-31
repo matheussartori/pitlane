@@ -1,6 +1,6 @@
-// A Run all report for the browser preview: three applications, titled screenshots drawn on a
-// canvas, a digest and suggestions, so the Reports screen and its PDF can be designed here.
-// `?state=…` aside, `?outline=none` shows it before Claude has sorted it.
+// A Run all report for the browser preview: a summary, suggestions, and cards with screenshots
+// drawn on a canvas, so the Reports screen and its PDF can be designed here. `?report=big` is a
+// batch of 60 cards and 80 suggestions, `?report=stale` one whose cards moved after its summary.
 
 const now = () => Math.floor(Date.now() / 1000);
 const shots = (run: string, n: number) => Array.from({ length: n }, (_, i) => ({ run, file: `${String(i + 1).padStart(4, "0")}.${i % 2 ? "webp" : "png"}` }));
@@ -18,12 +18,28 @@ const cards = [
   card(30, "Settings: audio input defaults to input 1", "blocked", null, 0, "Blocked: the driver reports no inputs on this Mac."),
 ];
 
+const shape = new URLSearchParams(location.search).get("report");
+if (shape === "big") for (let i = 0; i < 54; i++) cards.push(card(40 + i, `Part ${i + 1} of the track editor, with its own tests`, i % 9 ? "done" : "review", `feat/${40 + i}-part`, i % 4, "Done as asked."));
+
+const idea = (card: number, title: string, body: string, made: number | null = null) => ({ card, title, body, made, dismissed: false });
+const ideas = [
+  idea(12, "Remember the last mode picked", "Players pick the same mode every time; keep it.\n\nSave it beside the sound settings and read it when the lobby opens."),
+  idea(14, "A camera shake setting", "Some players get sick with the lean. Add a slider.", 31),
+  idea(21, "Compress the trailer", "The trailer is 38 MB; a 2-pass encode gets it under 9. The landing page takes 6 s to start on 4G because of it."),
+  idea(15, "A lint for overlapping props", "Nothing caught a cone inside a stand."),
+];
+if (shape === "big") for (let i = 0; i < 76; i++) ideas.push(idea(40 + (i % 54), `Tidy module ${i + 1} of the track editor`, "It repeats what the module beside it does. One helper would serve both."));
+/** What the preview's suggestion buttons change. */
+export const settleIdea = (index: number, change: { made?: number; dismissed?: boolean }) => (ideas[index] = { ...ideas[index]!, ...change });
+
 /** The fixture's delivery: open until Conclude, in the preview. */
 let concluded: number | null = null;
 export const concludeFixture = (on: boolean) => (concluded = on ? now() : null);
 
+/** The same report at each reading, as a real one keeps its id. */
+const ended = now() - 3 * 3600;
+
 export const reportFixture = () => {
-  const ended = now() - 3 * 3600;
   const started = ended - 5 * 3600 - 1200;
   return [{
     id: String(ended), repo: "/Users/you/Projects/demo", repo_name: "demo", started_at: started, ended_at: concluded ?? ended, into: "feat/sprint-24", direct: false,
@@ -35,12 +51,7 @@ export const reportFixture = () => {
       shipped: concluded ? null : "main",
     },
     finish: concluded ? { run: null, ok: true, summary: "Ran the full suite (412 tests, all green) and merged five lanes into main.", cost_usd: 0.9, before: "Run the E2E tests until they all pass.", shipped: ["dev", "main"] } : null,
-    suggestions: [
-      { card: 12, title: "Remember the last mode picked", body: "Players pick the same mode every time; keep it.", made: null },
-      { card: 14, title: "A camera shake setting", body: "Some players get sick with the lean. Add a slider.", made: 31 },
-      { card: 21, title: "Compress the trailer", body: "The trailer is 38 MB; a 2-pass encode gets it under 9.", made: null },
-      { card: 15, title: "A lint for overlapping props", body: "Nothing caught a cone inside a stand.", made: null },
-    ],
+    suggestions: ideas,
     digest: {
       headline: "Five of six cards landed: a simpler lobby, a camera that follows the drift, and a landing page that sells the trailer.",
       points: [
@@ -49,20 +60,8 @@ export const reportFixture = () => {
         "The landing page opens on the trailer, and pricing reads on a phone.",
         "Audio input stayed blocked: the driver reports no inputs on this Mac.",
       ],
-      suggestions: ["Start players where they left off.", "Let people who get motion sick turn the lean down.", "Cut the trailer from 38 MB to under 9.", "Catch props placed inside each other before review."],
-    },
-    outline: new URLSearchParams(location.search).get("outline") === "none" ? undefined : {
-      groups: [
-        { name: "Nitro Kart", summary: "A one-screen lobby, a camera that follows the drift and a cleaner track.", cards: [12, 14, 15] },
-        { name: "Landing page", summary: "The trailer leads the page and pricing works on phones.", cards: [21, 22] },
-      ],
-      shots: [
-        { run: "12-run", file: "0001.png", title: "Lobby before", summary: "Three screens deep to start a race: mode, then map, then a separate ready room." },
-        { run: "12-run", file: "0002.webp", title: "Lobby after", summary: "Mode and map on one screen, Start always in the same place." },
-        { run: "12-run", file: "0003.png", title: "Map cards on a small window", summary: "At 1280 wide the map cards wrap to two rows and keep their names." },
-        { run: "14-run", file: "0001.png", title: "Drift at full lean", summary: "The camera leans 8° into the turn and holds the kart in the lower third." },
-        { run: "21-run", file: "0001.png", title: "Hero with the trailer", summary: "The poster frame shows while the video loads, then plays muted." },
-      ],
+      picks: ["Compress the trailer", "Remember the last mode picked"],
+      stale: shape === "stale",
     },
   }];
 };

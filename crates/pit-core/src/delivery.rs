@@ -157,8 +157,8 @@ fn print_of(take: (u32, u64, u64), board: &[cards::Card], sessions: &[runs::RunM
 
 /// Builds the report again when what it is made of changed (or `force`), and saves both. Cards
 /// that did not change keep what the report said of them, and so does a card no longer on the
-/// board. Claude's digest and outline are dropped when the cards or their states changed, to be
-/// written anew.
+/// board. Claude's digest stays, marked as behind when the cards or their states changed: only
+/// the person asks for a new one.
 fn refresh(repo: &Repo, pitlane_home: &Path, r: &mut Report, d: &mut Delivery, others: &[Delivery], force: bool) -> Result<()> {
     if d.closed_at.is_some() && !force {
         return Ok(());
@@ -182,19 +182,25 @@ fn refresh(repo: &Repo, pitlane_home: &Path, r: &mut Report, d: &mut Delivery, o
         .collect();
     let b = report::build(repo, pitlane_home, &wanted);
     let shape = |cs: &[report::CardReport]| cs.iter().map(|c| (c.id, c.state.clone())).collect::<Vec<_>>();
-    if shape(&b.cards) != shape(&r.cards) {
-        r.digest = None;
-        r.outline = None;
+    let moved = shape(&b.cards) != shape(&r.cards);
+    if let Some(d) = r.digest.as_mut().filter(|_| moved) {
+        d.stale = true;
     }
     // Suggestions already turned into cards stay so; those of a card no longer on the board stay.
     let mut suggestions = b.suggestions;
     for s in &mut suggestions {
-        s.made = r.suggestions.iter().find(|o| o.title.eq_ignore_ascii_case(&s.title)).and_then(|o| o.made);
+        if let Some(o) = r.suggestions.iter().find(|o| o.title.eq_ignore_ascii_case(&s.title)) {
+            (s.made, s.dismissed) = (o.made, o.dismissed);
+        }
     }
     for o in &r.suggestions {
         if !board.iter().any(|c| c.id == o.card) && !suggestions.iter().any(|s| s.title.eq_ignore_ascii_case(&o.title)) {
             suggestions.push(o.clone());
         }
+    }
+    // An older digest has a line per suggestion, by position: of no use once they moved.
+    if let Some(d) = r.digest.as_mut().filter(|_| !suggestions.iter().map(|s| &s.title).eq(r.suggestions.iter().map(|s| &s.title))) {
+        d.suggestions.clear();
     }
     let last_session = sessions.iter().filter(|m| m.cards().any(|c| prints.contains_key(&c))).map(|m| m.ended_at.unwrap_or(m.started_at)).max().unwrap_or(0);
     let last_round = d.rounds.iter().filter_map(|x| x.ended_at).max().unwrap_or(0);

@@ -250,16 +250,6 @@ pub(crate) async fn report_digest(path: String, id: String) -> CmdResult<pit_cor
     .await
 }
 
-/// Claude's outline of a report (cards by application, screenshots titled); returns the report.
-#[tauri::command]
-pub(crate) async fn report_outline(path: String, id: String) -> CmdResult<pit_core::report::Report> {
-    blocking(move || {
-        let root = open(&path)?.root;
-        daemon()?.report_outline(&root, &id)
-    })
-    .await
-}
-
 #[tauri::command]
 pub(crate) async fn report_delete(id: String) -> CmdResult<()> {
     blocking(move || pit_core::report::delete(&default_homes().1, &id)).await
@@ -269,6 +259,12 @@ pub(crate) async fn report_delete(id: String) -> CmdResult<()> {
 #[tauri::command]
 pub(crate) async fn report_suggest_card(path: String, id: String, index: usize) -> CmdResult<CardOut> {
     blocking(move || Ok(pit_core::report::suggest_card(&open(&path)?, &default_homes().1, &id, index)?.into())).await
+}
+
+/// The person does not want a report's suggestion, or wants it back.
+#[tauri::command]
+pub(crate) async fn report_dismiss(id: String, index: usize, on: bool) -> CmdResult<()> {
+    blocking(move || pit_core::report::dismiss(&default_homes().1, &id, index, on)).await
 }
 
 #[tauri::command]
