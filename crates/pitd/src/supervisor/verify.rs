@@ -63,6 +63,7 @@ impl Supervisor {
             if cfg.judge && !*failed.borrow() {
                 self.update(id, |m| m.judging = true);
                 self.room.notify_waiters();
+                self.wake_batches();
             }
             proofs
         };

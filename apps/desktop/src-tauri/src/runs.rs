@@ -174,16 +174,16 @@ pub(crate) async fn runs_stop_analyses() -> CmdResult<usize> {
     .await
 }
 
-/// A Run all into `into` begins: it joins that branch's open delivery, or starts one.
+/// Asks this repository's Run all to begin, end or stop, or says yes to the API key for it.
 #[tauri::command]
-pub(crate) async fn delivery_begin(path: String, into: String, direct: bool, instructions: String, cards: Vec<u32>) -> CmdResult<pit_core::report::Report> {
-    blocking(move || pit_core::delivery::begin(&open(&path)?, &default_homes().1, &into, direct, &instructions, &cards)).await
+pub(crate) async fn batch(path: String, act: pit_core::batch::Act) -> CmdResult<pit_core::batch::Batches> {
+    blocking(move || daemon()?.batch(&open(&path)?.root, act)).await
 }
 
-/// A Run all of delivery `id` is over: what it took joins the report.
+/// The Run alls at work, and what they did after number `from`. Looking never starts a daemon.
 #[tauri::command]
-pub(crate) async fn delivery_end_round(path: String, id: String, cards: Vec<u32>) -> CmdResult<pit_core::report::Report> {
-    blocking(move || pit_core::delivery::end_round(&open(&path)?, &default_homes().1, &id, &cards)).await
+pub(crate) async fn batches(from: u64) -> CmdResult<pit_core::batch::Batches> {
+    blocking(move || running().map_or_else(|| Ok(Default::default()), |mut c| c.batches(from))).await
 }
 
 /// What concluding delivery `id` into `targets` takes: the cards' lanes that join its branch,

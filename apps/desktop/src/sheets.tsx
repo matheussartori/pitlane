@@ -458,6 +458,13 @@ export function RunAllSheet(props: {
     setDirect(r?.direct ?? false);
     setInstructions(r?.instructions ?? "");
   };
+  const pick = (v: string) => {
+    picked = true;
+    if (v.startsWith("d:")) return pickDelivery(v.slice(2));
+    pickDelivery(NEW_DELIVERY);
+    setInto(v.slice(2));
+    if (making()) queueMicrotask(() => newRef?.focus());
+  };
   // The deliveries are read as the sheet opens: until the person picks, the open one is offered.
   let picked = false;
   createEffect(
@@ -493,14 +500,11 @@ export function RunAllSheet(props: {
   const help = () => {
     const to = target();
     if (nameProblem()) return null;
-    if (!to) return t("Name the lane the cards land in. dev and main get the work only when you ship that lane from Lanes.");
-    const made = joined()
-      ? t("The cards join the delivery into {to}: its report grows with them. ", { to })
-      : making()
-        ? t("{to} is made first from a freshly fetched origin/{base}. ", { to, base: props.base })
-        : "";
-    if (direct()) return made + t("Every card is worked in {to}’s own worktree, one at a time, committing there. Nothing is pushed.", { to });
-    return made + t("Each card gets a lane branched from {to}; once its checks pass (after fix rounds if the judge asks), it is merged into {to} on this machine by itself (nothing pushed). Cards that build on others start once those landed.", { to });
+    if (!to) return t("Name the branch that gathers this work. dev and main get it only when you deliver.");
+    const how = direct()
+      ? t("Cards are worked one at a time in {to} itself.", { to })
+      : t("Each card gets a branch of its own and joins {to} once its checks pass.", { to });
+    return `${how} ${t("Agents fix what the checks find and ask for no permission. Nothing is pushed.")}`;
   };
   async function start() {
     const to = target();
@@ -535,7 +539,7 @@ export function RunAllSheet(props: {
             class="btn btn-primary"
             disabled={!target() || !!nameProblem() || creating()}
             aria-busy={creating()}
-            title={!target() ? t("Name the lane the cards land in") : undefined}
+            title={!target() ? t("Name the branch the cards go into") : undefined}
             onClick={() => void start()}
           >
             <Show when={creating()} fallback={<Icon name="play" small />}>
@@ -547,46 +551,35 @@ export function RunAllSheet(props: {
       }
     >
       <div class="field">
-        <label class="field-label" for="run-all-delivery">
-          {t("Delivery")}
+        <label class="field-label" for="run-all-into">
+          {t("Goes into")}
         </label>
-        <select id="run-all-delivery" class="select input-mono" value={delivery()} onChange={(e) => ((picked = true), pickDelivery(e.currentTarget.value))}>
+        {/* `selected` on each option: the list comes after the select, whose value would not stick. */}
+        <select id="run-all-into" class="select input-mono" onChange={(e) => pick(e.currentTarget.value)}>
           <For each={props.deliveries}>
             {(r) => (
-              <option value={r.id}>
-                {r.into} · {plural(r.cards.length, "{n} card", "{n} cards")}
+              <option value={`d:${r.id}`} selected={delivery() === r.id}>
+                {r.into} · {t("open delivery")}, {plural(r.cards.length, "{n} card", "{n} cards")}
               </option>
             )}
           </For>
-          <option value={NEW_DELIVERY}>{t("New delivery…")}</option>
+          <For each={lanes()}>
+            {(l) => (
+              <option value={`l:${l.branch}`} selected={!joined() && into() === l.branch}>
+                {l.branch}
+              </option>
+            )}
+          </For>
+          <option value={`l:${NEW_LANE}`} selected={!joined() && making()}>
+            {t("New branch…")}
+          </option>
         </select>
-        <Show when={props.deliveries.length > 0}>
-          <span class="field-help">{t("A delivery is the work aimed at one branch until you deliver it: join one to add these cards to it and to its report.")}</span>
-        </Show>
       </div>
       <Show when={!joined()}>
-      <div class="field">
-        <label class="field-label" for="run-all-into">
-          {t("Into")}
-        </label>
-        <select
-          id="run-all-into"
-          class="select input-mono"
-          value={into()}
-          onChange={(e) => {
-            setInto(e.currentTarget.value);
-            setError(null);
-            if (making()) queueMicrotask(() => newRef?.focus());
-          }}
-        >
-          <For each={lanes()}>{(l) => <option value={l.branch}>{l.branch}</option>}</For>
-          <option value={NEW_LANE}>{t("New lane…")}</option>
-        </select>
-      </div>
       <Show when={making()}>
         <div class="field">
           <label class="field-label" for="run-all-new">
-            {t("New lane")}
+            {t("Name of the new branch")}
           </label>
           <input
             id="run-all-new"
@@ -609,19 +602,6 @@ export function RunAllSheet(props: {
       <Show when={error()}>
         <ErrorLine>{error()}</ErrorLine>
       </Show>
-      <Show when={target()}>
-        <div class="field">
-          <span class="field-label">{t("How")}</span>
-          <div class="seg" role="group" aria-label={t("How the cards are worked")}>
-            <button type="button" aria-pressed={!direct()} onClick={() => setDirect(false)}>
-              {t("A lane per card")}
-            </button>
-            <button type="button" aria-pressed={direct()} onClick={() => setDirect(true)}>
-              {t("Directly in {name}", { name: target() ?? "" })}
-            </button>
-          </div>
-        </div>
-      </Show>
       <Show when={help()}>{(h) => <p class="field-help">{h()}</p>}</Show>
       <Show when={(repos() ?? []).length > 0}>
         <div class="field">
@@ -638,13 +618,13 @@ export function RunAllSheet(props: {
               )}
             </For>
           </ul>
-          <span class="field-help">{t("Each card gets the same branch in these repositories too, and lands there the same way. Found by the analysis; kept in .pitlane/flow.toml.")}</span>
+          <span class="field-help">{t("Found by the analysis. Each card gets the same branch there and lands the same way.")}</span>
         </div>
       </Show>
       <div class="field">
         <span class="field-label-row">
           <label class="field-label" for="run-all-after">
-            {t("When it is all done")}
+            {t("Instructions")}
           </label>
           <Dictate field={() => notesRef} value={instructions} onChange={setInstructions} />
         </span>
@@ -652,17 +632,29 @@ export function RunAllSheet(props: {
           id="run-all-after"
           ref={notesRef}
           class="input run-all-after"
-          rows="4"
+          rows="3"
           placeholder={t("Optional. E.g. never run the e2e tests; when everything landed, merge into dev and build a local dev version.")}
           value={instructions()}
           onInput={(e) => setInstructions(e.currentTarget.value)}
         />
-        <span class="field-help">{t("Every agent reads this. What is for the end is done by one closing session when you deliver, from the Board.")}</span>
+        <span class="field-help">{t("Every agent reads this. What is for the end is done when you deliver.")}</span>
       </div>
-      <p class="field-help">
-        {t("Cards start in board order. One that builds on another waits for it to land; two that change the same engine or schema never run together.")}
-      </p>
-      <p class="field-help">{t("Nothing waits on you once it starts: agents run without asking for permissions, fix what the checks find and land on their own.")}</p>
+      <Show when={target()}>
+        <details class="deliver-options">
+          <summary>{t("Options")}</summary>
+          <div class="field">
+            <span class="field-label">{t("How")}</span>
+            <div class="seg" role="group" aria-label={t("How the cards are worked")}>
+              <button type="button" aria-pressed={!direct()} onClick={() => setDirect(false)}>
+                {t("A branch per card")}
+              </button>
+              <button type="button" aria-pressed={direct()} onClick={() => setDirect(true)}>
+                {t("Directly in {name}", { name: target() ?? "" })}
+              </button>
+            </div>
+          </div>
+        </details>
+      </Show>
     </Sheet>
   );
 }

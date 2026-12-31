@@ -133,6 +133,16 @@ impl Client {
         Ok(serde_json::from_value(v.get("run").cloned().unwrap_or(Value::Null))?)
     }
 
+    /// Run all in a repository: begin, end, stop, or yes to the API key.
+    pub fn batch(&mut self, repo: &Path, act: crate::batch::Act) -> Result<crate::batch::Batches> {
+        self.request_as(&Request::Batch { repo: repo.to_owned(), act })
+    }
+
+    /// The Run alls at work, and what they did after number `from`.
+    pub fn batches(&mut self, from: u64) -> Result<crate::batch::Batches> {
+        self.request_as(&Request::Batches { from })
+    }
+
     /// Moves a card by hand (see `cards::move_rule`); the card as it is now (a `CardOut`).
     pub fn move_card(&mut self, repo: &Path, card: u32, to: crate::cards::MoveTo, reason: Option<String>) -> Result<Value> {
         self.request(&Request::Move { repo: repo.to_owned(), card, to, reason })

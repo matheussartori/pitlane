@@ -18,7 +18,7 @@ AI coding-agent orchestrator: terminal + editor + kanban in one local desktop ap
 
 ## Layout
 - `crates/pit-core`: all logic, no UI. Git via the `git` CLI, not libgit2/gix.
-- `crates/pitd`: daemon (tokio), run supervisor, Unix socket `~/.pitlane/pitd.sock` (on Windows a loopback port plus a secret, written into that file).
+- `crates/pitd`: daemon (tokio), run supervisor, Run all (`supervisor/batch.rs`; the app, `pit run-all` and the bot only ask and show), Unix socket `~/.pitlane/pitd.sock` (on Windows a loopback port plus a secret, written into that file).
 - `pit_core::sys`: everything that differs between macOS, Linux and Windows (signals, process groups, the process table, the socket). Platform code goes there or behind `cfg`, never a bare `libc` call.
 - `crates/pit`: CLI and the stdio MCP server (`pit mcp`, no SDK).
 - `apps/desktop`: Tauri 2 + Solid + Vite. `src/` one file per screen; `src-tauri/` backend; `src/dev/` browser fixtures.

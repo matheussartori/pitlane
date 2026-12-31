@@ -101,6 +101,13 @@ pub enum Request {
     /// The run's session goes on in a new run. `message`: what the person wrote to it, sent as
     /// the first message instead of "carry on" (writing to a stopped session resumes it).
     Resume { run: String, message: Option<String> },
+    /// Run all in `repo`: begin, end, stop, or yes to the API key.
+    Batch { repo: PathBuf, act: crate::batch::Act },
+    /// The Run alls at work, and what they did after number `from`.
+    Batches {
+        #[serde(default)]
+        from: u64,
+    },
     /// The runs, of one repository or all.
     List { repo: Option<PathBuf> },
     /// Every agent session, of one repository or all.
@@ -283,6 +290,8 @@ impl Request {
             Self::Relay { .. } => "relay",
             Self::Tell { .. } => "tell",
             Self::Progress { .. } => "progress",
+            Self::Batch { .. } => "batch",
+            Self::Batches { .. } => "batches",
             Self::Tune { .. } => "tune",
             Self::Stop { .. } => "stop",
             Self::StopAll => "stop_all",
@@ -336,6 +345,7 @@ impl Request {
             // A card's run tells a peer card's agent what its work changes for it.
             | Self::Tell { .. }
             | Self::Progress { .. }
+            | Self::Batches { .. }
             | Self::Presence => true,
             Self::Start(_)
             | Self::Analyze { .. }
@@ -347,6 +357,7 @@ impl Request {
             | Self::StopTalk { .. }
             | Self::Finish { .. }
             | Self::Conclude { .. }
+            | Self::Batch { .. }
             | Self::Assist { .. }
             | Self::Resume { .. }
             | Self::Say { .. }

@@ -33,7 +33,6 @@ version = "0.16"
 features = ["metal"]
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101", features = ["Win32_System_SystemInformation"] }
 
 # The Code tab cuts holes in VS Code's view for the app's tooltips and toasts (see `holes.rs`).
 [target.'cfg(target_os = "macos")'.dependencies]

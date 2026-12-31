@@ -14,6 +14,7 @@ use tokio::sync::{broadcast, oneshot};
 
 mod approvals;
 mod autopilot;
+mod batch;
 mod card;
 mod consult;
 mod control;
@@ -156,6 +157,8 @@ pub struct Supervisor {
     room: tokio::sync::Notify,
     /// The sessions waiting for room, in the order they go in.
     line: Mutex<Vec<control::InLine>>,
+    /// Run all, in each repository it works (`batch`).
+    batch: batch::Hub,
     /// The turns of the setups and checks Pitlane runs.
     heavy: heavy::Heavy,
     /// Bumped by Stop all: work queued before it (analyses waiting for a slot) never starts.
@@ -228,6 +231,7 @@ impl Supervisor {
             queue_wake: tokio::sync::Notify::new(),
             room: tokio::sync::Notify::new(),
             line: Mutex::default(),
+            batch: batch::Hub::default(),
             heavy: heavy::Heavy::default(),
             epoch: AtomicU64::new(0),
             starting: Mutex::new(Default::default()),

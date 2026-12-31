@@ -263,7 +263,6 @@ export default {
   "Resolve conflicts@step": "Resolver conflitos",
   "Ship@step": "Enviar",
   "Merge into lane@step": "Merge na lane",
-  "When it is all done@step": "Quando tudo terminar",
   "resolved by Claude": "resolvido pelo Claude",
   "it did not pass": "não passou",
   "a card is being worked in it": "há um card sendo trabalhado nela",

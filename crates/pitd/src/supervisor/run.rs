@@ -508,6 +508,7 @@ impl Supervisor {
         self.perf.log_parked(card, &title, None);
         self.emit(id, RunEvent::Note { text: "Memory is tight: its session ended at the end of a step to free it, and goes on by itself as soon as there is room.".into() });
         self.room.notify_waiters();
+        self.wake_batches();
         let left = std::time::Instant::now();
         self.wait_room(id).await;
         let kept = self.live().get_mut(id).and_then(|l| l.parked.take()).unwrap_or_default();

@@ -2865,7 +2865,6 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-notification",
  "whisper-rs",
- "windows-sys 0.101.0",
 ]
 
 [[package]]

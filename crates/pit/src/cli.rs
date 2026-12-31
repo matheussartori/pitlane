@@ -59,6 +59,11 @@ pub enum Cmd {
         #[arg(long)]
         spec: String,
     },
+    /// Run all: the agents work the Queued column until it is empty. Alone, says how it goes.
+    RunAll {
+        #[command(subcommand)]
+        cmd: Option<RunAllCmd>,
+    },
     /// Tools agents are waiting on you to allow, across runs.
     Approvals,
     /// Allow what a run is waiting on: once, for the rest of the run, or always in this repo.
@@ -318,10 +323,36 @@ mod tests {
         for ok in [&["card", "add", "x"][..], &["card", "list"], &["card", "ask", "1", "Why?"], &["lanes"], &["mcp", "--approve", "r"]] {
             assert!(open(ok), "{ok:?}");
         }
-        for no in [&["card", "answer", "1", "1", "yes"][..], &["card", "move", "1", "queue"], &["card", "link", "1", "b"], &["ship"], &["approve", "1"], &["allow", "r"], &["daemon"], &["account", "use", "x"]] {
+        for no in [&["card", "answer", "1", "1", "yes"][..], &["card", "move", "1", "queue"], &["card", "link", "1", "b"], &["ship"], &["approve", "1"], &["allow", "r"], &["daemon"], &["run-all", "start"], &["account", "use", "x"]] {
             assert!(!open(no), "{no:?}");
         }
     }
+}
+
+#[derive(Subcommand)]
+pub enum RunAllCmd {
+    /// Begin, with these cards (default: what is in Queued).
+    Start {
+        cards: Vec<u32>,
+        /// The branch the work lands in (default: a lane per card, through the repository's flow).
+        #[arg(long)]
+        into: Option<String>,
+        /// Work in that branch itself, one card at a time.
+        #[arg(long)]
+        direct: bool,
+        /// What every agent of this round reads.
+        #[arg(long)]
+        instructions: Option<String>,
+        /// Do not follow it.
+        #[arg(long, short)]
+        detach: bool,
+    },
+    /// Yes to the API key (paid per token) for the cards that wait for it.
+    AllowKey,
+    /// End it now; what it took joins the delivery's report.
+    Finish,
+    /// Start nothing more; the runs at work go on.
+    Stop,
 }
 
 #[derive(Subcommand)]

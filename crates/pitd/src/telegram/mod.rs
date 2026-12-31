@@ -255,6 +255,7 @@ impl Telegram {
             { "command": "inbox", "description": l.t("Questions and permissions waiting on you", "Perguntas e permissões esperando você") },
             { "command": "cards", "description": l.t("The board, by column", "O board, por coluna") },
             { "command": "runs", "description": l.t("Live runs: stop, message", "Runs ativas: parar, mandar mensagem") },
+            { "command": "runall", "description": l.t("Work the queue, or see how it goes", "Trabalhar a fila, ou ver como vai") },
             { "command": "new", "description": l.t("A new card", "Um card novo") },
             { "command": "presence", "description": l.t("Here or Away: whether runs ask you", "Here ou Away: se as runs te perguntam") },
         ]);

@@ -1,5 +1,5 @@
-//! Settings: the app's own preferences and list of repositories (desktop.json), a repository's
-//! flow.toml, and how many agents fit on this Mac now.
+//! Settings: the app's own preferences and list of repositories (desktop.json), and a repository's
+//! flow.toml.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -8,7 +8,6 @@ use anyhow::{Context, Result};
 use pit_core::default_homes;
 use serde::{Deserialize, Serialize};
 
-use crate::daemon::running;
 use crate::{CmdResult, blocking, open};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,107 +35,6 @@ pub struct Settings {
 }
 
 pub use pit_core::prefs::Prefs;
-
-#[derive(Debug, Serialize)]
-pub struct Capacity {
-    /// How many agents Run all may have working now.
-    pub agents: u32,
-    pub max: u32,
-    /// The 1-minute load average and the cores it is measured against.
-    pub load: f64,
-    pub cores: u32,
-    /// Free memory, as a share of the total (0..1), when macOS says.
-    pub free_memory: Option<f64>,
-}
-
-/// Load per core past which Run all works with two agents fewer.
-const LOAD_HEAVY: f64 = 2.0;
-/// Load per core past which Run all works with one agent fewer.
-const LOAD_BUSY: f64 = 1.25;
-/// Share of free memory under which Run all works with a single agent.
-const MEMORY_SCARCE: f64 = 0.05;
-/// Share of free memory under which Run all works with one agent fewer.
-const MEMORY_SHORT: f64 = 0.12;
-
-/// How many agents fit now: the setting, lowered while the load runs past the cores or memory
-/// runs short (each agent brings its own tests and builds), raised again when they ease.
-#[tauri::command]
-pub(crate) async fn capacity() -> CmdResult<Capacity> {
-    blocking(|| {
-        let prefs = load_settings().prefs;
-        let max = prefs.max_agents.clamp(1, 16);
-        let cores = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(8);
-        let load = load_average();
-        let free_memory = free_memory_share();
-        let mut agents = max;
-        if prefs.adaptive_agents {
-            let ratio = load / cores as f64;
-            let by_load = if ratio > LOAD_HEAVY { max.saturating_sub(2) } else if ratio > LOAD_BUSY { max.saturating_sub(1) } else { max };
-            let by_memory = match free_memory {
-                Some(f) if f < MEMORY_SCARCE => 1,
-                Some(f) if f < MEMORY_SHORT => max.saturating_sub(1),
-                _ => max,
-            };
-            agents = by_load.min(by_memory).max(1);
-        }
-        // The daemon's Performance governor decides when it runs: Full or Light, and the memory.
-        // Only a daemon already running: reading the capacity never starts one.
-        if let Some(v) = running().and_then(|mut c| c.perf().ok())
-            && v.get("governed").and_then(serde_json::Value::as_bool) == Some(true)
-                && let Some(n) = v.get("allowed").and_then(serde_json::Value::as_u64) {
-                    agents = (n as u32).max(1);
-                }
-        Ok(Capacity { agents, max, load, cores, free_memory })
-    })
-    .await
-}
-
-/// The 1-minute load average (none on Windows: 0).
-fn load_average() -> f64 {
-    #[cfg(unix)]
-    {
-        let mut avg = [0f64; 3];
-        // SAFETY: getloadavg writes at most `nelem` doubles into the buffer we pass.
-        if unsafe { libc::getloadavg(avg.as_mut_ptr(), 3) } >= 1 { avg[0] } else { 0.0 }
-    }
-    #[cfg(windows)]
-    0.0
-}
-
-/// Free plus reclaimable memory over the total, from /proc/meminfo (MemAvailable).
-#[cfg(target_os = "linux")]
-fn free_memory_share() -> Option<f64> {
-    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let kb = |key: &str| -> Option<f64> { text.lines().find(|l| l.starts_with(key))?.split_whitespace().nth(1)?.parse().ok() };
-    let (total, free) = (kb("MemTotal:")?, kb("MemAvailable:")?);
-    (total > 0.0).then(|| (free / total).clamp(0.0, 1.0))
-}
-
-/// Free memory over the total, from GlobalMemoryStatusEx.
-#[cfg(windows)]
-fn free_memory_share() -> Option<f64> {
-    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    // SAFETY: fills a struct we own, whose length we set first.
-    unsafe {
-        let mut m: MEMORYSTATUSEX = std::mem::zeroed();
-        m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-        (GlobalMemoryStatusEx(&mut m) != 0 && m.ullTotalPhys > 0).then(|| m.ullAvailPhys as f64 / m.ullTotalPhys as f64)
-    }
-}
-
-/// Free plus reclaimable memory over the total, from `vm_stat` and `hw.memsize`.
-#[cfg(target_os = "macos")]
-fn free_memory_share() -> Option<f64> {
-    let total: f64 = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "hw.memsize"]).output().ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())?;
-    let out = std::process::Command::new("/usr/bin/vm_stat").output().ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let page: f64 = text.lines().next()?.split("page size of ").nth(1)?.split_whitespace().next()?.parse().ok()?;
-    let pages = |key: &str| -> f64 {
-        text.lines().find(|l| l.starts_with(key)).and_then(|l| l.rsplit(':').next()).and_then(|v| v.trim().trim_end_matches('.').parse().ok()).unwrap_or(0.0)
-    };
-    let free = (pages("Pages free") + pages("Pages inactive") + pages("Pages speculative") + pages("Pages purgeable")) * page;
-    (total > 0.0).then(|| (free / total).clamp(0.0, 1.0))
-}
 
 fn settings_path() -> PathBuf {
     default_homes().1.join(pit_core::prefs::FILE)

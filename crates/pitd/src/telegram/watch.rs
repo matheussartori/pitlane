@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use pit_core::batch::{Act, What};
 use pit_core::cards::{self, CardState};
 use pit_core::runs::RunState;
 
@@ -35,6 +36,8 @@ pub struct Watch {
     approvals: HashMap<AKey, Vec<i64>>,
     runs: HashMap<String, RunState>,
     cards: HashMap<(PathBuf, u32), CardState>,
+    /// The last thing a Run all said that was passed on.
+    batch: u64,
 }
 
 impl Watch {
@@ -149,6 +152,29 @@ async fn tick(ctx: &Ctx<'_>) {
             }
             _ => {}
         }
+    }
+
+    // A Run all that ended, or waits for a yes to the paid key; its runs speak for themselves.
+    let from = ctx.tg.inner().watch.batch;
+    let said = ctx.sup.batches_view(from);
+    ctx.tg.inner().watch.batch = said.seq;
+    for t in said.told.iter().filter(|_| seeded) {
+        let (html, keys) = match &t.what {
+            What::Done { cards, into, cost_usd, .. } => {
+                let into = into.as_deref().map(|b| format!(" → <code>{}</code>", esc(b))).unwrap_or_default();
+                (format!("🏁 <b>{}</b> · {}\n{cards} {}{into}\n{} ${cost_usd:.2}", l.t("Run all is done", "Run all terminou"), esc(&t.name), l.t("card(s) in this round", "card(s) nesta rodada"), l.t("The delivery so far:", "A entrega até aqui:")), None)
+            }
+            What::NeedsKey { cards, why } => {
+                let list = cards.iter().map(|i| format!("#{i}")).collect::<Vec<_>>().join(", ");
+                let yes = ctx.token(Action::Batch { root: t.repo.clone(), act: Act::AllowKey { cards: cards.clone() } });
+                (
+                    format!("💳 <b>{}</b> · {}\n{list}\n{} {}", l.t("Only the API key can take these now", "Só a chave de API pode pegar estes agora"), esc(&t.name), esc(why), l.t("It is paid per token.", "É pago por token.")),
+                    Some(keyboard(vec![vec![button(l.t("Use the API key", "Usar a chave de API"), &yes)]])),
+                )
+            }
+            _ => continue,
+        };
+        ctx.send_repo(&t.repo, &html, keys.as_ref(), false).await;
     }
 
     for root in ctx.tg.repos() {

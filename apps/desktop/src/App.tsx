@@ -274,7 +274,7 @@ export default function App() {
   }
 
   // Run all: its session, its steps and the effects that keep it going live in runall.ts.
-  const { plan, phase, queue, joining, analyse, analyseInto, analysed, startDev, finishBatch, stopRunAll } = createRunAll({ sheet, setSheet, setTab, switchTo, nameOf: (path) => settings().repos.find((r) => r.path === path)?.name });
+  const { plan, phase, queue, joining, analyse, analysed, startDev, finishBatch, stopRunAll } = createRunAll({ sheet, setSheet, setTab, switchTo, nameOf: (path) => settings().repos.find((r) => r.path === path)?.name });
 
   // Concluding a delivery, from the Board: its pending branches are merged, the closing session
   // runs, then it is concluded. It takes a while (Claude may resolve conflicts); the Board shows it.
@@ -1148,7 +1148,6 @@ export default function App() {
                     onNew={() => setSheet({ kind: "new-card" })}
                     onAnalyse={(ids) => void analyse(ids)}
                     onQuestions={() => setSheet({ kind: "questions" })}
-                    onJoin={(ids) => void analyseInto(ids)}
                     batch={batchIds()}
                     joining={joining()}
                     onStartDev={(ids) => (void loadReports(), setSheet({ kind: "run-all", ids }))}

@@ -57,6 +57,7 @@ pub async fn serve(cfg: Config) -> Result<()> {
 
     let sup = Supervisor::new(cfg);
     sup.start_queue();
+    sup.start_batches();
     sup.start_unblocker();
     sup.start_perf();
     sup.start_usage();
@@ -375,6 +376,11 @@ pub(crate) async fn handle(sup: &Arc<Supervisor>, req: Request) -> Result<Value>
             let opts = supervisor::StartOpts { allow_api_key, no_brief, into, direct, instructions, autopilot, fresh, beside, crowded, ..Default::default() };
             reply(RunReply { run: sup.start(repo, card, None, opts)? })
         }
+        Request::Batch { repo, act } => {
+            let me = Arc::clone(sup);
+            reply(tokio::task::spawn_blocking(move || me.batch_act(repo, act)).await??)
+        }
+        Request::Batches { from } => reply(sup.batches_view(from)),
         Request::Analyze { repo, cards } => sup.analyze(repo, cards).await,
         Request::Recheck { repo, card } => reply(Changed { changed: sup.recheck(repo, card)? }),
         Request::Unblock { repo, card, action } => Ok(json!({ "run": sup.unblock(repo, card, action, false)? })),

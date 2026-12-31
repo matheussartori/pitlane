@@ -189,8 +189,6 @@ export function BoardView(props: {
   onAnalyse: (ids: number[]) => void;
   /** Brings Run all's questions back up: the way on when their sheet was closed some other way. */
   onQuestions: () => void;
-  /** While Run all works: cards moved to Queued that Claude never read are analysed, then the batch takes them. */
-  onJoin: (ids: number[]) => void;
   /** Cards being analysed to join the running batch. */
   joining: number[];
   /** Choose where the work lands, then these cards move to Queued and the agents start. */
@@ -361,8 +359,6 @@ export function BoardView(props: {
       await api.cardMove(props.repo, id, m.to);
       setOrder(all);
       props.onReorder(all);
-      // Run all works the queue: a card it never read is read first.
-      if (m.to === "queue" && props.phase === "working" && !card.analyzed) props.onJoin([id]);
     } catch (e) {
       toast({ tone: "fail", title: t("#{id} did not move", { id }), body: msg(e) });
       props.onChanged();

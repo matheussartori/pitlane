@@ -321,7 +321,7 @@ brief           = true
 | Setup | `pit init [--force]` |
 | Lanes | `pit lanes`, `pit new <branch> [--card N]`, `pit ship [--to main]`, `pit clean [--dry-run \| --undo <branch>]` |
 | Cards | `pit card add \| list \| show \| move \| done \| ask \| answer \| link` |
-| Runs | `pit run <card>`, `pit runs`, `pit log <run> -f`, `pit say`, `pit stop`, `pit resume`, `pit continue` |
+| Runs | `pit run <card>`, `pit run-all`, `pit runs`, `pit log <run> -f`, `pit say`, `pit stop`, `pit resume`, `pit continue` |
 | Approvals | `pit approvals`, `pit allow <run> [--run-wide \| --always]`, `pit deny <run> -m "…"` |
 | Review | `pit review \| approve \| changes -m "…" \| discard <card>` |
 | Merge queue | `pit queue`, `pit enqueue <branch> [--to main]`, `pit dequeue <id>` |

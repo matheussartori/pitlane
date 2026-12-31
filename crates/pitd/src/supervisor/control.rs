@@ -307,6 +307,7 @@ impl Supervisor {
     /// Stops every session (runs, analyses, judges) and every analysis still waiting for a slot.
     /// SIGINT first, SIGTERM after 4 s, SIGKILL after 8 s, always to the whole process group.
     pub fn stop_all(self: &Arc<Self>) -> usize {
+        self.stop_batches();
         self.stop_where(|_| true)
     }
 

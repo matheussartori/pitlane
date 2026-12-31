@@ -8,7 +8,7 @@ use clap::Parser;
 use pit_core::Repo;
 
 use cli::{AccountCmd, Cli, Cmd};
-use cmd::{accounts, cards, lanes, review, runs, telegram};
+use cmd::{batch, accounts, cards, lanes, review, runs, telegram};
 use term::{FAIL, claude_bin, paint_err};
 
 mod agent;
@@ -76,6 +76,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Allow { run, id, run_wide, always } => runs::allow(run, id, run_wide, always),
         Cmd::Deny { run, id, message } => runs::deny(run, id, message),
         Cmd::Run { card, detach, allow_api_key, no_brief, fresh } => runs::start(&repo()?, card, detach, allow_api_key, no_brief, fresh),
+        Cmd::RunAll { cmd } => batch::run_all(&repo()?, cmd),
         Cmd::Continue { run, allow_api_key, detach } => runs::continue_run(run, allow_api_key, detach),
         Cmd::Review { card } => review::review(&repo()?, card),
         Cmd::Approve { card } => review::approve(&repo()?, card),

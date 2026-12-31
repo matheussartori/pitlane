@@ -1028,14 +1028,41 @@ export interface PerfSnapshot {
   events: PerfEvent[];
 }
 
-/** How many agents Run all may have working now, and why. */
-interface Capacity {
-  agents: number;
-  max: number;
-  load: number;
-  cores: number;
-  free_memory: number | null;
+/** A Run all at work, as the daemon tells it (`pit_core::batch`). */
+export interface BatchView {
+  repo: string;
+  name: string;
+  since: number;
+  into: string | null;
+  direct: boolean;
+  delivery: string | null;
+  cards: number[];
+  /** Queued cards Claude reads before the batch takes them. */
+  joining: number[];
+  share: number;
+  total: number;
+  needs_key: { cards: number[]; why: string } | null;
 }
+export type BatchTold = { seq: number; at: number; repo: string; name: string } & (
+  | { kind: "stayed" | "unread" | "needs-key"; cards: number[]; why: string }
+  | { kind: "no-delivery"; why: string }
+  | { kind: "started"; cards: number[]; left: number }
+  | { kind: "joined"; cards: number[]; asking: number }
+  | { kind: "failed"; card: number; why: string }
+  | { kind: "blocked"; cards: number[] }
+  | { kind: "split"; parts: { name: string; share: number; over: boolean }[]; total: number }
+  | { kind: "done"; cards: number; into: string | null; all: number; cost_usd: number; error: string | null }
+  | { kind: "stopped" }
+);
+interface Batches {
+  batches: BatchView[];
+  told: BatchTold[];
+  seq: number;
+}
+type BatchAct =
+  | { do: "start"; cards: number[]; into: string | null; direct: boolean; instructions: string }
+  | { do: "allow-key"; cards: number[] }
+  | { do: "finish" | "stop" };
 
 export interface FlowFile {
   flow: { base: string; integration: string[]; production: string; remote: string; naming: string[]; stale_days: number };
@@ -1068,7 +1095,6 @@ export const api = {
   cards: (path: string) => invoke<CardList>("cards_list", { path }),
   runs: (path: string) => invoke<RunMeta[]>("runs_list", { path }),
   sessions: (path: string) => invoke<RunMeta[]>("sessions_list", { path }),
-  capacity: () => invoke<Capacity>("capacity"),
   perf: () => invoke<PerfSnapshot>("perf"),
   perfSet: (config: Partial<PerfConfig>) => invoke<{ config: PerfConfig }>("perf_set", { config }),
   presence: () => invoke<PresenceSnapshot>("presence"),
@@ -1087,10 +1113,10 @@ export const api = {
   runStart: (path: string, card: number, allowApiKey = false, into: string | null = null, direct = false, instructions: string | null = null, autopilot = false, fresh = false, beside: number[] = [], crowded = false) =>
     invoke<RunMeta>("run_start", { path, card, allowApiKey, into, direct, instructions, autopilot, fresh, beside, crowded }),
   runsStopAnalyses: () => invoke<number>("runs_stop_analyses"),
-  /** A Run all into `into` begins: it joins that branch's open delivery, or starts one. */
-  deliveryBegin: (path: string, into: string, direct: boolean, instructions: string, cards: number[]) => invoke<Report>("delivery_begin", { path, into, direct, instructions, cards }),
-  /** A Run all of delivery `id` is over: what it took joins the report. */
-  deliveryEndRound: (path: string, id: string, cards: number[]) => invoke<Report>("delivery_end_round", { path, id, cards }),
+  /** Asks this repository's Run all to begin, end or stop, or says yes to the API key for it. */
+  batch: (path: string, act: BatchAct) => invoke<Batches>("batch", { path, act }),
+  /** The Run alls at work, in every repository, and what they did after number `from`. */
+  batches: (from: number) => invoke<Batches>("batches", { from }),
   /** What concluding delivery `id` into `targets` takes. */
   deliveryPending: (path: string, id: string, targets: string[]) => invoke<Conclusion>("delivery_pending", { path, id, targets }),
   /** Concludes delivery `id` (waits): with `merge`, the pending lanes join its branch, Claude does `before` until it passes, the branch goes into each of `targets` in order, then Claude does `instructions`. */

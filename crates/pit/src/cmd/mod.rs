@@ -9,6 +9,7 @@ use serde::Serialize;
 
 pub mod accounts;
 pub mod cards;
+pub mod batch;
 pub mod lanes;
 pub mod review;
 pub mod runs;

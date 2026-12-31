@@ -41,6 +41,9 @@ pub enum Action {
     AddCard { root: PathBuf, text: String },
     Assist { root: PathBuf, text: String },
     NewCard { root: PathBuf },
+    RunAll { root: PathBuf },
+    /// `root`: whose Run all; `act`: what to do with it.
+    Batch { root: PathBuf, act: pit_core::batch::Act },
     Presence { mode: Option<Mode> },
     PresenceView,
     Inbox,
@@ -53,6 +56,7 @@ pub enum Action {
 pub enum Then {
     Board,
     NewCard,
+    RunAll,
 }
 
 /// A message that waits for your reply, and what the reply is.
@@ -233,6 +237,10 @@ async fn command(ctx: &Ctx<'_>, name: &str, rest: &str) -> Result<()> {
         "inbox" => inbox(ctx).await,
         "runs" => runs(ctx).await,
         "presence" => presence(ctx).await,
+        "runall" => match ctx.one_repo() {
+            Some(root) => run_all(ctx, &root).await?,
+            None => pick_repo(ctx, Then::RunAll).await,
+        },
         "cards" | "board" => match ctx.one_repo() {
             Some(root) => board(ctx, &root, None).await,
             None => pick_repo(ctx, Then::Board).await,
@@ -244,8 +252,8 @@ async fn command(ctx: &Ctx<'_>, name: &str, rest: &str) -> Result<()> {
         },
         _ => {
             let t = l.t(
-                "/status what runs and what waits on you\n/inbox questions and permissions\n/cards the board\n/runs live runs\n/new a card (or just write it)\n/presence Here or Away",
-                "/status o que roda e o que espera você\n/inbox perguntas e permissões\n/cards o board\n/runs runs ativas\n/new um card (ou só escreva)\n/presence Here ou Away",
+                "/status what runs and what waits on you\n/inbox questions and permissions\n/cards the board\n/runs live runs\n/runall work the queue, or see how it goes\n/new a card (or just write it)\n/presence Here or Away",
+                "/status o que roda e o que espera você\n/inbox perguntas e permissões\n/cards o board\n/runs runs ativas\n/runall trabalhar a fila, ou ver como vai\n/new um card (ou só escreva)\n/presence Here ou Away",
             );
             ctx.send(t, None).await;
         }
@@ -307,6 +315,15 @@ async fn pressed(ctx: &Ctx<'_>, msg: i64, a: Action) -> Result<Option<String>> {
                 send_question(ctx, &root, &c, q, None, false).await;
             }
             Ok(None)
+        }
+        Action::RunAll { root } => {
+            run_all(ctx, &root).await?;
+            Ok(None)
+        }
+        Action::Batch { root, act } => {
+            ctx.request(Request::Batch { repo: root, act }).await?;
+            ctx.edit_keys(msg, &keyboard(vec![vec![view::settled("✓")]])).await;
+            Ok(Some("✓".into()))
         }
         Action::Board { root } => {
             board(ctx, &root, Some(msg)).await;
@@ -673,6 +690,37 @@ async fn column(ctx: &Ctx<'_>, root: &Path, state: CardState, msg: i64) -> Resul
     Ok(())
 }
 
+/// Where Run all is in a repository, with what can be done now. From the phone it goes on into the
+/// delivery already open; with none, a lane per card through the repository's flow.
+async fn run_all(ctx: &Ctx<'_>, root: &Path) -> Result<()> {
+    use pit_core::batch::Act;
+    let l = ctx.l;
+    let r = ctx.repo(root)?;
+    let act = |act: Act| ctx.token(Action::Batch { root: r.root.clone(), act });
+    let list = |ids: &[u32]| ids.iter().map(|i| format!("#{i}")).collect::<Vec<_>>().join(", ");
+    if let Some(b) = ctx.sup.batches_view(u64::MAX).batches.into_iter().find(|b| b.repo == r.root) {
+        let html = format!("🏁 <b>{}</b> · {}\n{}", l.t("Run all is working", "O Run all está trabalhando"), esc(&b.name), esc(&list(&b.cards)));
+        let keys = keyboard(vec![vec![styled(l.t("⏹ Stop", "⏹ Parar"), &act(Act::Stop), "danger")]]);
+        ctx.send(&html, Some(&keys)).await;
+        return Ok(());
+    }
+    let queued: Vec<u32> = cards::list(&r)?.0.iter().filter(|c| c.state == CardState::Queued).map(|c| c.id).collect();
+    if queued.is_empty() {
+        ctx.send(l.t("Nothing in Queued: move cards there first.", "Nada em Queued: mova cards para lá primeiro."), None).await;
+        return Ok(());
+    }
+    let mut open = pit_core::delivery::of_repo(&ctx.sup.cfg.home, &r.root).into_iter().filter(|d| d.closed_at.is_none());
+    let into = open.next().filter(|_| open.next().is_none()).map(|d| d.branch);
+    let place = match &into {
+        Some(b) => format!("{} {b}", l.t("into", "em")),
+        None => l.t("a lane per card", "uma lane por card").to_owned(),
+    };
+    let html = format!("🏁 <b>Run all</b> · {}\n{}\n{}", esc(&r.name), esc(&list(&queued)), esc(&place));
+    let start = Act::Start { cards: queued, into, direct: false, instructions: String::new() };
+    ctx.send(&html, Some(&keyboard(vec![vec![styled(l.t("▶ Start", "▶ Iniciar"), &act(start), "primary")]]))).await;
+    Ok(())
+}
+
 async fn pick_repo(ctx: &Ctx<'_>, then: Then) {
     let l = ctx.l;
     let repos = ctx.tg.repos();
@@ -686,6 +734,7 @@ async fn pick_repo(ctx: &Ctx<'_>, then: Then) {
             let a = match then {
                 Then::Board => Action::Board { root: r.clone() },
                 Then::NewCard => Action::NewCard { root: r.clone() },
+                Then::RunAll => Action::RunAll { root: r.clone() },
             };
             vec![button(&format!("📋 {}", view::repo_name(r)), &ctx.token(a))]
         })

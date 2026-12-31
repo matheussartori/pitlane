@@ -7,6 +7,10 @@ import runTimeline from "./run-timeline.json";
 import yard from "./yard.json";
 import { fakeShot, reportFixture, concludeFixture, settleIdea } from "./report";
 
+/** Run all, as the daemon would tell it. */
+let batch: { cards: number[]; into: string | null; [k: string]: unknown } | null = null;
+const told: { seq: number; [k: string]: unknown }[] = [];
+
 const repo = { path: "/Users/you/Projects/demo", name: "demo" };
 // ?repos=many fills the switcher, to see it scroll and filter.
 const fixtureRepos: { path: string; name: string; opened?: number; pinned?: boolean }[] = [
@@ -531,9 +535,20 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
     case "delivery_reopen":
       concludeFixture(false);
       return reportFixture()[0] as T;
-    case "delivery_begin":
-    case "delivery_end_round":
-      return reportFixture()[0] as T;
+    case "batches":
+      return { batches: batch ? [batch] : [], told: told.filter((x) => x.seq > (args as { from: number }).from), seq: told.length } as T;
+    case "batch": {
+      const a = (args as { act: { do: string; cards?: number[]; into?: string | null } }).act;
+      const say = (x: object) => told.push({ seq: told.length + 1, at: now(), repo: "/Users/you/Projects/demo", name: "demo", ...x });
+      if (a.do === "start") {
+        batch = { repo: "/Users/you/Projects/demo", name: "demo", since: now(), into: a.into ?? null, direct: false, delivery: null, cards: a.cards ?? [], joining: [], share: 7, total: 7, needs_key: null };
+        say({ kind: "started", cards: (a.cards ?? []).slice(0, 2), left: Math.max(0, (a.cards ?? []).length - 2) });
+      } else if (batch) {
+        if (a.do === "finish") say({ kind: "done", cards: batch.cards.length, into: batch.into, all: 6, cost_usd: 23.84, error: null });
+        batch = null;
+      }
+      return { batches: batch ? [batch] : [], told: [], seq: told.length } as T;
+    }
     case "run_shots":
       return [((args as { runs: string[] }).runs[0] ?? "run"), ["01-home.png", "02-settings.png", "03-detail.png"]] as T;
     case "run_shot": {
