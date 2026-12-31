@@ -1,6 +1,6 @@
 # Pitlane
 
-AI coding-agent orchestrator: terminal + editor + kanban in one local desktop app. One Rust daemon (`pitd`) owns boards, worktrees, runs, the merge queue and quotas; thin UIs (Tauri desktop, `pit` CLI, `pit mcp`) talk to it. Overview and commands: `README.md`.
+AI coding-agent orchestrator: tasks, branches and terminal in one local desktop app. One Rust daemon (`pitd`) owns boards, worktrees, runs, the merge queue and quotas; thin UIs (Tauri desktop, `pit` CLI, `pit mcp`) talk to it. Overview and commands: `README.md`.
 
 ## Read first
 - `design/design.md`: the locked design system. Any UI work follows it; `design/index.html` is the live specimen.

@@ -192,4 +192,7 @@ export default {
   "Open the link on your phone and press Start, or send @{bot} this message. It works for {n} minutes.": "Abra o link no celular e toque em Iniciar, ou mande esta mensagem para @{bot}. Vale por {n} minutos.",
   "Open in Telegram": "Abrir no Telegram",
   "Open Limits & spend": "Abrir Limites e gastos",
+  "Light, dark, or as the system is. The terminals follow.": "Claro, escuro ou como o sistema. Os terminais acompanham.",
+  "Hack is Warp's face; SF Mono reads as Apple's Terminal.": "Hack é a fonte do Warp; SF Mono lembra o Terminal da Apple.",
+  "Subagent": "Subagente",
 } as Record<string, string>;

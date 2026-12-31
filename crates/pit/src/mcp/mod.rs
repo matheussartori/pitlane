@@ -18,7 +18,7 @@ const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const INSTRUCTIONS: &str = "Pitlane keeps this repository's board (cards and decisions) outside the repository, so read and change cards only through these tools. \
 Use add_card for each piece of work. Before work starts, ask every question you have in one ask call, \
-each with options and the one you recommend; the user answers them in Pitlane's Inbox and each answer \
+each with options and the one you recommend; the user answers them on Pitlane's Questions screen and each answer \
 becomes a recorded project decision that get_card and every run include. Read get_card before working on a card.";
 
 mod approver;

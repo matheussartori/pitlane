@@ -121,7 +121,7 @@ pub(super) fn tools() -> Value {
         },
         {
             "name": "ask",
-            "description": "Ask every question you have about a card in one call, each with options and the one you recommend. The user answers them in Pitlane's Inbox; each answer becomes a decision.",
+            "description": "Ask every question you have about a card in one call, each with options and the one you recommend. The user answers them on Pitlane's Questions screen; each answer becomes a decision.",
             "inputSchema": { "type": "object", "properties": {
                 "id": { "type": "integer" },
                 "questions": { "type": "array", "items": question_schema(), "minItems": 1 }
