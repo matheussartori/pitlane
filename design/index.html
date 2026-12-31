@@ -7,7 +7,7 @@
 <style>
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: custom · idea: "a pit wall: every car in view, only the ones that need you light up" · vibe: "asphalt, signal orange, calm until it matters"
  * paper: oklch(16% 0.006 255) · accent: oklch(74% 0.15 58) · display: Geist 600 · body: Geist 13px · outlier: Geist Mono (code, terminal, branches, figures)
- * nav: top bar with four destinations and the Tower docked right · signature: the Tower, stable lanes with live figures · states: loading, empty, error, full
+ * nav: five screens in a pill at the top · signature: one accent, only on what waits on you · states: loading, empty, error, full
  * axes: dark/grotesk-heavy/warm · posture: restrained · modes: dark+light · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S5 R4 V4 · weakest: H, a specimen sheet has no single hero; the composed workspace opens the page instead */
 /* waive F4: specimen sheet shows the primary button once per component family on purpose */
@@ -44,24 +44,13 @@ body { padding-left: max(var(--space-md), env(safe-area-inset-left, 0px)); paddi
 .caption { color: var(--color-muted); font-size: var(--text-sm); }
 
 /* The composed workspace */
-.ws { border-radius: var(--radius-lg); box-shadow: var(--ring-strong); overflow: hidden; background: var(--color-paper); min-width: 0; }
-.ws-bar { display: flex; align-items: center; gap: var(--space-sm); height: var(--bar-h); padding-inline: var(--space-sm); border-bottom: 1px solid var(--color-rule); background: var(--color-paper); min-width: 0; }
-.ws-bar .wordmark { font-size: 1.05rem; }
 .repo { display: inline-flex; align-items: center; gap: var(--space-2xs); height: 28px; padding-inline: var(--space-xs); border-radius: var(--radius-md); color: var(--color-ink-2); font-size: var(--text-sm); border: 0; background: var(--color-paper-2); box-shadow: var(--ring); cursor: pointer; }
 .repo:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
-.ws-bar .tabs { flex: 1; min-width: 0; }
 .search { display: inline-flex; align-items: center; gap: var(--space-xs); height: 28px; width: 220px; padding-inline: var(--space-xs); border-radius: var(--radius-md); background: var(--color-paper-sunk); box-shadow: var(--ring); color: var(--color-muted); font-size: var(--text-sm); border: 0; cursor: pointer; }
 .search .kbd { margin-inline-start: auto; }
 .search:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .quota { display: flex; gap: var(--space-md); }
 .quota .meter { width: 92px; }
-.ws-body { display: grid; grid-template-columns: minmax(0, 1fr) var(--tower-w); min-height: 560px; }
-.ws-main { padding: var(--space-md); display: grid; align-content: start; gap: var(--space-md); min-width: 0; }
-.ws-main-head { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
-.ws-main-head .ws-title { font: var(--weight-display) var(--text-2xl)/1 var(--font-display); letter-spacing: var(--tracking-display); }
-.ws-main-head .seg { margin-inline-start: auto; }
-.ws-tower { border-left: 1px solid var(--color-rule); background: var(--color-paper-2); display: grid; grid-template-rows: auto 1fr auto; min-width: 0; }
-.ws-tower .panel-head { border-bottom: 1px solid var(--color-rule); }
 @media (max-width: 1100px) { .ws-body { grid-template-columns: minmax(0, 1fr); } .ws-tower { border-left: 0; border-top: 1px solid var(--color-rule); } .quota { display: none; } }
 @media (max-width: 720px) { .search { width: auto; } .search span { display: none; } }
 
@@ -144,6 +133,22 @@ body { padding-left: max(var(--space-md), env(safe-area-inset-left, 0px)); paddi
 .states-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); }
  (max-width: 900px) { .states-grid { grid-template-columns: minmax(0, 1fr); } }
 .mode-toggle { margin-inline-start: var(--space-xs); }
+.now { display: grid; gap: 14px; padding: 14px 18px 18px; border-radius: var(--radius-lg); background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule), 0 30px 80px -40px rgb(0 0 0 / .8); font-size: var(--text-sm); color: var(--color-muted); }
+.now b, .now h4 { color: var(--color-ink); font-weight: 590; font-size: inherit; margin: 0; }
+.now-bar { display: flex; align-items: center; justify-content: space-between; }
+.now-bar::after { content: ""; width: 40px; }
+.now-bar nav { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--color-paper-2); }
+.now-bar nav span { padding: 4px 12px; border-radius: 8px; color: var(--color-ink-2); }
+.now-bar nav [data-on] { background: var(--color-paper-3); color: var(--color-ink); font-weight: 590; }
+.now-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); vertical-align: middle; }
+.now-delivery, .now-card, .now-ask { border-radius: var(--radius-lg); background: var(--color-paper-2); box-shadow: 0 0 0 1px var(--color-rule); padding: 12px 14px; }
+.now-delivery { display: flex; align-items: center; justify-content: space-between; gap: 16px; line-height: 1.7; }
+.now-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; min-height: 230px; }
+.now-cols > div { display: grid; gap: 8px; align-content: start; }
+.now-card { position: relative; display: grid; gap: 4px; overflow: hidden; }
+.now-card > div { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+.now-card em { height: 2px; background: var(--color-accent); border-radius: 1px; }
+.now-ask { justify-self: center; width: min(560px, 100%); }
 </style>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -185,99 +190,18 @@ body { padding-left: max(var(--space-md), env(safe-area-inset-left, 0px)); paddi
     <h1>Todo carro à vista. Só acende o que precisa de você.</h1>
     <p class="lede">O design system do Pitlane. Ele nasceu da pesquisa sobre o que devs amam e odeiam no Zed, Cursor, VS Code, Warp, cmux, Conductor, Linear, lazygit e GitHub. A interface é em inglês (o produto) e a documentação em português.</p>
 
-    <div class="ws" role="img" aria-label="Exemplo da tela principal do Pitlane: board por atenção e a Tower à direita">
-      <div class="ws-bar">
-        <span class="wordmark"><svg class="icon" aria-hidden="true"><use href="#i-mark"/></svg>Pitlane</span>
-        <button type="button" class="repo" tabindex="-1"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-branch"/></svg>amity<svg class="icon icon-sm" aria-hidden="true"><use href="#i-chev"/></svg></button>
-        <div class="tabs">
-          <span class="tab">Inbox <span class="count count-hot">2</span></span>
-          <span class="tab" aria-current="page">Board</span>
-          <span class="tab">Lanes</span>
-          <span class="tab">Ledger</span>
-        </div>
-        <button type="button" class="search" tabindex="-1"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-search"/></svg><span>Search or run</span><span class="kbd">⌘K</span></button>
-        <div class="quota">
-          <div class="meter" data-level="high"><div class="meter-head">Claude 5h <b>78%</b></div><div class="meter-track"><div class="meter-fill" style="--v:.78"></div></div></div>
-          <div class="meter"><div class="meter-head">Codex 7d <b>18%</b></div><div class="meter-track"><div class="meter-fill" style="--v:.18"></div></div></div>
-        </div>
+    <div class="now" role="img" aria-label="Exemplo do Board: a entrega em cima, os cards por quem age agora e o pedido ao Claude embaixo">
+      <div class="now-bar"><b>demo</b><nav><span>Inbox <i class="now-dot"></i></span><span data-on>Board</span><span>Lanes</span><span>Terminal</span><span>Code</span></nav></div>
+      <div class="now-delivery"><div><b>5 of 6 cards ready</b> <span>feat/sprint-24 · last sent to dev 2h ago</span><br><span><b>dev</b> 2 commits to go &nbsp; <b>main</b> 9 commits to go</span></div><span class="btn">Send to dev…</span></div>
+      <div class="now-cols">
+        <div><h4>Needs you <span>2</span></h4><article class="now-card"><b>Rate limit the invites endpoint</b><span>Which window?</span><div><span>#1 <i class="now-dot"></i> 2 questions</span><span class="btn btn-primary">Answer</span></div></article><article class="now-card"><b>Landing page refresh</b><div><span>#4 Ready to review</span><span class="btn">Review</span></div></article></div>
+        <div><h4>Backlog <span>1</span></h4><article class="now-card"><b>Onboarding checklist for new hosts</b><div><span>#7 about 15 min</span></div></article></div>
+        <div><h4>In progress <span>1</span></h4><article class="now-card"><b>Kart drift tier 3</b><div><span>#5 43% · about 8 min left</span></div><em style="width:43%"></em></article></div>
+        <div><h4>Landed <span>1</span></h4><article class="now-card"><b>Retry failed charges</b><div><span>#2 In dev</span></div></article></div>
       </div>
-      <div class="ws-body">
-        <div class="ws-main">
-          <div class="ws-main-head">
-            <span class="ws-title">Board</span>
-            <span class="caption">7 cards, 4 lanes running</span>
-            <div class="seg" role="group" aria-label="Agrupar"><button type="button" tabindex="-1" aria-pressed="true">By attention</button><button type="button" tabindex="-1" aria-pressed="false">By stage</button></div>
-            <button type="button" class="btn btn-primary" tabindex="-1"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"/></svg>New card <span class="kbd">C</span></button>
-          </div>
-          <div class="board">
-            <div class="col">
-              <div class="col-head">Needs you <span class="count count-hot">2</span></div>
-              <article class="card" data-state="needs">
-                <div class="card-top"><span class="chip" data-state="needs"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-needs"/></svg>2 questions</span><span class="card-id">#57</span></div>
-                <div class="card-title">Rate limit the invites endpoint</div>
-                <div class="card-why">Per IP or per account? And what window?</div>
-                <div class="card-foot"><span>Codex</span><span class="spacer"><span class="kbd">A</span> answer</span></div>
-              </article>
-              <article class="card" data-state="needs">
-                <div class="card-top"><span class="chip" data-state="needs"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-blocked"/></svg>Scope</span><span class="card-id">#44</span></div>
-                <div class="card-title">Rename CallBar to CallDock</div>
-                <div class="card-why">Wants to edit lib/limits.ts, outside its claim.</div>
-                <div class="card-foot"><span>Fable</span><span class="spacer"><span class="kbd">Y</span> allow</span></div>
-              </article>
-            </div>
-            <div class="col">
-              <div class="col-head">Running <span class="count">2</span></div>
-              <article class="card">
-                <div class="card-top"><span class="chip" data-state="running"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-run"/></svg>Running</span><span class="card-id">#41 #42</span></div>
-                <div class="card-title">Avatar: size cap and SVG test</div>
-                <div class="meter"><div class="meter-head">Budget <b>$0.61 of $2</b></div><div class="meter-track"><div class="meter-fill" style="--v:.3"></div></div></div>
-                <div class="card-foot"><span>Fable</span><span class="figure" data-tick="724">12:04</span><span class="spacer figure">84k tok</span></div>
-              </article>
-              <article class="card">
-                <div class="card-top"><span class="chip" data-state="verifying"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-verify"/></svg>Verifying</span><span class="card-id">#45</span></div>
-                <div class="card-title">Copy invite link button</div>
-                <div class="card-foot"><span>Codex</span><span class="figure">tests 96/118</span></div>
-              </article>
-            </div>
-            <div class="col">
-              <div class="col-head">To review <span class="count">2</span></div>
-              <article class="card">
-                <div class="card-top"><span class="chip" data-state="review"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-review"/></svg>Review</span><span class="card-id">#39</span></div>
-                <div class="card-title">Tooltip on the mute button</div>
-                <div class="card-foot"><span class="figure">+38 −6</span><span>3 files</span><span class="spacer">walkthrough</span></div>
-              </article>
-              <article class="card">
-                <div class="card-top"><span class="chip" data-state="failed"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-fail"/></svg>Failed</span><span class="card-id">#48</span></div>
-                <div class="card-title">Kart drift tier 3 tuning</div>
-                <div class="card-why">2 of 118 tests fail in drift.test.ts.</div>
-                <div class="card-foot"><span>Opus</span><span class="spacer"><span class="kbd">R</span> retry from step</span></div>
-              </article>
-            </div>
-            <div class="col">
-              <div class="col-head">Landed <span class="count">1</span></div>
-              <article class="card">
-                <div class="card-top"><span class="chip" data-state="done"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-done"/></svg>In dev</span><span class="card-id">#36</span></div>
-                <div class="card-title">Lobby countdown off by one</div>
-                <div class="card-foot"><span class="tag">fix/lobby-countdown</span></div>
-              </article>
-            </div>
-          </div>
-        </div>
-        <aside class="ws-tower" aria-label="Tower">
-          <div class="panel-head"><span class="panel-title">Tower</span><span class="panel-meta">6 lanes</span></div>
-          <div class="tower">
-            <div class="tower-row" data-state="needs"><span class="tower-lane">01</span><span class="tower-main"><span class="tower-title">Rate limit invites</span><span class="tower-sub"><span>Codex</span><span>waiting 3m</span></span></span><span class="tower-state"><span class="chip" data-state="needs"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-needs"/></svg>You</span></span></div>
-            <div class="tower-row"><span class="tower-lane">02</span><span class="tower-main"><span class="tower-title">Avatar: size cap and SVG test</span><span class="tower-sub"><span>Fable</span><span data-tick="724">12:04</span><span>$0.61</span></span></span><span class="tower-state"><span class="chip" data-state="running"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-run"/></svg>Run</span></span></div>
-            <div class="tower-row"><span class="tower-lane">03</span><span class="tower-main"><span class="tower-title">Copy invite link</span><span class="tower-sub"><span>Codex</span><span data-tick="271">4:31</span><span>$0.22</span></span></span><span class="tower-state"><span class="chip" data-state="verifying"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-verify"/></svg>Tests</span></span></div>
-            <div class="tower-row" data-state="needs"><span class="tower-lane">04</span><span class="tower-main"><span class="tower-title">Rename CallBar</span><span class="tower-sub"><span>Fable</span><span>waiting 1m</span></span></span><span class="tower-state"><span class="chip" data-state="needs"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-blocked"/></svg>You</span></span></div>
-            <div class="tower-row"><span class="tower-lane">05</span><span class="tower-main"><span class="tower-title">Tooltip on mute</span><span class="tower-sub"><span>Sonnet</span><span>done 6m ago</span></span></span><span class="tower-state"><span class="chip" data-state="review"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-review"/></svg>Review</span></span></div>
-            <div class="tower-row" data-state="failed"><span class="tower-lane">06</span><span class="tower-main"><span class="tower-title">Kart drift tier 3</span><span class="tower-sub"><span>Opus</span><span>2 tests</span></span></span><span class="tower-state"><span class="chip" data-state="failed"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-fail"/></svg>Fail</span></span></div>
-          </div>
-          <div class="cmdlog"><b>git worktree add</b> -b fix/avatar-svg ~/.pitlane/wt/amity/fix-avatar-svg origin/main</div>
-        </aside>
-      </div>
+      <div class="now-ask"><span>› Ask Claude to write cards: paste a list or say what you need</span></div>
     </div>
-    <p class="caption">Dados de exemplo. Os cards se agrupam por quem age agora. A Tower mantém cada lane no mesmo lugar e só acende quem espera por você.</p>
+    <p class="caption">Dados de exemplo. Uma cor de destaque por vez, só no que espera você; o resto é neutro. Cada linha diz o que é em palavras.</p>
   </section>
 
   <section class="sec" id="principios">

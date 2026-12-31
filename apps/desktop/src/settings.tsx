@@ -103,10 +103,10 @@ export function SettingsScreen(props: {
           </Match>
           <Match when={section() === "accounts"}>
             <h2 class="set-title">{t("Accounts")}</h2>
-            <Group note="Your Claude accounts, the route between them, and what each has used. Pitlane launches the official Claude Code CLI with an account's own login; it never reads or stores a token.">
-              <Row label="Accounts and route" help="Add an account, set the order runs use them in, see each one's usage.">
+            <Group note="Claude Code, Codex and Antigravity each run through their own CLI, with the login you made there. Pitlane never reads or stores a token.">
+              <Row label="Usage and accounts" help="How much of each plan is left, your accounts and the order runs use them in.">
                 <button type="button" class="btn" onClick={props.onAccounts} disabled={!props.repo}>
-                  {t("Open accounts")}
+                  {t("Open Usage")}
                 </button>
               </Row>
             </Group>
