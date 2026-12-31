@@ -219,7 +219,8 @@ fn code_server_dir(pitlane_home: &Path) -> PathBuf {
 
 /// Removes the VS Code the Code tab used (about 700 MB), left by a version that had the tab. One
 /// still running is ended first: only a process that is that code-server (its command names
-/// code-server and Pitlane's folder) is touched. True when there was something to remove.
+/// code-server and Pitlane's folder) is touched. Files somebody never saved there are moved to
+/// `code-unsaved` first, and without that move nothing is removed. True when the folder is gone.
 pub fn drop_code_server(pitlane_home: &Path) -> bool {
     let dir = code_server_dir(pitlane_home);
     if !dir.is_dir() {
@@ -231,7 +232,26 @@ pub fn drop_code_server(pitlane_home: &Path) -> bool {
             end_group(pid, Duration::from_secs(1));
         }
     }
+    let backups = dir.join("data/User/Backups");
+    if holds_a_file(&backups) {
+        let kept = pitlane_home.join("code-unsaved");
+        if kept.exists() || std::fs::rename(&backups, &kept).is_err() {
+            return false;
+        }
+    }
     std::fs::remove_dir_all(&dir).is_ok()
+}
+
+/// Whether a folder has a file at any depth. One that cannot be read counts as having one.
+fn holds_a_file(dir: &Path) -> bool {
+    if !dir.exists() {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return true };
+    entries.into_iter().any(|e| match e {
+        Ok(e) if e.file_type().is_ok_and(|t| t.is_dir()) => holds_a_file(&e.path()),
+        _ => true,
+    })
 }
 
 #[cfg(test)]
@@ -248,6 +268,25 @@ mod tests {
         assert!(drop_code_server(&home));
         assert!(!home.join("code-server").exists() && home.join("boards").is_dir());
         assert!(!drop_code_server(&home));
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_file_never_saved_in_the_old_editor_is_kept() {
+        let home = std::env::temp_dir().join(format!("pit-keep-code-{}", std::process::id()));
+        let unsaved = home.join("code-server/data/User/Backups/a1/untitled");
+        std::fs::create_dir_all(&unsaved).unwrap();
+        assert!(drop_code_server(&home), "empty folders hold nothing");
+        assert!(!home.join("code-unsaved").exists());
+        std::fs::create_dir_all(&unsaved).unwrap();
+        std::fs::write(unsaved.join("note"), "draft").unwrap();
+        assert!(drop_code_server(&home));
+        assert_eq!(std::fs::read_to_string(home.join("code-unsaved/a1/untitled/note")).unwrap(), "draft");
+        // A second one never overwrites the first: it stays where it is.
+        std::fs::create_dir_all(&unsaved).unwrap();
+        std::fs::write(unsaved.join("note"), "other").unwrap();
+        assert!(!drop_code_server(&home));
+        assert_eq!(std::fs::read_to_string(unsaved.join("note")).unwrap(), "other");
         std::fs::remove_dir_all(&home).unwrap();
     }
 
