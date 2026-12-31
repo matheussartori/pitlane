@@ -17,7 +17,7 @@ function apply() {
   const ui = prefs().ui_language;
   document.documentElement.lang = (!ui || ui === "system" ? navigator.language : ui).toLowerCase().startsWith("pt") ? "pt-BR" : "en";
   // Only when the theme itself changed: any other preference (a notification, the language)
-  // must not repaint every terminal and re-send VS Code its colours.
+  // must not repaint every terminal.
   if (t !== applied) {
     applied = t;
     retheme();
