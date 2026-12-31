@@ -7,7 +7,7 @@ import { t } from "../i18n";
 import { Icon } from "../icons";
 import { dismissable } from "../ui";
 import { Grip, type Size } from "../layout";
-import { activeTab, AGENTS_H, closePane, DEFAULT_FONT, equal, focusPane, fontSize, jumpToWanting, live, meta, neighbour, openTerminal, panesOf, resizeFocused, resumeInTerminal, save, screenOn, seen, selectTab, setRoots, setScreenOn, setSt, setTab, type Side, SIDE_W, split, st, toggleFold } from "./model";
+import { activeTab, AGENTS_H, closePane, DEFAULT_FONT, equal, focusPane, fontSize, jumpToWanting, live, meta, neighbour, openTerminal, panesOf, resizeFocused, resumeInTerminal, save, screenOn, seen, selectTab, setScreenOn, setSt, setTab, type Side, SIDE_W, split, st, toggleFold } from "./model";
 import { drag } from "./drag";
 import { TabMark, TabRow } from "./tabs";
 import { FindBar, NodeView, PaneView } from "./panes";
@@ -34,10 +34,9 @@ export function TerminalScreen(props: { repo: string; repoName: string; lanes: L
     { cwd: props.repo, label: props.repoName, sub: "Repository", icon: "folder" },
     ...props.lanes
       .filter((l) => l.worktree && !l.worktree.is_main)
-      .map((l) => ({ cwd: l.worktree!.path, label: l.branch, sub: "Lane worktree", icon: "branch" })),
+      .map((l) => ({ cwd: l.worktree!.path, label: l.branch, sub: "Branch worktree", icon: "branch" })),
   ];
   const tab = activeTab;
-  createEffect(() => setRoots(places().map((p) => p.cwd)));
   const open = async (cwd: string, label: string) => {
     setMenu(false);
     await openTerminal(cwd, label);
@@ -242,7 +241,7 @@ export function TerminalScreen(props: { repo: string; repoName: string; lanes: L
           fallback={
             <div class="terms-empty">
               <div class="terms-empty-title">{t("No terminal open")}</div>
-              <p class="terms-empty-body">{t("Your own shell, in the repository or in a lane’s worktree.")}</p>
+              <p class="terms-empty-body">{t("Your own shell, in the repository or in a branch’s worktree.")}</p>
               <div class="terms-places">
                 <For each={places()}>
                   {(p) => (

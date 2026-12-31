@@ -134,7 +134,7 @@ function Inside(props: { m: RunMeta }) {
   const on = (p: { key: string; m: RunMeta; sub: string | null }) => (selected()?.sub ? selected()!.sub === p.sub : p.key === selected()?.id);
   return (
     <Show when={parts().length > 1}>
-      <div class="ag-inside" role="tablist" aria-label={t("What works on this card")}>
+      <div class="ag-inside" role="tablist" aria-label={t("What works on this task")}>
         <For each={parts().map((p) => p.key)}>
           {(key) => {
             const p = () => parts().find((x) => x.key === key);

@@ -34,7 +34,7 @@ impl Supervisor {
         let c = cards::get(&r, card)?;
         if c.open_questions() > 0 {
             bail!(
-                "card #{card} has {} open question(s); answer them in the Inbox first",
+                "task #{card} has {} open question(s); answer them in Questions first",
                 c.open_questions()
             );
         }
@@ -43,11 +43,11 @@ impl Supervisor {
             if let Some(l) = live.values().find(|l| {
                 l.meta.kind == SessionKind::Run && l.meta.repo == r.root && l.meta.works(card)
             }) {
-                bail!("card #{card} is already running ({})", l.meta.id);
+                bail!("task #{card} is already running ({})", l.meta.id);
             }
             // Claimed under the same lock as the check, released once the run is in `live`.
             if !self.starting.lock().unwrap().insert((r.root.clone(), card)) {
-                bail!("card #{card} is already starting");
+                bail!("task #{card} is already starting");
             }
         }
         let claim = (r.root.clone(), card);
@@ -293,7 +293,7 @@ impl Supervisor {
         let with = self.get(&id)?.with;
         if !with.is_empty() {
             let ids: Vec<String> = with.iter().map(|i| format!("#{i}")).collect();
-            self.emit(&id, RunEvent::Note { text: format!("Worked together with {}: one session, one lane, one review.", ids.join(", ")) });
+            self.emit(&id, RunEvent::Note { text: format!("Worked together with {}: one session, one branch, one review.", ids.join(", ")) });
         }
         let prep = tokio::task::spawn_blocking(move || {
             // The lane's setup command ends when the run is stopped, and with the daemon.
@@ -337,7 +337,7 @@ impl Supervisor {
             }
             if !said {
                 said = true;
-                self.emit(&id, RunEvent::Note { text: format!("#{other} is already working in {}; this card starts when it ends.", prep.worktree.display()) });
+                self.emit(&id, RunEvent::Note { text: format!("#{other} is already working in {}; this task starts when it ends.", prep.worktree.display()) });
             }
             self.room_or(Duration::from_secs(2)).await;
         }
@@ -455,13 +455,13 @@ impl Supervisor {
             .await
             .unwrap_or_default();
             if !gone.is_empty() {
-                self.emit(&id, RunEvent::Note { text: format!("{} had no changes in {}, so it went there (Lanes › Undo brings it back)", settled.branch, gone.join(", ")) });
+                self.emit(&id, RunEvent::Note { text: format!("{} had no changes in {}, so it went there (Branches › Undo brings it back)", settled.branch, gone.join(", ")) });
             }
         }
         let card_result = tokio::task::spawn_blocking(move || settle_card(&settled, &home, true)).await?;
         // Said while the run is still live: once it leaves the list, nothing more is recorded.
         match &card_result {
-            Err(e) => self.emit(&id, RunEvent::Note { text: format!("The card could not be moved: {e:#}") }),
+            Err(e) => self.emit(&id, RunEvent::Note { text: format!("The task could not be moved: {e:#}") }),
             Ok(()) => {
                 if let Ok(m) = self.get(&id) {
                     for c in m.cards() {

@@ -94,9 +94,9 @@ pub fn forget(repo: &Repo, ids: &[u32]) -> Result<Forgot> {
 /// Brings a deleted card back.
 pub fn restore(repo: &Repo, id: u32) -> Result<Card> {
     let _lock = Lock::take(repo)?;
-    let from = card_file(&trash_dir(repo), id).with_context(|| format!("no deleted card #{id}"))?;
+    let from = card_file(&trash_dir(repo), id).with_context(|| format!("no deleted task #{id}"))?;
     if card_file(&dir(repo), id).is_some() {
-        bail!("there is already a card #{id}");
+        bail!("there is already a task #{id}");
     }
     let to = dir(repo).join(from.file_name().context("a card file has a name")?);
     fs::rename(&from, &to)?;
@@ -117,14 +117,14 @@ pub(super) fn card_file(dir: &Path, id: u32) -> Option<PathBuf> {
 }
 
 pub fn get(repo: &Repo, id: u32) -> Result<Card> {
-    let path = card_file(&dir(repo), id).with_context(|| format!("no card #{id}"))?;
+    let path = card_file(&dir(repo), id).with_context(|| format!("no task #{id}"))?;
     Card::parse(&fs::read_to_string(&path)?, &path)
 }
 
 pub fn add(repo: &Repo, new: NewCard) -> Result<Card> {
     let title = new.title.trim();
     if title.is_empty() {
-        bail!("a card needs a title");
+        bail!("a task needs a title");
     }
     let _lock = Lock::take(repo)?;
     let (cards, _) = list(repo)?;
@@ -173,7 +173,7 @@ pub fn update(repo: &Repo, id: u32, patch: CardPatch) -> Result<Card> {
     let (title_before, body_before) = (card.title.clone(), card.body.clone());
     if let Some(t) = patch.title {
         if t.trim().is_empty() {
-            bail!("a card needs a title");
+            bail!("a task needs a title");
         }
         card.title = t.trim().to_owned();
     }
@@ -353,7 +353,7 @@ pub fn say(repo: &Repo, id: u32, question: u32, by: &str, text: &str, offer: Opt
         .questions
         .iter_mut()
         .find(|q| q.id == question)
-        .with_context(|| format!("card #{id} has no question {question}"))?;
+        .with_context(|| format!("task #{id} has no question {question}"))?;
     let now = timestamp(now_secs());
     let mut turn = Turn { at: now.clone(), by: by.trim().to_owned(), text: text.to_owned(), options: Vec::new(), recommended: None };
     if let Some(o) = offer {
@@ -413,7 +413,7 @@ pub fn wants_recheck(card: &Card) -> bool {
 pub fn set_checking(repo: &Repo, id: u32, on: bool) -> Result<Card> {
     edit_block(repo, id, |b| {
         if !matches!(b.reason, BlockReason::Questions | BlockReason::Stuck) {
-            bail!("card #{id} is not waiting on a reading");
+            bail!("task #{id} is not waiting on a reading");
         }
         b.checking = on.then(|| timestamp(now_secs()));
         Ok(())
@@ -425,7 +425,7 @@ pub fn edit_block(repo: &Repo, id: u32, change: impl FnOnce(&mut Block) -> Resul
     let _lock = Lock::take(repo)?;
     let mut card = get(repo, id)?;
     let Some(b) = card.blocked.as_mut().filter(|_| card.state == CardState::Blocked) else {
-        bail!("card #{id} is not blocked any more");
+        bail!("task #{id} is not blocked any more");
     };
     change(b)?;
     card.updated = timestamp(now_secs());

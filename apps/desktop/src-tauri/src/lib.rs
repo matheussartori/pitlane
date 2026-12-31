@@ -12,12 +12,9 @@ use tauri::Manager;
 
 mod accounts;
 mod cards;
-mod code_view;
 mod daemon;
 mod dictate;
 mod env;
-mod files;
-mod holes;
 mod lanes;
 mod menu;
 mod os;
@@ -26,7 +23,6 @@ mod runs;
 mod settings;
 mod term;
 mod term_cmds;
-mod vscode;
 
 /// How long quitting waits for the daemon to end its sessions: the daemon answers once they are
 /// gone, within `DAEMON_CLOSES_WITHIN`; a second more, and the app quits without the answer.
@@ -34,10 +30,10 @@ const QUIT_WAIT: Duration = Duration::from_secs(pit_core::runs::DAEMON_CLOSES_WI
 
 type CmdResult<T> = Result<T, String>;
 
-/// Pitlane's commands answer its own window only. The Preview and the Code tab are webviews of
-/// the same app that load pages served on this machine (a lane's dev server, code an agent
-/// wrote, VS Code's extensions): without this a script in one of them could open a terminal or
-/// start a run as you, outside the sandbox the agents work in.
+/// Pitlane's commands answer its own window only. The Browser is a webview of the
+/// same app that loads a page served on this machine (a lane's dev server, code an agent wrote):
+/// without this a script in it could open a terminal or start a run as you, outside the sandbox
+/// the agents work in.
 fn only_main<F>(commands: F) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static
 where
     F: Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
@@ -75,11 +71,11 @@ pub fn run() {
         .manage(runs::Following::default())
         .manage(term::Terms::default())
         .manage(dictate::Dictation::default())
-        .manage(vscode::Vscode::default())
-        .manage(code_view::CodeView::default())
         .menu(menu::menu)
         .setup(|app| {
             menu::tray(app.handle())?;
+            // The Code tab is gone; so is the VS Code it kept on disk.
+            std::thread::spawn(|| pit_core::procs::drop_code_server(&pit_core::default_homes().1));
             Ok(())
         })
         .on_menu_event(|app, e| {
@@ -188,16 +184,8 @@ pub fn run() {
             runs::queue_list,
             lanes::lane_drop_hunk,
             lanes::plan,
-            lanes::files_list,
             term_cmds::term_open,
             term_cmds::term_resume,
-            code_view::vscode_theme,
-            code_view::vscode_prewarm,
-            code_view::vscode_places,
-            code_view::vscode_show,
-            code_view::vscode_hide,
-            code_view::vscode_holes,
-            code_view::vscode_open,
             preview::preview_show,
             preview::preview_hide,
             preview::preview_reload,
@@ -241,7 +229,6 @@ pub fn run() {
                     let _ = c.shutdown();
                 }
                 app.state::<term::Terms>().close_all();
-                app.state::<vscode::Vscode>().stop();
                 // A lane's setup command the app started (New lane) and has not finished.
                 pit_core::procs::end_shells();
                 // The Whisper model's Metal buffers must go before the C++ teardown at exit, or

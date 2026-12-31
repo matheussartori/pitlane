@@ -172,7 +172,7 @@ pub fn held(id: u32, cards: &[Card], busy: &[u32], on_way: &HashSet<u32>) -> Opt
     }
     let working = |x: &Card| busy.contains(&x.id) || matches!(x.state, CardState::Running | CardState::Verifying);
     let waits = if lead.lane.is_some() { cards.iter().any(|x| x.lane == lead.lane && working(x)) } else { on_way.contains(&lead.id) };
-    waits.then(|| format!("Goes on in #{} {}'s lane once its run ends: both change the same code", lead.id, lead.title))
+    waits.then(|| format!("Goes on in #{} {}'s branch once its run ends: both change the same code", lead.id, lead.title))
 }
 
 /// The part of `total` agents of the batch at `i` among `n` (in the order they started): an even

@@ -320,14 +320,6 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
           verify: { commands: ["npm test", "npm run lint"], judge: true, judge_model: "sonnet", max_rounds: 3 },
         },
       } as T;
-    case "vscode_show":
-      return true as T;
-    case "vscode_theme":
-    case "vscode_prewarm":
-    case "vscode_places":
-    case "vscode_hide":
-    case "vscode_open":
-      return null as T;
     case "pictures":
       return ["/tmp/before.png", "/tmp/after.png"].filter((p) => (args as { text: string }).text.includes(p)).map((path) => ({ path, at: Date.now() })) as T;
     case "picture":

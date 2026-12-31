@@ -29,7 +29,7 @@ export function lacking(tr: DeliveryTrack, stage: string): string | null {
   if (!short.length) return null;
   const commits = short.reduce((n, r) => n + missingIn(r, stage), 0);
   const lanes = short.reduce((n, r) => n + r.lanes, 0);
-  const what = [commits > 0 ? plural(commits, "{n} commit", "{n} commits") : "", lanes > 0 ? plural(lanes, "{n} card branch", "{n} card branches") : ""].filter(Boolean).join(" + ");
+  const what = [commits > 0 ? plural(commits, "{n} commit", "{n} commits") : "", lanes > 0 ? plural(lanes, "{n} task branch", "{n} task branches") : ""].filter(Boolean).join(" + ");
   return tr.repos.length > 1 ? t("{what} to go, in {repos}", { what, repos: short.map((r) => r.name).join(", ") }) : t("{what} to go", { what });
 }
 
@@ -48,7 +48,7 @@ const ready = (c: Of) => c.state === "done" || c.state === "in-dev";
 /** Where the delivery stands, in one sentence: its cards first, then the branches. */
 function standing(tr: DeliveryTrack, cards: Of[]): string {
   const left = cards.filter((c) => !ready(c)).length;
-  if (left > 0) return t("{ready} of {n} cards ready", { ready: cards.length - left, n: cards.length });
+  if (left > 0) return t("{ready} of {n} tasks ready", { ready: cards.length - left, n: cards.length });
   const last = tr.stages[tr.stages.length - 1]!;
   const send = sendStage(tr);
   if (send) return tr.sent.some((s) => s.to === send) ? t("New work to send to {stage}", { stage: send }) : t("Everything done, ready for {stage}", { stage: send });
@@ -130,7 +130,7 @@ function Cards(props: { cards: Of[]; onOpenCard: (id: number) => void }) {
 function CardsToggle(props: { n: number; open: boolean; onToggle: () => void }) {
   return (
     <button type="button" class="dtrack-toggle" aria-expanded={props.open} onClick={props.onToggle}>
-      {plural(props.n, "{n} card", "{n} cards")} <Icon name="chevron-right" small />
+      {plural(props.n, "{n} task", "{n} tasks")} <Icon name="chevron-right" small />
     </button>
   );
 }

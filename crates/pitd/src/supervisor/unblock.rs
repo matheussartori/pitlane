@@ -28,10 +28,10 @@ impl Supervisor {
         let r = self.repo(&repo)?;
         let card = cards::get(&r, id)?;
         let Some(block) = card.blocked.clone().filter(|_| card.state == CardState::Blocked) else {
-            bail!("card #{id} is not blocked");
+            bail!("task #{id} is not blocked");
         };
         if block.checking.is_some() {
-            bail!("card #{id} is being read again; wait for it, or send it back to the Backlog");
+            bail!("task #{id} is being read again; wait for it, or send it back to the Backlog");
         }
         match action {
             Unblock::Backlog => {
@@ -42,10 +42,10 @@ impl Supervisor {
             // got stuck partway. Not a run that failed.
             Unblock::Review => {
                 if !matches!(block.reason, BlockReason::Checks | BlockReason::Conflict | BlockReason::Stuck) {
-                    bail!("card #{id} has nothing to review: its run did not get through");
+                    bail!("task #{id} has nothing to review: its run did not get through");
                 }
                 if card.lane.is_none() {
-                    bail!("card #{id} has no lane to review");
+                    bail!("task #{id} has no branch to review");
                 }
                 cards::update(&r, id, CardPatch { state: Some(CardState::Review), ..Default::default() })?;
                 return Ok(None);
@@ -54,7 +54,7 @@ impl Supervisor {
         }
         if matches!(block.reason, BlockReason::Questions | BlockReason::Check) {
             if card.open_questions() > 0 {
-                bail!("card #{id} has {} open question(s); answer them first", card.open_questions());
+                bail!("task #{id} has {} open question(s); answer them first", card.open_questions());
             }
             self.recheck(repo, id)?;
             return Ok(None);

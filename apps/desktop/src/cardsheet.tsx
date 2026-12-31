@@ -103,7 +103,7 @@ export function QuestionsSheet(props: { repo: string; cards: Card[]; onChanged: 
                 class="btn"
                 onClick={props.onDone}
                 disabled={busy()}
-                title={props.onStop ? t("Cards with open questions wait; the rest start now") : t("They stay on the cards, and in the Inbox")}
+                title={props.onStop ? t("Tasks with open questions wait; the rest start now") : t("They stay on the tasks, and in Questions")}
               >
                 {t("Answer later")}
               </button>
@@ -114,7 +114,7 @@ export function QuestionsSheet(props: { repo: string; cards: Card[]; onChanged: 
               class="btn btn-primary"
               onClick={props.onDone}
               disabled={thinking()}
-              title={thinking() ? t("Claude is still answering on one of these cards") : undefined}
+              title={thinking() ? t("Claude is still answering on one of these tasks") : undefined}
             >
               <Show when={props.onStop} fallback={t("Done")}>
                 <Icon name="play" small />
@@ -131,7 +131,7 @@ export function QuestionsSheet(props: { repo: string; cards: Card[]; onChanged: 
           <div class="ask-review">
             <p class="caption">
               {props.onStop
-                ? t("Go back to any of them before the cards start: choose again, or talk it over with Claude (\u201cand if we did it like this?\u201d).")
+                ? t("Go back to any of them before the tasks start: choose again, or talk it over with Claude (“and if we did it like this?”).")
                 : t("Go back to any of them before a run: choose again, or talk it over with Claude (\u201cand if we did it like this?\u201d).")}
             </p>
             <For each={decided()}>
@@ -283,7 +283,7 @@ export function CardSheet(props: {
       toast({
         tone: "done",
         title: m.to === "hold" ? t("#{id} on hold", { id: props.card.id }) : t("#{id} in {column}", { id: props.card.id, column: t(columnTitle[m.column]) }),
-        body: m.to === "queue" ? t("Run all takes it in board order.") : m.to === "hold" ? t("Analyse and Start leave it out until you release it.") : undefined,
+        body: m.to === "queue" ? t("Run all takes it in the order they are in.") : m.to === "hold" ? t("Analyse and Start leave it out until you release it.") : undefined,
       });
       setHolding(null);
       props.onChanged();
@@ -327,7 +327,7 @@ export function CardSheet(props: {
 
   return (
     <Sheet
-      title={t("Card #{id}", { id: props.card.id })}
+      title={t("Task #{id}", { id: props.card.id })}
       class="card-sheet"
       onClose={props.onClose}
       dirty={() => dirty() || !!note().trim() || pending().length > 0}
@@ -358,7 +358,7 @@ export function CardSheet(props: {
             type="button"
             class="btn btn-ghost cs-delete"
             disabled={busy() || !!live()}
-            title={live() ? t("Stop its run first") : t("Delete this card (you can undo)")}
+            title={live() ? t("Stop its run first") : t("Delete this task (you can undo)")}
             onClick={() => void deleteCard(props.repo, props.card, props.onChanged).then((ok) => ok && props.onClose())}
           >
             <Icon name="trash" small /> {t("Delete")}
@@ -402,7 +402,7 @@ export function CardSheet(props: {
                       type="button"
                       class="btn"
                       disabled={busy() || open().length > 0 || props.card.state === "done"}
-                      title={t("A new session from the card; the stopped one stays under Runs")}
+                      title={t("A new session from the task; the stopped one stays under Runs")}
                       onClick={() => props.onRun(true)}
                     >
                       {t("Start over")}
@@ -416,8 +416,8 @@ export function CardSheet(props: {
                       open().length > 0
                         ? t("Answer the open questions first")
                         : props.card.paused
-                          ? t("Picks up the stopped session: the agent keeps all it did and said, and hears what the card got since")
-                          : t("The agent works the card in its own worktree")
+                          ? t("Picks up the stopped session: the agent keeps all it did and said, and hears what the task got since")
+                          : t("The agent works the task in its own worktree")
                     }
                     onClick={() => props.onRun()}
                   >
@@ -529,24 +529,24 @@ export function CardSheet(props: {
                       type="button"
                       class="btn btn-ghost cs-forget"
                       onClick={() => void analyseCards(props.repo, [props.card.id], props.onChanged)}
-                      title={t("Claude reads this card: what it needs to know (asked one at a time), notes, and which cards must land first. Nothing starts")}
+                      title={t("Claude reads this task: what it needs to know (asked one at a time), notes, and which tasks must land first. Nothing starts")}
                     >
                       <Icon name="search" small /> {t("Analyse")}
                     </button>
                   }
                 >
-                  <button type="button" class="btn btn-ghost cs-forget" aria-busy="true" onClick={() => void stopAnalysing(props.repo, [props.card.id])} title={t("Claude is reading this card. Click to stop")}>
+                  <button type="button" class="btn btn-ghost cs-forget" aria-busy="true" onClick={() => void stopAnalysing(props.repo, [props.card.id])} title={t("Claude is reading this task. Click to stop")}>
                     <Spinner /> {t("Analysing")}
                   </button>
                 </Show>
               </Show>
               <Show when={hasMemory(props.card)}>
-                <button type="button" class="btn btn-ghost cs-forget" disabled={!!live()} onClick={() => setForgetOne(true)} title={t("Forget Claude's notes, its open questions and the analysis, to analyse this card again")}>
+                <button type="button" class="btn btn-ghost cs-forget" disabled={!!live()} onClick={() => setForgetOne(true)} title={t("Forget Claude's notes, its open questions and the analysis, to analyse this task again")}>
                   <Icon name="undo" small /> {t("Forget")}
                 </button>
               </Show>
             </div>
-            <p class="cs-sub">{t("What Claude learned working this card, and what you add. Every run reads them.")}</p>
+            <p class="cs-sub">{t("What Claude learned working this task, and what you add. Every run reads them.")}</p>
             <Show when={forgetOne()}>
               <ForgetSheet repo={props.repo} cards={[props.card]} onDone={props.onChanged} onClose={() => setForgetOne(false)} />
             </Show>
@@ -739,7 +739,7 @@ export function CardSheet(props: {
           </div>
           <div class="field">
             <label class="field-label" for="card-lane">
-              {t("Lane")}
+              {t("Branch")}
             </label>
             <input
               id="card-lane"
@@ -767,7 +767,7 @@ export function CardSheet(props: {
             </label>
             <EnginePicker id="card-engine" value={props.card.engine ?? null} own={own()} disabled={props.card.state === "done"} onChange={(e) => void setEngine(e)} />
             <Show when={props.card.engine}>
-              <p class="field-help">{live() ? t("Counts from its next run.") : t("At its limit, the card goes on with the project's own and says so.")}</p>
+              <p class="field-help">{live() ? t("Counts from its next run.") : t("At its limit, the task goes on with the project's own and says so.")}</p>
             </Show>
           </div>
 

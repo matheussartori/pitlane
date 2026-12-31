@@ -15,9 +15,8 @@ import "@xterm/xterm/css/xterm.css";
 import { Blocks, onBlockCard } from "../blocks";
 import { loadCards, repo, yard } from "../store/repo";
 import { systemNotify } from "../notify";
-import { api, files, onTerm, openExternal, terms, type TermInfo } from "../api";
+import { api, onTerm, openExternal, terms, type TermInfo } from "../api";
 import { selectAgent } from "../store/agents";
-import { openInCode } from "../store/code";
 import { t } from "../i18n";
 import { toast } from "../ui";
 import { size } from "../layout";
@@ -186,7 +185,7 @@ onBlockCard((term, cmd, output, exit) => {
   const tail = lines.slice(-80).join("\n");
   const short = cmd.length > 60 ? `${cmd.slice(0, 59)}…` : cmd;
   const title = t("Fix: {cmd} fails", { cmd: short || t("a command") });
-  const where = lane ? t("in the lane {branch}", { branch: lane.branch }) : t("in the repository");
+  const where = lane ? t("in the branch {branch}", { branch: lane.branch }) : t("in the repository");
   const body = [
     t("`{cmd}` exited with {code} {where} ({cwd}).", { cmd, code: exit, where, cwd }),
     "",
@@ -202,9 +201,9 @@ onBlockCard((term, cmd, output, exit) => {
     .cardAdd(path, title, body)
     .then((c) => {
       void loadCards();
-      toast({ tone: "done", title: t("#{n} {title} is on the Board", { n: c.id, title: c.title }), action: { label: t("Open"), run: () => window.dispatchEvent(new CustomEvent("pitlane-open-card", { detail: c.id })) } });
+      toast({ tone: "done", title: t("#{n} {title} is in Tasks", { n: c.id, title: c.title }), action: { label: t("Open"), run: () => window.dispatchEvent(new CustomEvent("pitlane-open-card", { detail: c.id })) } });
     })
-    .catch((e) => toast({ tone: "fail", title: t("The card was not made"), body: String(e) }));
+    .catch((e) => toast({ tone: "fail", title: t("The task was not made"), body: String(e) }));
 });
 /** Faces a terminal can wear. Hack is Warp's default face, bundled so every Mac draws the same. */
 export const TERMINAL_FACES = [
@@ -558,78 +557,6 @@ async function lookForPictures(id: number) {
   setPics(id, [...now.filter((p) => !added.some((a) => a.path === p.path)), ...added].slice(-PICTURES_MAX));
 }
 
-// ---------------------------------------------------------------- paths that open in Code
-
-/** The folders Code can open: the repository and every lane's worktree (set by the screen). */
-let roots: string[] = [];
-export function setRoots(r: string[]) {
-  roots = r;
-}
-const fileSets = new Map<string, { at: number; files: Promise<Set<string>> }>();
-
-function filesOf(root: string): Promise<Set<string>> {
-  const c = fileSets.get(root);
-  if (c && Date.now() - c.at < 20_000) return c.files;
-  const f = files.list(root).then((l) => new Set(l), () => new Set<string>());
-  fileSets.set(root, { at: Date.now(), files: f });
-  return f;
-}
-
-function normalise(path: string): string {
-  const out: string[] = [];
-  for (const part of path.split("/")) {
-    if (part === "..") out.pop();
-    else if (part && part !== ".") out.push(part);
-  }
-  return "/" + out.join("/");
-}
-
-/** `src/a.ts:12:5`, `./x.py`, `/abs/path/y.rs:3`: a file of a known folder, with its line. */
-const PATH = /(?:\.{0,2}\/)?(?:[\w.@~+-]+\/)*[\w.@+-]+\.[A-Za-z][A-Za-z0-9]{0,9}(?::(\d+)(?::(\d+))?|\((\d+),(\d+)\))?/g;
-
-async function resolvePath(text: string, cwd: string): Promise<{ root: string; rel: string } | null> {
-  const bare = text.replace(/(?::\d+(?::\d+)?|\(\d+,\d+\))$/, "");
-  const sorted = [...roots].sort((a, b) => b.length - a.length);
-  const tries = bare.startsWith("/") ? [normalise(bare)] : [normalise(`${cwd}/${bare}`), ...sorted.map((r) => normalise(`${r}/${bare}`))];
-  for (const abs of tries) {
-    const root = sorted.find((r) => abs.startsWith(r + "/"));
-    if (!root) continue;
-    const rel = abs.slice(root.length + 1);
-    if ((await filesOf(root)).has(rel)) return { root, rel };
-  }
-  return null;
-}
-
-function linkFiles(term: Terminal, id: number) {
-  term.registerLinkProvider({
-    provideLinks(y, callback) {
-      const line = term.buffer.active.getLine(y - 1)?.translateToString(true) ?? "";
-      const cwd = meta[id]?.cwd ?? "";
-      const found = [...line.matchAll(PATH)].slice(0, 24);
-      if (!found.length || !roots.length) return callback(undefined);
-      void Promise.all(
-        found.map(async (m) => {
-          const hit = await resolvePath(m[0], cwd);
-          if (!hit) return null;
-          const ln = Number(m[1] ?? m[3]) || undefined;
-          const col = Number(m[2] ?? m[4]) || undefined;
-          const start = (m.index ?? 0) + 1;
-          return {
-            range: { start: { x: start, y }, end: { x: start + m[0].length - 1, y } },
-            text: m[0],
-            decorations: { pointerCursor: true, underline: true },
-            activate: (e: MouseEvent) => {
-              if (mod(e)) openInCode(hit.root, hit.rel, ln, col, true);
-            },
-            hover: (e: MouseEvent) => e.target instanceof HTMLElement && (e.target.title = keyLabel(t("⌘-click to open in Code"))),
-            leave: (e: MouseEvent) => e.target instanceof HTMLElement && e.target.removeAttribute("title"),
-          };
-        }),
-      ).then((links) => callback(links.filter((l) => l != null)));
-    },
-  });
-}
-
 // ---------------------------------------------------------------- terminals
 
 function make(info: TermInfo, run?: string): Live {
@@ -665,7 +592,6 @@ function make(info: TermInfo, run?: string): Live {
   term.loadAddon(new ImageAddon({ storageLimit: 32 }));
   // ⌘-click, as in iTerm2 and VS Code: a plain click selects text.
   term.loadAddon(new WebLinksAddon((e, uri) => mod(e) && void openExternal(uri).catch(() => {})));
-  linkFiles(term, info.id);
   const l: Live = { term, fit, search, blocks: new Blocks(term), el: document.createElement("div"), opened: false, first: 0, last: 0, typed: 0, looked: 0, since: info.opened };
   l.el.className = "term-surface";
   // Warp's (and macOS's) text keys, sent as the readline keys every shell and TUI knows.

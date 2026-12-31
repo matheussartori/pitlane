@@ -17,11 +17,11 @@ export const columnTitle: Record<Column, string> = {
 };
 export const columnIcon: Record<Column, IconName> = { needs: "needs", backlog: "inbox", queued: "queued", progress: "run", landed: "done" };
 export const columnEmpty: Record<Column, string> = {
-  needs: "Cards with open questions or a lane waiting on you show here.",
+  needs: "Tasks with open questions or a branch waiting on you show here.",
   backlog: "Ideas wait here. No run takes them until you move them to Queued.",
-  queued: "Run all works these, in order. Start moves the analysed Backlog here; drag a card in to add it to the run.",
-  progress: "Cards being worked on, in a lane or by an agent.",
-  landed: "Cards finished and committed in the branch they were asked for.",
+  queued: "Run all works these, in order. Start moves the analysed Backlog here; drag a task in to add it to the run.",
+  progress: "Tasks being worked on, in a branch or by an agent.",
+  landed: "Tasks finished and committed in the branch they were asked for.",
 };
 
 const stateLabel: Record<CardState, string> = {
@@ -57,13 +57,13 @@ export function unblockActions(card: Card): { action: UnblockAction; label: stri
   const b = card.blocked;
   if (card.state !== "blocked" || b?.checking || (card.questions ?? []).some((q) => q.answer == null)) return [];
   const retry: Record<BlockReason, [string, string]> = {
-    questions: ["Read again", "Read the card again with your answers; it goes back to the Backlog when nothing else is open"],
+    questions: ["Read again", "Read the task again with your answers; it goes back to the Backlog when nothing else is open"],
     check: ["Go on", "Send it on with your answer; its next run picks up the agent's session"],
-    stuck: ["Try again", "Run it again; the card's notes say where the last run stopped"],
+    stuck: ["Try again", "Run it again; the task's notes say where the last run stopped"],
     failed: ["Try again", "Run it again; a paused session picks up where it was"],
     "no-route": ["Try now", "Run it now, if an account is free"],
     "api-key": ["Use the API key", "Run it on the API key, paid per token"],
-    conflict: ["Resolve the conflict", "A run brings the branch it lands in into the lane and resolves the conflict"],
+    conflict: ["Resolve the conflict", "A run brings the branch it lands in into this one and resolves the conflict"],
     checks: ["Another round", "Another fix round on what the checks and the judge said"],
     other: ["Run again", "Run it again"],
   };
@@ -71,8 +71,8 @@ export function unblockActions(card: Card): { action: UnblockAction; label: stri
   const [label, title] = retry[reason];
   const out: { action: UnblockAction; label: string; title: string; icon: IconName }[] = [{ action: "retry", label, title, icon: "refresh" }];
   if (card.lane && (reason === "checks" || reason === "conflict" || reason === "stuck"))
-    out.push({ action: "review", label: "Review as it is", title: "Leave it for your review, as the lane holds it now", icon: "review" });
-  out.push({ action: "backlog", label: "Back to Backlog", title: "Back to Backlog: its next run picks up from your notes and its lane", icon: "inbox" });
+    out.push({ action: "review", label: "Review as it is", title: "Leave it for your review, as the branch holds it now", icon: "review" });
+  out.push({ action: "backlog", label: "Back to Backlog", title: "Back to Backlog: its next run picks up from your notes and its branch", icon: "inbox" });
   return out;
 }
 
@@ -157,7 +157,7 @@ export function place(card: Card, yard: Yard | null, landing = false): Placement
     return { column: "landed", chip: "done", icon: "done", label: t("In {name}", { name: card.target }) };
   if (lane && yard && group(lane) === "waiting") {
     const n = next(lane, yard);
-    const label = lane.status === "contaminated" ? t("Mixed with {name}", { name: stageNames(yard) }) : t("Lane needs you");
+    const label = lane.status === "contaminated" ? t("Mixed with {name}", { name: stageNames(yard) }) : t("Branch needs you");
     return {
       column: "needs",
       chip: lane.status === "contaminated" ? "failed" : "needs",
@@ -178,7 +178,7 @@ export function place(card: Card, yard: Yard | null, landing = false): Placement
       ? { column: "queued", chip: "queued", icon: "pause", label: t("Paused"), why: about(card) }
       : { column: "queued", chip: "queued", icon: "queued", label: t("Queued"), why: about(card) };
   // Ready or inbox with a lane: sent back to the backlog (from Blocked, say); its next run goes on in that lane.
-  if (lane && card.state !== "ready" && card.state !== "inbox") return { column: "progress", chip: "running", icon: "run", label: t("In a lane") };
+  if (lane && card.state !== "ready" && card.state !== "inbox") return { column: "progress", chip: "running", icon: "run", label: t("In a branch") };
   // Held by you: Analyse and Start leave it out.
   if (card.held != null) return { column: "backlog", chip: "queued", icon: "pause", label: t("On hold"), why: card.held || about(card) };
   // Stopped mid-work: its next run resumes the session, with all the agent did and said.
@@ -377,7 +377,7 @@ export function holdNote(id: number, cards: Card[], busy: number[], onWay: (othe
   if (lead && lead.joins !== id && !landedState(lead) && !(lead.lane && lead.lane === lead.target)) {
     const working = (x: Card) => busy.includes(x.id) || x.state === "running" || x.state === "verifying";
     if (lead.lane ? cards.some((x) => x.lane === lead.lane && working(x)) : onWay(lead.id))
-      return t("Goes on in {other}'s lane once its run ends: both change the same code", { other: called(lead) });
+      return t("Goes on in {other}'s branch once its run ends: both change the same code", { other: called(lead) });
   }
   return null;
 }

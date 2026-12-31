@@ -15,7 +15,7 @@ impl Supervisor {
         };
         let last = card.questions.iter().find(|q| q.id == question).and_then(|q| q.talk.last());
         if last.is_none_or(|t| t.by != "you") {
-            anyhow::bail!("there is nothing to answer on question {question} of card #{id}");
+            anyhow::bail!("there is nothing to answer on question {question} of task #{id}");
         }
         let prompt = pit_core::analyze::talk_prompt(&r, &card, question)?;
         // Like the analysis: never the API key without a yes.

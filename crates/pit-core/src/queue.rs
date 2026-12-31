@@ -72,7 +72,7 @@ pub fn ship(repo_path: &Path, home: &Path, pitlane_home: &Path, branch: &str, ta
                 return Ok(Outcome::Shipped { merge_sha: None });
             }
             anyhow::bail!(
-                "{target} does not exist in {} any more, and {branch} has work that is not in {}: give the card another Into branch, or ship {branch} from Lanes",
+                "{target} does not exist in {} any more, and {branch} has work that is not in {}: give the task another Into branch, or ship {branch} from Branches",
                 repo.name,
                 repo.flow.flow.production
             );

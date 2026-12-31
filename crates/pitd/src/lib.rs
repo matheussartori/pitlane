@@ -400,7 +400,7 @@ pub(crate) async fn handle(sup: &Arc<Supervisor>, req: Request) -> Result<Value>
         Request::Assist { repo, text } => {
             let text = text.trim().to_owned();
             if text.is_empty() {
-                bail!("say what you want on the board");
+                bail!("say what you want done");
             }
             sup.assist(repo, text).await?;
             ok()

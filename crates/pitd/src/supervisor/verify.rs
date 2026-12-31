@@ -222,7 +222,7 @@ impl Supervisor {
             for id in meta.cards().filter(|c| meta.status_of(*c) != Some("blocked")) {
                 group.push(cards::get(r, id)?);
             }
-            let c = group.first().context("no card to judge")?;
+            let c = group.first().context("no task to judge")?;
             // A round of fixes: only the fix, against what was found, when it stands apart.
             let earlier = meta
                 .resumed_from

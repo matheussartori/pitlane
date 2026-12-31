@@ -81,11 +81,11 @@ export function LanesView(props: LanesProps) {
   return (
     <div class="lanes">
       <header class="lanes-head">
-        <h1 class="title">{t("Lanes")}</h1>
+        <h1 class="title">{t("Branches")}</h1>
         <Show when={props.yard && props.yard.lanes.length > 0 ? props.yard : null}>
           {(y) => (
             <p class="summary">
-              {plural(y().lanes.length, "{n} lane", "{n} lanes")},{" "}
+              {plural(y().lanes.length, "{n} branch", "{n} branches")},{" "}
               <Show when={waiting() > 0} fallback={t("nothing waiting on you.")}>
                 <b>{t("{n} waiting on you.", { n: waiting() })}</b>
               </Show>
@@ -103,7 +103,7 @@ export function LanesView(props: LanesProps) {
           <button type="button" aria-pressed={view() === "table"} onClick={() => pickView("table")}>
             {t("Table")}
           </button>
-          <button type="button" aria-pressed={view() === "graph"} onClick={() => pickView("graph")} title={t("Every repository of the project: each delivery, its cards' lanes and the stages, and the branches outside any delivery")}>
+          <button type="button" aria-pressed={view() === "graph"} onClick={() => pickView("graph")} title={t("Every repository of the project: each delivery, its tasks' branches and the stages, and the branches outside any delivery")}>
             {t("Graph")}
           </button>
         </div>
@@ -113,16 +113,16 @@ export function LanesView(props: LanesProps) {
           onClick={props.onRefresh}
           disabled={props.fetching}
           aria-busy={props.fetching}
-          title={keyLabel(t("Fetch the remote and check every lane again (⌘R)"))}
+          title={keyLabel(t("Fetch the remote and check every branch again (⌘R)"))}
         >
           <Show when={props.fetching} fallback={<Icon name="refresh" small />}>
             <Spinner />
           </Show>
           {props.fetching ? t("Fetching") : props.fetchedAt ? t("Fetched {when}", { when: ago(props.now - props.fetchedAt) }) : tx("Fetch", "git")}
         </button>
-        <button type="button" class="btn btn-primary" data-tip={`${t("New lane")} · N`} onClick={props.onNew}>
+        <button type="button" class="btn btn-primary" data-tip={`${t("New branch")} · N`} onClick={props.onNew}>
           <Icon name="plus" small />
-          {t("New lane")}
+          {t("New branch")}
         </button>
       </header>
 
@@ -150,9 +150,9 @@ export function LanesView(props: LanesProps) {
               <thead>
                 <tr>
                   <th scope="col">
-                    <span class="visually-hidden">{t("Lane number")}</span>
+                    <span class="visually-hidden">{t("Branch number")}</span>
                   </th>
-                  <th scope="col">{t("Lane")}</th>
+                  <th scope="col">{t("Branch")}</th>
                   <th scope="col">{t("Where it is")}</th>
                   <th scope="col" class="end">
                     {t("Next")}
@@ -203,7 +203,7 @@ export function LanesView(props: LanesProps) {
               <span class="count">{y().only_in_integration.length}</span>
             </h2>
             <p class="strays-note">
-              {t("Committed straight to {integ}, outside any lane, so the flow never carries them to {production}.", { integ: stageNames(y()), production: y().production })}
+              {t("Committed straight to {integ}, outside any other branch, so the flow never carries them to {production}.", { integ: stageNames(y()), production: y().production })}
             </p>
             <ul class="commit-list">
               <For each={y().only_in_integration}>
@@ -415,11 +415,11 @@ function LaneRow(p: { lane: Lane; yard: Yard; props: LanesProps; ref: (el: HTMLT
 function Empty(props: { base: string; onNew: () => void }) {
   return (
     <div class="empty">
-      <div class="empty-title">{t("No lanes yet")}</div>
-      <p class="empty-body">{t("A lane is a branch with its own worktree, started from a fresh origin/{base}.", { base: props.base })}</p>
+      <div class="empty-title">{t("No branches yet")}</div>
+      <p class="empty-body">{t("Each branch here has a worktree of its own, started from a fresh origin/{base}.", { base: props.base })}</p>
       <button type="button" class="btn" onClick={props.onNew}>
         <Icon name="plus" small />
-        {t("Start the first lane")}
+        {t("Start the first branch")}
       </button>
     </div>
   );
@@ -428,7 +428,7 @@ function Empty(props: { base: string; onNew: () => void }) {
 /** Same table, same columns and row height as the loaded yard, so nothing jumps when data lands. */
 function Skeleton() {
   return (
-    <table class="yard" aria-busy="true" aria-label={t("Loading lanes")}>
+    <table class="yard" aria-busy="true" aria-label={t("Loading branches")}>
       <colgroup>
         <col class="c-no" />
         <col class="c-lane" />
@@ -438,9 +438,9 @@ function Skeleton() {
       <thead>
         <tr>
           <th scope="col">
-            <span class="visually-hidden">{t("Lane number")}</span>
+            <span class="visually-hidden">{t("Branch number")}</span>
           </th>
-          <th scope="col">{t("Lane")}</th>
+          <th scope="col">{t("Branch")}</th>
           <th scope="col">{t("Where it is")}</th>
           <th scope="col" class="end">
             {t("Next")}
@@ -505,11 +505,11 @@ export function Tower(props: {
       <Grip size={TOWER_W} edge="left" label={t("Resize the Tower")} />
       <div class="panel-head">
         <span class="panel-title">{t("Tower")}</span>
-        <span class="panel-meta">{props.yard ? plural(props.yard.lanes.length, "{n} lane", "{n} lanes") : ""}</span>
+        <span class="panel-meta">{props.yard ? plural(props.yard.lanes.length, "{n} branch", "{n} branches") : ""}</span>
       </div>
-      <div class="tower" role="listbox" aria-label={t("Lanes")}>
+      <div class="tower" role="listbox" aria-label={t("Branches")}>
         <Show when={props.yard && props.yard.lanes.length === 0}>
-          <p class="tower-empty">{t("No lanes yet. Branches with their own worktree show here, numbered.")}</p>
+          <p class="tower-empty">{t("No branches yet. Branches with their own worktree show here, numbered.")}</p>
         </Show>
         <For each={props.yard?.lanes ?? []}>
           {(l) => {

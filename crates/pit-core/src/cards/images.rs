@@ -56,7 +56,7 @@ pub fn detach(repo: &Repo, id: u32, file: &str) -> Result<Card> {
     let before = card.images.len();
     card.images.retain(|i| i != file);
     if card.images.len() == before {
-        bail!("card #{id} has no image {file}");
+        bail!("task #{id} has no image {file}");
     }
     let _ = fs::remove_file(images_dir(repo, id).join(file));
     card.updated = timestamp(now_secs());

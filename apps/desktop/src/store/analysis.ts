@@ -68,7 +68,7 @@ export async function analyseCards(path: string, ids: number[], onChanged: () =>
                 body: plural(now.questions, "Claude has {n} question before it starts.", "Claude has {n} questions before it starts."),
                 action: { label: t("Answer"), run: () => openQuestionsOf(path) },
               }
-            : { key, tone: "done", title: t("{cards} analysed", { cards }), body: t("Its notes are on the card; nothing started.") },
+            : { key, tone: "done", title: t("{cards} analysed", { cards }), body: t("Its notes are on the task; nothing started.") },
           now.asked.length > 0 ? 0 : 7000,
         );
       }

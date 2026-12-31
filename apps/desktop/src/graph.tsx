@@ -85,7 +85,7 @@ function DeliveryGraph(props: { d: GraphDelivery; g: ProjectGraph }) {
           {props.d.open ? tx("Open", "delivery") : t("Delivered {when}", { when: ago(Date.now() - (props.d.closed_at ?? 0) * 1000) })}
         </span>
         <span class="dgraph-meta">
-          {plural(lanes().length, "{n} card lane", "{n} card lanes")}
+          {plural(lanes().length, "{n} task branch", "{n} task branches")}
           <Show when={sent().length > 0}> · {t("sent to {stage} {n}×", { stage: [...new Set(sent().map((s) => s.to))].join(", "), n: sent().length })}</Show>
           <Show when={!props.d.open && gone()}> · {t("its branches are gone")}</Show>
         </span>

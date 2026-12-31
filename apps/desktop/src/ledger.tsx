@@ -69,7 +69,7 @@ export function LedgerView(props: { runs: RunMeta[] | null; now: number; onOpen:
   return (
     <div class="ledger">
       <header class="ledger-head">
-        <h2 class="ledger-title">{t("Spent by the cards")}</h2>
+        <h2 class="ledger-title">{t("Spent by the tasks")}</h2>
         <Show when={runs().length > 0}>
           <p class="summary">{t("{runs}, {cost} in all.", { runs: plural(runs().length, "{n} run", "{n} runs"), cost: money(overview().all.cost) })}</p>
         </Show>
@@ -81,7 +81,7 @@ export function LedgerView(props: { runs: RunMeta[] | null; now: number; onOpen:
             <div class="empty">
               <div class="empty-title">{t("No runs yet")}</div>
               <p class="empty-body">
-                {t("Each run of an agent on a card lands here with its time, turns, tokens and cost, as the agent reported them. Start one from a ready card on the Board.")}
+                {t("Each run of an agent on a task lands here with its time, turns, tokens and cost, as the agent reported them. Start one from a ready task in Tasks.")}
               </p>
             </div>
           }
@@ -141,7 +141,7 @@ export function LedgerView(props: { runs: RunMeta[] | null; now: number; onOpen:
             </colgroup>
             <thead>
               <tr>
-                <th scope="col">{t("Card")}</th>
+                <th scope="col">{t("Task")}</th>
                 <th scope="col">{t("Result")}</th>
                 <th scope="col">{t("Started")}</th>
                 <th scope="col" class="end">{t("Time")}</th>

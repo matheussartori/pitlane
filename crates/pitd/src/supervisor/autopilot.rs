@@ -56,7 +56,7 @@ impl Supervisor {
             RunState::Failed if out_of_turns(&m, r.flow.run.max_turns) => {
                 if m.extensions >= MAX_EXTENSIONS {
                     say(format!(
-                        "Run {} ran out of turns a third time; the card waits for you.",
+                        "Run {} ran out of turns a third time; the task waits for you.",
                         m.id
                     ));
                     return;
@@ -118,7 +118,7 @@ impl Supervisor {
                     let block = cards::Block::new(cards::BlockReason::Checks, format!("The checks still fail after {} rounds.", m.round + 1), Some(m.id.clone()));
                     block_all(&r, &through, &block);
                     say(format!(
-                        "The checks still fail after {} rounds, so this card did not land. The rest of the batch went on.",
+                        "The checks still fail after {} rounds, so this task did not land. The rest of the batch went on.",
                         m.round + 1
                     ));
                     return;
@@ -143,7 +143,7 @@ impl Supervisor {
                 }
                 if let Err(e) = self.land_card(&m.repo, &c, &m.related) {
                     say(format!(
-                        "Could not put this card's work in line to land: {e:#}"
+                        "Could not put this task's work in line to land: {e:#}"
                     ));
                 }
             }
@@ -184,7 +184,7 @@ impl Supervisor {
                 card,
                 "pitlane",
                 &format!(
-                    "Run {} landed what it did and asked you to look at it before the card goes on: answer in the Inbox, and the card goes back to the queue with your answer.",
+                    "Run {} landed what it did and asked you to look at it before the task goes on: answer in Questions, and the task goes back to the queue with your answer.",
                     last.id
                 ),
             );
@@ -198,7 +198,7 @@ impl Supervisor {
             .take_while(|m| unfinished(m, card))
             .count();
         if stages >= MAX_STAGES {
-            let text = format!("Run {} landed what it did and said more is needed, {stages} stages in a row: the card waits for you to look at what is left.", last.id);
+            let text = format!("Run {} landed what it did and said more is needed, {stages} stages in a row: the task waits for you to look at what is left.", last.id);
             let _ = cards::update(
                 &r,
                 card,
@@ -229,7 +229,7 @@ impl Supervisor {
                     card,
                     "pitlane",
                     &format!(
-                        "Run {} landed what it did and said more is needed, so this card is not done: run {} goes on with what is left (see the note above).",
+                        "Run {} landed what it did and said more is needed, so this task is not done: run {} goes on with what is left (see the note above).",
                         last.id, n.id
                     ),
                 );
@@ -240,7 +240,7 @@ impl Supervisor {
                     card,
                     "pitlane",
                     &format!(
-                        "Run {} landed what it did and said more is needed, so this card is not done. Its next stage could not start now ({e:#}): it is back in the queue for what is left.",
+                        "Run {} landed what it did and said more is needed, so this task is not done. Its next stage could not start now ({e:#}): it is back in the queue for what is left.",
                         last.id
                     ),
                 );
@@ -362,7 +362,7 @@ impl Supervisor {
         if let Some(open) = judge.as_ref().and_then(|j| j.left_open()) {
             let block = cards::Block::new(cards::BlockReason::Checks, format!("The judge asks you: {}", open.question), Some(m.id.clone()));
             block_all(r, &through, &block);
-            note(format!("{said}It waits on one call costly to undo, open on this card: {}. Answer it, then Another round.", open.question));
+            note(format!("{said}It waits on one call costly to undo, open on this task: {}. Answer it, then Another round.", open.question));
             return Round::Waits;
         }
         let max = rounds(r, lead);

@@ -27,7 +27,7 @@ export function ForgetSheet(props: { repo: string; cards: Card[]; onDone: () => 
     try {
       const r = await api.cardsForget(props.repo, props.cards.map((c) => c.id));
       props.onDone();
-      toast({ tone: "done", title: one() ? t("#{id} is back to not analysed", { id: props.cards[0]!.id }) : t("{n} cards are back to not analysed", { n: props.cards.length }), body: t("Forgot {notes} and {questions}.", { notes: plural(r.notes, "{n} note", "{n} notes"), questions: plural(r.questions, "{n} open question", "{n} open questions") }) });
+      toast({ tone: "done", title: one() ? t("#{id} is back to not analysed", { id: props.cards[0]!.id }) : t("{n} tasks are back to not analysed", { n: props.cards.length }), body: t("Forgot {notes} and {questions}.", { notes: plural(r.notes, "{n} note", "{n} notes"), questions: plural(r.questions, "{n} open question", "{n} open questions") }) });
       props.onClose();
     } catch (e) {
       toast({ tone: "fail", title: t("Nothing was forgotten"), body: e instanceof Error ? e.message : String(e) });
@@ -36,7 +36,7 @@ export function ForgetSheet(props: { repo: string; cards: Card[]; onDone: () => 
   };
   return (
     <Sheet
-      title={one() ? t("Forget the analysis of #{id}", { id: props.cards[0]!.id }) : t("Forget the analysis of {n} cards", { n: props.cards.length })}
+      title={one() ? t("Forget the analysis of #{id}", { id: props.cards[0]!.id }) : t("Forget the analysis of {n} tasks", { n: props.cards.length })}
       onClose={props.onClose}
       foot={
         <>
@@ -53,7 +53,7 @@ export function ForgetSheet(props: { repo: string; cards: Card[]; onDone: () => 
       }
     >
       <p>
-        {one() ? t("Claude starts over on this card: the next Analyse reads it from scratch.") : t("Claude starts over on these cards: the next Analyse reads them from scratch.")}
+        {one() ? t("Claude starts over on this task: the next Analyse reads it from scratch.") : t("Claude starts over on these tasks: the next Analyse reads them from scratch.")}
       </p>
       <ul class="forget-list">
         <li>
@@ -64,7 +64,7 @@ export function ForgetSheet(props: { repo: string; cards: Card[]; onDone: () => 
           })}
         </li>
         <li>
-          <b>{t("Stays:")}</b> {t("the spec, your own notes, your answers to its questions, and any lane or run.")}
+          <b>{t("Stays:")}</b> {t("the spec, your own notes, your answers to its questions, and any branch or run.")}
         </li>
       </ul>
       <p class="field-help">{t("This cannot be undone.")}</p>
@@ -97,7 +97,7 @@ export async function deleteCard(repo: string, card: Card, onChanged: () => void
       {
         tone: "done",
         title: t("Deleted #{id} {title}", { id: card.id, title: card.title }),
-        body: card.lane ? t("Its lane {lane} stays; clean it from Lanes if you do not need it.", { lane: card.lane }) : undefined,
+        body: card.lane ? t("Its branch {lane} stays; clean it from Branches if you do not need it.", { lane: card.lane }) : undefined,
         action: {
           label: t("Undo"),
           run: () =>

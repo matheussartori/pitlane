@@ -4,8 +4,8 @@
 #   scripts/dist.sh linux    in Docker: .deb and .AppImage for x86_64
 #   scripts/dist.sh win      in Docker, cross-compiled with cargo-xwin: the setup .exe for x86_64
 #   scripts/dist.sh all      the three
-# The Docker builds need Docker Desktop running. Cargo, npm, the build folder and the fetched
-# code-server stay in Docker volumes (pitlane-dist-*), so a second build is incremental; the
+# The Docker builds need Docker Desktop running. Cargo, npm and the build
+# folder stay in Docker volumes (pitlane-dist-*), so a second build is incremental; the
 # Whisper model is fetched once on this machine and shared with them.
 set -euo pipefail
 cd "$(dirname "$0")/.."

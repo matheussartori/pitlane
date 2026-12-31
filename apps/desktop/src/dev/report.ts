@@ -53,7 +53,7 @@ export const reportFixture = () => {
     finish: concluded ? { run: null, ok: true, summary: "Ran the full suite (412 tests, all green) and merged five lanes into main.", cost_usd: 0.9, before: "Run the E2E tests until they all pass.", shipped: ["dev", "main"] } : null,
     suggestions: ideas,
     digest: {
-      headline: "Five of six cards landed: a simpler lobby, a camera that follows the drift, and a landing page that sells the trailer.",
+      headline: "Five of six tasks landed: a simpler lobby, a camera that follows the drift, and a landing page that sells the trailer.",
       points: [
         "The lobby is one screen: pick the mode and the map, press Start.",
         "The kart camera leans into drifts and the hairpin's invisible wall is gone.",

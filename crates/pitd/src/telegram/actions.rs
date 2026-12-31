@@ -234,14 +234,14 @@ async fn command(ctx: &Ctx<'_>, name: &str, rest: &str) -> Result<()> {
     let l = ctx.l;
     match name {
         "status" | "start" => status(ctx).await,
-        "inbox" => inbox(ctx).await,
+        "questions" | "inbox" => inbox(ctx).await,
         "runs" => runs(ctx).await,
         "presence" => presence(ctx).await,
         "runall" => match ctx.one_repo() {
             Some(root) => run_all(ctx, &root).await?,
             None => pick_repo(ctx, Then::RunAll).await,
         },
-        "cards" | "board" => match ctx.one_repo() {
+        "tasks" | "cards" | "board" => match ctx.one_repo() {
             Some(root) => board(ctx, &root, None).await,
             None => pick_repo(ctx, Then::Board).await,
         },
@@ -252,8 +252,8 @@ async fn command(ctx: &Ctx<'_>, name: &str, rest: &str) -> Result<()> {
         },
         _ => {
             let t = l.t(
-                "/status what runs and what waits on you\n/inbox questions and permissions\n/cards the board\n/runs live runs\n/runall work the queue, or see how it goes\n/new a card (or just write it)\n/presence Here or Away",
-                "/status o que roda e o que espera você\n/inbox perguntas e permissões\n/cards o board\n/runs runs ativas\n/runall trabalhar a fila, ou ver como vai\n/new um card (ou só escreva)\n/presence Here ou Away",
+                "/status what runs and what waits on you\n/questions questions and permissions\n/tasks your tasks\n/runs live runs\n/runall work the queue, or see how it goes\n/new a task (or just write it)\n/presence Here or Away",
+                "/status o que roda e o que espera você\n/questions perguntas e permissões\n/tasks suas tarefas\n/runs runs ativas\n/runall trabalhar a fila, ou ver como vai\n/new uma tarefa (ou só escreva)\n/presence Here ou Away",
             );
             ctx.send(t, None).await;
         }
@@ -267,7 +267,7 @@ pub async fn on_button(ctx: &Ctx<'_>, q: &Value) -> Result<()> {
     let data = q.get("data").and_then(Value::as_str).unwrap_or_default();
     let l = ctx.l;
     let Some(action) = ctx.tg.inner().actions.get(data) else {
-        ctx.toast(id, l.t("This button expired (Pitlane restarted). /inbox shows what still waits.", "Este botão expirou (o Pitlane reiniciou). /inbox mostra o que ainda espera."), true).await;
+        ctx.toast(id, l.t("This button expired (Pitlane restarted). /questions shows what still waits.", "Este botão expirou (o Pitlane reiniciou). /questions mostra o que ainda espera."), true).await;
         return Ok(());
     };
     match pressed(ctx, msg, action).await {
@@ -353,7 +353,7 @@ async fn pressed(ctx: &Ctx<'_>, msg: i64, a: Action) -> Result<Option<String>> {
         }
         Action::Stop { run, sure: false } => {
             let m = ctx.sup.get(&run)?;
-            let html = format!("⏹ {} <b>#{}</b> {}?", l.t("Stop the run of", "Parar a run do"), m.card, esc(&m.card_title));
+            let html = format!("⏹ {} <b>#{}</b> {}?", l.t("Stop the run of", "Parar a run da"), m.card, esc(&m.card_title));
             let keys = keyboard(vec![vec![
                 styled(l.t("⏹ Stop it", "⏹ Parar"), &ctx.token(Action::Stop { run, sure: true }), "danger"),
                 button(l.t("Cancel", "Cancelar"), &ctx.token(Action::Dismiss)),
@@ -363,13 +363,13 @@ async fn pressed(ctx: &Ctx<'_>, msg: i64, a: Action) -> Result<Option<String>> {
         }
         Action::Stop { run, sure: true } => {
             ctx.request(Request::Stop { run }).await?;
-            let html = format!("⏹ {}", l.t("Stopping. Its card keeps what it did.", "Parando. O card guarda o que ela fez."));
+            let html = format!("⏹ {}", l.t("Stopping. Its task keeps what it did.", "Parando. A tarefa guarda o que ela fez."));
             ctx.edit(msg, &html, None).await;
             Ok(None)
         }
         Action::Say { run } => {
             let m = ctx.sup.get(&run)?;
-            let html = format!("💬 {} <b>#{}</b> {}", l.t("Message to the run of", "Mensagem para a run do"), m.card, esc(&m.card_title));
+            let html = format!("💬 {} <b>#{}</b> {}", l.t("Message to the run of", "Mensagem para a run da"), m.card, esc(&m.card_title));
             ctx.prompt(&html, l.t("What to tell it", "O que dizer"), Prompt::Say { run }).await;
             Ok(None)
         }
@@ -377,7 +377,7 @@ async fn pressed(ctx: &Ctx<'_>, msg: i64, a: Action) -> Result<Option<String>> {
             let c = cards::get(&ctx.repo(&root)?, card)?;
             let (what, style) = match action {
                 ReviewAction::Approve => (l.t("Approve and send it to integration (dev)", "Aprovar e mandar para integração (dev)"), "success"),
-                _ => (l.t("Discard the work and send the card back to Ready (its lane stays)", "Descartar o trabalho e voltar o card para Pronto (a lane fica)"), "danger"),
+                _ => (l.t("Discard the work and send the task back to Ready (its branch stays)", "Descartar o trabalho e voltar a tarefa para Pronto (o branch fica)"), "danger"),
             };
             let html = format!("{what}: {}?", view::card_line(&c));
             let keys = keyboard(vec![vec![
@@ -409,13 +409,13 @@ async fn pressed(ctx: &Ctx<'_>, msg: i64, a: Action) -> Result<Option<String>> {
         }
         Action::AddCard { root, text } => {
             let c = add_card(ctx, &root, &text)?;
-            let html = format!("➕ {} {}", l.t("Card added:", "Card criado:"), view::card_line(&c));
+            let html = format!("➕ {} {}", l.t("Task added:", "Tarefa criada:"), view::card_line(&c));
             ctx.edit(msg, &html, Some(&card_keys(ctx, &root, &c, None))).await;
             Ok(None)
         }
         Action::Assist { root, text } => {
             ctx.request(Request::Assist { repo: root.clone(), text }).await?;
-            let html = format!("🤖 {} · {}", l.t("The Board assistant is on it; its cards show up on the board.", "O assistente do Board está nisso; os cards dele aparecem no board."), esc(&view::repo_name(&root)));
+            let html = format!("🤖 {} · {}", l.t("Claude is on it; its tasks show up in Tasks.", "O Claude está nisso; as tarefas dele aparecem em Tarefas."), esc(&view::repo_name(&root)));
             ctx.edit(msg, &html, None).await;
             Ok(None)
         }
@@ -467,7 +467,7 @@ async fn replied(ctx: &Ctx<'_>, p: Prompt, text: &str) -> Result<()> {
             }
             Prompt::NewCard { root } => {
                 let c = add_card(ctx, &root, text)?;
-                Ok(format!("➕ {} {}", l.t("Card added:", "Card criado:"), view::card_line(&c)))
+                Ok(format!("➕ {} {}", l.t("Task added:", "Tarefa criada:"), view::card_line(&c)))
             }
         }
     }
@@ -509,7 +509,7 @@ fn add_card(ctx: &Ctx<'_>, root: &Path, text: &str) -> Result<Card> {
     let text = text.trim();
     let (title, body) = text.split_once('\n').map(|(t, b)| (t.trim(), b.trim())).unwrap_or((text, ""));
     if title.is_empty() {
-        bail!("{}", ctx.l.t("Write the card's title.", "Escreva o título do card."));
+        bail!("{}", ctx.l.t("Write the task's title.", "Escreva o título da tarefa."));
     }
     let repo = ctx.repo(root)?;
     let c = cards::add(&repo, NewCard { title: title.to_owned(), body: body.to_owned(), ..Default::default() })?;
@@ -611,7 +611,7 @@ pub fn card_keys(ctx: &Ctx<'_>, root: &Path, c: &Card, run: Option<&RunMeta>) ->
     if open > 0 {
         rows.push(vec![styled(&format!("❓ {} ({open})", l.t("Answer", "Responder")), &t(Action::Questions { root: r.clone(), card: id }), "primary")]);
     }
-    rows.push(vec![button(l.t("🔄 Refresh", "🔄 Atualizar"), &t(Action::Card { root: r.clone(), card: id })), button(l.t("🗂 Board", "🗂 Board"), &t(Action::Board { root: r }))]);
+    rows.push(vec![button(l.t("🔄 Refresh", "🔄 Atualizar"), &t(Action::Card { root: r.clone(), card: id })), button(l.t("🗂 Tasks", "🗂 Tarefas"), &t(Action::Board { root: r }))]);
     keyboard(rows)
 }
 
@@ -664,7 +664,7 @@ async fn board(ctx: &Ctx<'_>, root: &Path, msg: Option<i64>) {
                 }
             }
             let mut rows: Vec<Vec<Value>> = rows.chunks(2).map(|c| c.to_vec()).collect();
-            rows.push(vec![button(l.t("➕ New card", "➕ Card novo"), &ctx.token(Action::NewCard { root: root.to_owned() }))]);
+            rows.push(vec![button(l.t("➕ New task", "➕ Nova tarefa"), &ctx.token(Action::NewCard { root: root.to_owned() }))]);
             (html, keyboard(rows))
         }
         Err(e) => (format!("⚠️ {}", esc(&format!("{e:#}"))), keyboard(vec![])),
@@ -685,7 +685,7 @@ async fn column(ctx: &Ctx<'_>, root: &Path, state: CardState, msg: i64) -> Resul
     list.sort_by_key(|c| std::cmp::Reverse(c.id));
     let html = format!("{} <b>{}</b> · {} · {}", view::state_icon(state), view::state_name(l, state), esc(&view::repo_name(root)), list.len());
     let mut rows: Vec<Vec<Value>> = list.iter().take(30).map(|c| vec![button(&view::clip(&format!("#{} {}", c.id, c.title), 60), &ctx.token(Action::Card { root: root.to_owned(), card: c.id }))]).collect();
-    rows.push(vec![button(l.t("← Board", "← Board"), &ctx.token(Action::Board { root: root.to_owned() }))]);
+    rows.push(vec![button(l.t("← Tasks", "← Tarefas"), &ctx.token(Action::Board { root: root.to_owned() }))]);
     ctx.edit(msg, &html, Some(&keyboard(rows))).await;
     Ok(())
 }
@@ -706,14 +706,14 @@ async fn run_all(ctx: &Ctx<'_>, root: &Path) -> Result<()> {
     }
     let queued: Vec<u32> = cards::list(&r)?.0.iter().filter(|c| c.state == CardState::Queued).map(|c| c.id).collect();
     if queued.is_empty() {
-        ctx.send(l.t("Nothing in Queued: move cards there first.", "Nada em Queued: mova cards para lá primeiro."), None).await;
+        ctx.send(l.t("Nothing in Queued: move tasks there first.", "Nada em Queued: mova tarefas para lá primeiro."), None).await;
         return Ok(());
     }
     let mut open = pit_core::delivery::of_repo(&ctx.sup.cfg.home, &r.root).into_iter().filter(|d| d.closed_at.is_none());
     let into = open.next().filter(|_| open.next().is_none()).map(|d| d.branch);
     let place = match &into {
         Some(b) => format!("{} {b}", l.t("into", "em")),
-        None => l.t("a lane per card", "uma lane por card").to_owned(),
+        None => l.t("a branch per task", "um branch por tarefa").to_owned(),
     };
     let html = format!("🏁 <b>Run all</b> · {}\n{}\n{}", esc(&r.name), esc(&list(&queued)), esc(&place));
     let start = Act::Start { cards: queued, into, direct: false, instructions: String::new() };
@@ -746,11 +746,11 @@ async fn new_card_prompt(ctx: &Ctx<'_>, root: &Path) {
     let l = ctx.l;
     let html = format!(
         "➕ <b>{}</b> · {}\n{}",
-        l.t("New card", "Card novo"),
+        l.t("New task", "Nova tarefa"),
         esc(&view::repo_name(root)),
         l.t("First line: the title. Then, if you like, the description.", "Primeira linha: o título. Depois, se quiser, a descrição.")
     );
-    ctx.prompt(&html, l.t("The card", "O card"), Prompt::NewCard { root: root.to_owned() }).await;
+    ctx.prompt(&html, l.t("The task", "A tarefa"), Prompt::NewCard { root: root.to_owned() }).await;
 }
 
 /// Something written to the bot: a card, or the Board assistant's to turn into cards.
@@ -769,7 +769,7 @@ async fn offer_card(ctx: &Ctx<'_>, text: &str) {
         .map(|r| {
             let name = view::repo_name(r);
             vec![
-                styled(&format!("➕ {} · {name}", l.t("Card", "Card")), &ctx.token(Action::AddCard { root: r.clone(), text: text.to_owned() }), "primary"),
+                styled(&format!("➕ {} · {name}", l.t("Task", "Tarefa")), &ctx.token(Action::AddCard { root: r.clone(), text: text.to_owned() }), "primary"),
                 button(&format!("🤖 {}", l.t("Assistant", "Assistente")), &ctx.token(Action::Assist { root: r.clone(), text: text.to_owned() })),
             ]
         })
@@ -778,7 +778,7 @@ async fn offer_card(ctx: &Ctx<'_>, text: &str) {
     let html = format!(
         "{}\n{}",
         view::quote(text, false),
-        l.t("➕ as a card (first line the title), or 🤖 to the Board assistant, which splits it into cards?", "➕ como card (primeira linha é o título), ou 🤖 para o assistente do Board, que divide em cards?")
+        l.t("➕ as a task (first line the title), or 🤖 to Claude, which splits it into tasks?", "➕ como tarefa (primeira linha é o título), ou 🤖 para o Claude, que divide em tarefas?")
     );
     ctx.send(&html, Some(&keyboard(rows))).await;
 }
@@ -803,13 +803,13 @@ async fn status(ctx: &Ctx<'_>) {
     let t = |a: Action| ctx.token(a);
     let waiting = questions + approvals;
     let inbox = if waiting > 0 {
-        styled(&format!("📥 Inbox ({waiting})"), &t(Action::Inbox), "primary")
+        styled(&format!("📥 {} ({waiting})", l.t("Questions", "Perguntas")), &t(Action::Inbox), "primary")
     } else {
-        button("📥 Inbox", &t(Action::Inbox))
+        button(l.t("📥 Questions", "📥 Perguntas"), &t(Action::Inbox))
     };
     let keys = keyboard(vec![
         vec![inbox, button(l.t("🏃 Runs", "🏃 Runs"), &t(Action::Runs))],
-        vec![button(l.t("🗂 Cards", "🗂 Cards"), &t(Action::PickRepo { then: Then::Board })), button(l.t("🙋 Presence", "🙋 Presença"), &t(Action::PresenceView))],
+        vec![button(l.t("🗂 Tasks", "🗂 Tarefas"), &t(Action::PickRepo { then: Then::Board })), button(l.t("🙋 Presence", "🙋 Presença"), &t(Action::PresenceView))],
     ]);
     ctx.send(&html, Some(&keys)).await;
 }
@@ -869,7 +869,7 @@ async fn runs(ctx: &Ctx<'_>) {
         let keys = keyboard(vec![vec![
             styled(l.t("⏹ Stop", "⏹ Parar"), &ctx.token(Action::Stop { run: m.id.clone(), sure: false }), "danger"),
             button(l.t("💬 Message", "💬 Mensagem"), &ctx.token(Action::Say { run: m.id.clone() })),
-            button(l.t("🗂 Card", "🗂 Card"), &ctx.token(Action::Card { root: m.repo.clone(), card: m.card })),
+            button(l.t("🗂 Task", "🗂 Tarefa"), &ctx.token(Action::Card { root: m.repo.clone(), card: m.card })),
         ]]);
         if let Some(id) = ctx.send(&html, Some(&keys)).await {
             ctx.remember(id, Prompt::Say { run: m.id.clone() });

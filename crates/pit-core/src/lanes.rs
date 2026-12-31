@@ -411,7 +411,7 @@ pub fn yard(repo: &Repo, opts: YardOptions) -> Result<Yard> {
     });
     let mut lanes = Vec::with_capacity(read.len());
     for slot in read {
-        let mut lane = slot.into_inner().unwrap().context("a lane was not read")??;
+        let mut lane = slot.into_inner().unwrap().context("a branch was not read")??;
         lane.number = lanes.len() + 1;
         lanes.push(lane);
     }

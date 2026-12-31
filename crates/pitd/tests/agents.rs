@@ -133,7 +133,7 @@ async fn the_card_picks_who_works_it() {
     let m = fx.end(&fx.start(card).id).await;
     assert_eq!((m.state, m.error.as_deref()), (RunState::Done, None));
     assert_eq!((m.agent.as_str(), m.account.as_str(), m.effort.as_deref(), m.session_id.as_str()), ("codex", "codex", Some("low"), "thr-1"));
-    assert!(m.reason.as_deref().unwrap().contains("gpt-6.3-astra on Codex: picked on the card"), "{:?}", m.reason);
+    assert!(m.reason.as_deref().unwrap().contains("gpt-6.3-astra on Codex: picked on the task"), "{:?}", m.reason);
     assert_eq!(cards::get(&fx.repo(), card).unwrap().state, CardState::Review);
 
     let spec = &fx.specs(&m)[0];
@@ -215,7 +215,7 @@ async fn at_its_limit_the_card_goes_on_with_the_repositorys_own_and_says_so() {
     let next = fx.end(&next.expect("it went on").id).await;
     assert_eq!((next.agent.as_str(), next.state), ("claude-code", RunState::Done));
     let why = next.reason.unwrap();
-    assert!(why.contains("opus on default") && why.contains("The card asks for gpt-6.3-astra on Codex, but Codex hit its usage limit"), "{why}");
+    assert!(why.contains("opus on default") && why.contains("The task asks for gpt-6.3-astra on Codex, but Codex hit its usage limit"), "{why}");
     let args = fs::read_to_string(next.worktree.join(".claude-args")).unwrap();
     assert!(args.contains("--model opus") && args.contains("--effort high"), "{args}");
 }

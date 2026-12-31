@@ -312,7 +312,7 @@ pub fn suggest_card(repo: &Repo, pitlane_home: &Path, id: &str, index: usize) ->
     let mut r: Report = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
     let s = r.suggestions.get(index).ok_or_else(|| anyhow::anyhow!("report {id} has no suggestion {index}"))?;
     if let Some(made) = s.made {
-        anyhow::bail!("this suggestion is card #{made} already");
+        anyhow::bail!("this suggestion is task #{made} already");
     }
     let body = format!("{}\n\n_Suggested by the run on #{} (Run all of {})._", s.body, s.card, r.into.as_deref().unwrap_or(&r.repo_name));
     let card = cards::add(repo, cards::NewCard { title: s.title.clone(), body, ..Default::default() })?;
@@ -499,7 +499,7 @@ pub enum Closing<'a> {
 /// into it first, in this order, before what the person asked (which may be empty). `step`: whether
 /// that is a gate before `into` goes further, or what is done at the end.
 pub fn finish_prompt(repo: &Repo, ids: &[u32], instructions: &str, into: Option<&str>, merge: &[String], step: Closing) -> String {
-    let mut p = String::from("Every card of this batch has been worked.");
+    let mut p = String::from("Every task of this batch has been worked.");
     if let (Some(t), false) = (into, merge.is_empty()) {
         p.push_str(&format!(
             " Before anything else, their work must all be in {t}.\n\n## First: merge what is still pending\n\nYou are in the worktree of {t}, which is checked out here. Merge each of these branches into it, one at a time and in this order, with `git merge --no-ff --no-edit <branch>`:\n\n"

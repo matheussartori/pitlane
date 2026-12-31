@@ -35,7 +35,7 @@ impl Supervisor {
         let batch = self.latest_run(&r.root, id).is_some_and(|m| m.autopilot);
         let (state, place) = if batch { (CardState::Queued, "the queue") } else { (CardState::Ready, "the Backlog") };
         let _ = cards::update(r, id, CardPatch { state: Some(state), ..Default::default() });
-        let _ = cards::note(r, id, "pitlane", &format!("You answered, but the card could not go on now ({e:#}): it is in {place}, and its next run picks up the agent's session with your answers."));
+        let _ = cards::note(r, id, "pitlane", &format!("You answered, but the task could not go on now ({e:#}): it is in {place}, and its next run picks up the agent's session with your answers."));
     }
 
     /// A card whose agent stopped blocked without asking: a read-only session turns what stopped
@@ -88,7 +88,7 @@ impl Supervisor {
             };
             match (kind, out) {
                 (Reading::Recheck, Ok(true)) => {
-                    note("Read again with your answers: nothing else is open, so the card goes on.");
+                    note("Read again with your answers: nothing else is open, so the task goes on.");
                     me.go_on(&r, id);
                 }
                 // Questions to answer: from here it is a card blocked on questions like any other.
@@ -107,13 +107,13 @@ impl Supervisor {
                         Ok(())
                     });
                     note(if again {
-                        "Nothing you could answer would get the agent going, so Pitlane runs the card again, with what the reading noted."
+                        "Nothing you could answer would get the agent going, so Pitlane runs the task again, with what the reading noted."
                     } else {
-                        "Nothing you could answer would get the agent going, and it already got stuck after a second try: the card waits for you (edit the spec, try again, or send it back to the Backlog)."
+                        "Nothing you could answer would get the agent going, and it already got stuck after a second try: the task waits for you (edit the spec, try again, or send it back to the Backlog)."
                     });
                 }
                 (_, Err(e)) => {
-                    note(&format!("Could not read the card again ({e:#}). Try again, or move it back to the Backlog when it is ready."));
+                    note(&format!("Could not read the task again ({e:#}). Try again, or move it back to the Backlog when it is ready."));
                     let _ = cards::set_checking(&r, id, false);
                 }
             }

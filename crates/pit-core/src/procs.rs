@@ -212,37 +212,44 @@ pub fn end_group(pid: u32, grace: Duration) {
     signal_all(&targets, crate::sys::SIGKILL);
 }
 
-/// Where the desktop app keeps its code-server (the VS Code in the Code tab).
-pub fn code_server_dir(pitlane_home: &Path) -> PathBuf {
+/// Where the desktop app kept its code-server, while it had a Code tab (up to 0.1.0).
+fn code_server_dir(pitlane_home: &Path) -> PathBuf {
     pitlane_home.join("code-server")
 }
 
-/// The pid file the app writes when it starts code-server.
-pub fn code_server_pidfile(pitlane_home: &Path) -> PathBuf {
-    code_server_dir(pitlane_home).join("server.pid")
-}
-
-/// Ends the code-server the app started, if one is still running: when the app did not get to
-/// close it (a crash, a force quit), the daemon or the next start does. Only a process that is
-/// that code-server (its command names code-server and Pitlane's folder) is touched. True when
-/// one was ended.
-pub fn end_code_server(pitlane_home: &Path) -> bool {
-    let pidfile = code_server_pidfile(pitlane_home);
-    let Some(pid) = std::fs::read_to_string(&pidfile).ok().and_then(|p| p.trim().parse::<u32>().ok()) else {
+/// Removes the VS Code the Code tab used (about 700 MB), left by a version that had the tab. One
+/// still running is ended first: only a process that is that code-server (its command names
+/// code-server and Pitlane's folder) is touched. True when there was something to remove.
+pub fn drop_code_server(pitlane_home: &Path) -> bool {
+    let dir = code_server_dir(pitlane_home);
+    if !dir.is_dir() {
         return false;
-    };
-    let cmd = crate::sys::command_line(pid);
-    let ours = cmd.contains("code-server") && cmd.contains(code_server_dir(pitlane_home).to_string_lossy().as_ref());
-    if ours {
-        end_group(pid, Duration::from_secs(1));
     }
-    let _ = std::fs::remove_file(&pidfile);
-    ours
+    if let Some(pid) = std::fs::read_to_string(dir.join("server.pid")).ok().and_then(|p| p.trim().parse::<u32>().ok()) {
+        let cmd = crate::sys::command_line(pid);
+        if cmd.contains("code-server") && cmd.contains(dir.to_string_lossy().as_ref()) {
+            end_group(pid, Duration::from_secs(1));
+        }
+    }
+    std::fs::remove_dir_all(&dir).is_ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_old_code_server_goes_and_nothing_beside_it() {
+        let home = std::env::temp_dir().join(format!("pit-drop-code-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("code-server/data/User")).unwrap();
+        std::fs::create_dir_all(home.join("boards")).unwrap();
+        // A pid that is somebody else's process (this test) is left alone.
+        std::fs::write(home.join("code-server/server.pid"), std::process::id().to_string()).unwrap();
+        assert!(drop_code_server(&home));
+        assert!(!home.join("code-server").exists() && home.join("boards").is_dir());
+        assert!(!drop_code_server(&home));
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     fn p(pid: i32, parent: i32, group: i32) -> Proc {
         Proc { pid, parent, group }

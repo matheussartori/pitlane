@@ -170,7 +170,7 @@ export function PreviewScreen(props: { onTerminal: () => void }) {
               when={url() && inTauri && error()}
               fallback={
                 <>
-                  <div class="empty-title">{inTauri ? t("No dev server yet") : t("The preview draws in the desktop app.")}</div>
+                  <div class="empty-title">{inTauri ? t("No dev server yet") : t("The browser draws in the desktop app.")}</div>
                   <p class="empty-body">{t("Start one in a terminal (npm run dev) and its address shows up above, or type an address.")}</p>
                   <Show when={inTauri}>
                     <button type="button" class="btn" onClick={props.onTerminal}>
@@ -181,7 +181,7 @@ export function PreviewScreen(props: { onTerminal: () => void }) {
                 </>
               }
             >
-              <div class="empty-title">{t("The preview did not open")}</div>
+              <div class="empty-title">{t("The browser did not open")}</div>
               <p class="empty-body">{error()}</p>
             </Show>
           </div>

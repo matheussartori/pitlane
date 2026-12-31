@@ -29,7 +29,7 @@ export function ShipSheet(props: { repo: string; lane: Lane; to: string | null; 
     try {
       // Shipping goes through the merge queue: one lane at a time, each against a fresh target.
       const job = await api.enqueue(props.repo, p.branch, p.target);
-      toast({ tone: "done", title: t("{branch} is in line for {target}", { branch: p.branch, target: job.target }), body: t("The queue ships one lane at a time; Lanes shows its place.") });
+      toast({ tone: "done", title: t("{branch} is in line for {target}", { branch: p.branch, target: job.target }), body: t("The queue ships one branch at a time; Branches shows its place.") });
       props.onDone();
       props.onClose();
     } catch (e) {
@@ -112,7 +112,7 @@ export function ShipSheet(props: { repo: string; lane: Lane; to: string | null; 
               <p>
                 {t("It joins the merge queue. When its turn comes, Pitlane fetches {target} again, builds", { target: p().target })}{" "}
                 <span class="code">Merge {p().branch} into {p().target}</span>{" "}
-                {t("without touching your checkouts, and pushes it. A conflict at that point stops only this lane.")}
+                {t("without touching your checkouts, and pushes it. A conflict at that point stops only this branch.")}
               </p>
               <Show when={p().check}>
                 {(c) => (
@@ -191,7 +191,7 @@ export function CleanSheet(props: { repo: string; onDone: () => void; onClose: (
         toast(
           {
             tone: "done",
-            title: plural(ok.length, "Deleted {n} lane", "Deleted {n} lanes"),
+            title: plural(ok.length, "Deleted {n} branch", "Deleted {n} branches"),
             body: t("{branches}. Undo stays available for 30 days.", { branches: ok.join(", ") }),
             action: {
               label: t("Undo"),
@@ -223,7 +223,7 @@ export function CleanSheet(props: { repo: string; onDone: () => void; onClose: (
 
   return (
     <Sheet
-      title={t("Clean up shipped lanes")}
+      title={t("Clean up shipped branches")}
       onClose={props.onClose}
       foot={
         <>
@@ -250,7 +250,7 @@ export function CleanSheet(props: { repo: string; onDone: () => void; onClose: (
       <Switch>
         <Match when={plan.loading}>
           <div class="loading-line">
-            <Spinner /> {t("Fetching origin and checking every lane against main")}
+            <Spinner /> {t("Fetching origin and checking every branch against main")}
           </div>
         </Match>
         <Match when={plan.error}>
@@ -261,7 +261,7 @@ export function CleanSheet(props: { repo: string; onDone: () => void; onClose: (
             <>
               <Show
                 when={p().items.length > 0}
-                fallback={<p>{t("Nothing to clean: no lane is in production with a clean worktree.")}</p>}
+                fallback={<p>{t("Nothing to clean: no branch is in production with a clean worktree.")}</p>}
               >
                 <p>
                   {t("These are in production and their worktrees are clean. Deleting removes the worktree, the local branch and the remote branch. Each can be undone for 30 days.")}
@@ -355,7 +355,7 @@ export function NewLaneSheet(props: { repo: string; base: string; onDone: () => 
 
   return (
     <Sheet
-      title={t("New lane")}
+      title={t("New branch")}
       onClose={props.onClose}
       dirty={() => !!name().trim()}
       foot={
@@ -373,7 +373,7 @@ export function NewLaneSheet(props: { repo: string; base: string; onDone: () => 
             <Show when={busy()} fallback={<Icon name="plus" small />}>
               <Spinner />
             </Show>
-            {busy() ? t("Creating") : t("Create lane")}
+            {busy() ? t("Creating") : t("Create branch")}
           </button>
         </>
       }
@@ -493,7 +493,7 @@ export function RunAllSheet(props: {
   const nameProblem = () => {
     const n = newName().trim();
     if (joined() || !making() || !n) return null;
-    if (stage(n)) return t("{name} is a stage: cards never land there from the Board. Name a lane.", { name: n });
+    if (stage(n)) return t("{name} is a stage: tasks never land there from Run all. Name another branch.", { name: n });
     if (props.yard.some((l) => l.branch === n)) return t("{name} already exists: pick it in the list.", { name: n });
     return null;
   };
@@ -502,8 +502,8 @@ export function RunAllSheet(props: {
     if (nameProblem()) return null;
     if (!to) return t("Name the branch that gathers this work. dev and main get it only when you deliver.");
     const how = direct()
-      ? t("Cards are worked one at a time in {to} itself.", { to })
-      : t("Each card gets a branch of its own and joins {to} once its checks pass.", { to });
+      ? t("Tasks are worked one at a time in {to} itself.", { to })
+      : t("Each task gets a branch of its own and joins {to} once its checks pass.", { to });
     return `${how} ${t("Agents fix what the checks find and ask for no permission. Nothing is pushed.")}`;
   };
   async function start() {
@@ -526,7 +526,7 @@ export function RunAllSheet(props: {
 
   return (
     <Sheet
-      title={plural(props.count, "Run all {n} card", "Run all {n} cards", { n: props.count })}
+      title={plural(props.count, "Run all {n} task", "Run all {n} tasks", { n: props.count })}
       onClose={props.onClose}
       dirty={() => !!instructions().trim()}
       foot={
@@ -539,7 +539,7 @@ export function RunAllSheet(props: {
             class="btn btn-primary"
             disabled={!target() || !!nameProblem() || creating()}
             aria-busy={creating()}
-            title={!target() ? t("Name the branch the cards go into") : undefined}
+            title={!target() ? t("Name the branch the tasks go into") : undefined}
             onClick={() => void start()}
           >
             <Show when={creating()} fallback={<Icon name="play" small />}>
@@ -559,7 +559,7 @@ export function RunAllSheet(props: {
           <For each={props.deliveries}>
             {(r) => (
               <option value={`d:${r.id}`} selected={delivery() === r.id}>
-                {r.into} · {t("open delivery")}, {plural(r.cards.length, "{n} card", "{n} cards")}
+                {r.into} · {t("open delivery")}, {plural(r.cards.length, "{n} task", "{n} tasks")}
               </option>
             )}
           </For>
@@ -618,7 +618,7 @@ export function RunAllSheet(props: {
               )}
             </For>
           </ul>
-          <span class="field-help">{t("Found by the analysis. Each card gets the same branch there and lands the same way.")}</span>
+          <span class="field-help">{t("Found by the analysis. Each task gets the same branch there and lands the same way.")}</span>
         </div>
       </Show>
       <div class="field">
@@ -644,9 +644,9 @@ export function RunAllSheet(props: {
           <summary>{t("Options")}</summary>
           <div class="field">
             <span class="field-label">{t("How")}</span>
-            <div class="seg" role="group" aria-label={t("How the cards are worked")}>
+            <div class="seg" role="group" aria-label={t("How the tasks are worked")}>
               <button type="button" aria-pressed={!direct()} onClick={() => setDirect(false)}>
-                {t("A branch per card")}
+                {t("A branch per task")}
               </button>
               <button type="button" aria-pressed={direct()} onClick={() => setDirect(true)}>
                 {t("Directly in {name}", { name: target() ?? "" })}
@@ -751,10 +751,10 @@ export function ConcludeSheet(props: {
     const to = goesTo();
     const lanes = merge() ? (pending()?.lanes ?? []) : [];
     const out: { text: string; more?: string }[] = [];
-    if (lanes.length) out.push({ text: plural(lanes.length, "{n} card branch joins {branch}", "{n} card branches join {branch}", { branch: own() }), more: lanes.map((l) => (l.card != null ? `#${l.card} ${l.title}` : l.branch)).join("\n") });
+    if (lanes.length) out.push({ text: plural(lanes.length, "{n} task branch joins {branch}", "{n} task branches join {branch}", { branch: own() }), more: lanes.map((l) => (l.card != null ? `#${l.card} ${l.title}` : l.branch)).join("\n") });
     if (before().trim()) out.push({ text: t("Claude does this until it passes: {what}", { what: before().trim() }) });
     for (const b of to) out.push({ text: isStage(b) ? t("{branch} goes into {to} and is pushed", { branch: own(), to: b }) : t("{branch} goes into {to}, on this computer", { branch: own(), to: b }) });
-    if (final() && cleaning()) out.push({ text: t("Its branches and worktrees are deleted; Lanes › Undo brings them back") });
+    if (final() && cleaning()) out.push({ text: t("Its branches and worktrees are deleted; Branches › Undo brings them back") });
     if (final() && syncing() && props.stages.length > 1) out.push({ text: t("{to} is brought up to date with {from}", { from: production(), to: props.stages.slice(0, -1).join(", ") }) });
     if (!sending() && instructions().trim()) out.push({ text: t("At the end, Claude does this: {what}", { what: instructions().trim() }) });
     return out;
@@ -786,7 +786,7 @@ export function ConcludeSheet(props: {
           <For each={props.deliveries}>
             {(r) => (
               <option value={r.id}>
-                {r.into} · {plural(r.cards.length, "{n} card", "{n} cards")}
+                {r.into} · {plural(r.cards.length, "{n} task", "{n} tasks")}
               </option>
             )}
           </For>
@@ -894,7 +894,7 @@ export function ConcludeSheet(props: {
             <input type="checkbox" class="check" checked={cleaning()} onChange={(e) => setClean(e.currentTarget.checked)} />
             <span class="lane-name">
               <span>{t("Delete its branches and worktrees")}</span>
-              <span class="subject">{t("The delivery's branch and its cards' lanes, here and on the remote, in every repository; only what is proven in {stage}, never a worktree with changes. Lanes › Undo brings them back.", { stage: production() })}</span>
+              <span class="subject">{t("The delivery's branch and its tasks' branches, here and on the remote, in every repository; only what is proven in {stage}, never a worktree with changes. Branches › Undo brings them back.", { stage: production() })}</span>
             </span>
             <span />
           </label>
@@ -1004,12 +1004,12 @@ export function ProjectSheet(props: { repo: string; repoName: string; onClose: (
           ref={ref}
           class="input input-mono project-context"
           rows="16"
-          placeholder={t("E.g. the games live in ../amity-games: push the lane there before publishing it to the dev channel. Never merge into main.")}
+          placeholder={t("E.g. the games live in ../amity-games: push the branch there before publishing it to the dev channel. Never merge into main.")}
           value={value()}
           onInput={(e) => setText(e.currentTarget.value)}
         />
         <span class="field-help">
-          {t("Every run, analysis and closing session of this project reads it. It can allow what the general rules forbid, like pushing a lane or deploying to dev. Kept with the board on this Mac, not in the repository.")}
+          {t("Every run, analysis and closing session of this project reads it. It can allow what the general rules forbid, like pushing a branch or deploying to dev. Kept with the tasks on this Mac, not in the repository.")}
         </span>
       </div>
       <Show when={(repos() ?? []).length > 0}>
@@ -1027,7 +1027,7 @@ export function ProjectSheet(props: { repo: string; repoName: string; onClose: (
               )}
             </For>
           </ul>
-          <span class="field-help">{t("Each lane gets the same branch in these repositories, lands there with it, and ships to dev and main together with it.")}</span>
+          <span class="field-help">{t("Each branch gets one of the same name in these repositories, lands there with it, and ships to dev and main together with it.")}</span>
         </div>
       </Show>
     </Sheet>

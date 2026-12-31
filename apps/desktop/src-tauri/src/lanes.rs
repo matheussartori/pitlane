@@ -1,13 +1,12 @@
 //! Lanes: the yard, new lanes, shipping and cleaning them, a lane's diff, and the plan of which
 //! cards can run together.
 
-use std::path::Path;
 
 use pit_core::actions::{self, CleanOutcome, CleanPlan, NewOptions, NewReport, ShipPlan, UndoReport};
 use pit_core::lanes::{self, Yard, YardOptions};
 use pit_core::{default_homes, trash};
 
-use crate::{CmdResult, blocking, files, open};
+use crate::{CmdResult, blocking, open};
 
 #[tauri::command]
 pub(crate) async fn yard(path: String, fetch: bool) -> CmdResult<Yard> {
@@ -87,11 +86,4 @@ pub(crate) async fn plan(path: String) -> CmdResult<pit_core::plan::Plan> {
 #[tauri::command]
 pub(crate) async fn lane_drop_hunk(path: String, branch: String, base: String, head: String, file: String, header: String) -> CmdResult<String> {
     blocking(move || pit_core::verify::drop_hunk(&open(&path)?, &branch, &base, &head, &file, &header)).await
-}
-
-// ---------------------------------------------------------------- files for the editor
-
-#[tauri::command]
-pub(crate) async fn files_list(root: String) -> CmdResult<Vec<String>> {
-    blocking(move || files::list(Path::new(&root))).await
 }

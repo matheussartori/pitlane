@@ -161,7 +161,7 @@ function ideas(r: Report, indexes: number[]): Node[] {
 function cards(list: ReportCard[]): Node[] {
   if (!list.length) return [];
   return [
-    { ...(label(t("Cards"), ACCENT) as object), margin: [0, 8, 0, 10] },
+    { ...(label(t("Tasks"), ACCENT) as object), margin: [0, 8, 0, 10] },
     ...list.map((c) => {
       const added = c.files.reduce((n, f) => n + f.added, 0);
       const removed = c.files.reduce((n, f) => n + f.removed, 0);
@@ -226,7 +226,7 @@ export async function reportPdf(r: Report, src: (s: ReportShotItem) => Promise<s
     rule(22, 14),
     {
       columns: [
-        figure(`${done}/${r.cards.length}`, t("Cards done")),
+        figure(`${done}/${r.cards.length}`, t("Tasks done")),
         figure(String(r.sessions), t("Agent sessions")),
         figure(clock(secs), t("Wall time")),
         figure(money(r.cost_usd), t("Cost")),
@@ -252,7 +252,7 @@ export async function reportPdf(r: Report, src: (s: ReportShotItem) => Promise<s
 
   const open = openIdeas(r);
   if (open.length || r.cards.length) {
-    content.push({ text: "", pageBreak: "before" }, ...opener(t("Cards and suggestions"), [plural(r.cards.length, "{n} card", "{n} cards"), plural(open.length, "{n} suggestion", "{n} suggestions")].join("  ·  ")));
+    content.push({ text: "", pageBreak: "before" }, ...opener(t("Tasks and suggestions"), [plural(r.cards.length, "{n} task", "{n} tasks"), plural(open.length, "{n} suggestion", "{n} suggestions")].join("  ·  ")));
     content.push(...ideas(r, open), ...cards(r.cards));
   }
   if (all.length) content.push({ text: "", pageBreak: "before" }, ...opener(t("Screens"), plural(all.length, "{n} screen", "{n} screens")), ...screens(all, imgs));

@@ -108,7 +108,7 @@ pub fn new_lane_from(repo: &Repo, branch: &str, opts: NewOptions, from: Option<&
     let from = from.filter(|f| !flow.is_trunk(f));
     check_branch(repo, branch)?;
     if flow.is_trunk(branch) {
-        bail!("{branch} is a trunk branch of this flow, not a lane");
+        bail!("{branch} is a trunk branch of this flow");
     }
     if repo.git.rev_parse(&format!("refs/heads/{branch}"))?.is_some() {
         bail!("branch {branch} already exists");
@@ -479,7 +479,7 @@ pub struct ShipReport {
 pub fn plan_ship(repo: &Repo, branch: &str, to: Option<&str>, fetch: bool) -> Result<ShipPlan> {
     let flow = &repo.flow.flow;
     if flow.is_trunk(branch) {
-        bail!("{branch} is a trunk branch; only lanes ship");
+        bail!("{branch} is a trunk branch: it never ships itself");
     }
     let Some(sha) = repo.git.rev_parse(&format!("refs/heads/{branch}"))? else {
         bail!("no local branch {branch}");
@@ -558,7 +558,7 @@ pub fn plan_ship(repo: &Repo, branch: &str, to: Option<&str>, fetch: bool) -> Re
         if !carried.is_empty() {
             bail!(
                 "{branch} carries {} commit(s) that exist only in {} ({}). Shipping it would take other work to {}. \
-                 Rebuild the lane from {}/{} with only its own commits.",
+                 Rebuild the branch from {}/{} with only its own commits.",
                 carried.len(),
                 stages.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", "),
                 carried.join(", "),

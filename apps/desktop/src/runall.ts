@@ -129,7 +129,7 @@ export function createRunAll(shell: Shell) {
       case "stayed":
         return say(path, { tone: "fail", title: t("{cards} stayed in the Backlog", { cards: list(x.cards) }), body: x.why }, 0);
       case "no-delivery":
-        return say(path, { tone: "fail", title: t("The delivery was not recorded"), body: t("The cards are worked anyway. {error}", { error: x.why }) }, 0);
+        return say(path, { tone: "fail", title: t("The delivery was not recorded"), body: t("The tasks are worked anyway. {error}", { error: x.why }) }, 0);
       case "started":
         return say(path, { tone: "done", title: t("Started {cards}", { cards: list(x.cards) }), body: x.left > 0 ? t("{n} more in the queue.", { n: x.left }) : t("The queue is empty.") });
       case "joined":
@@ -153,7 +153,7 @@ export function createRunAll(shell: Shell) {
         const parts = t("{parts}, of {total} at once.", { parts: x.parts.map((p) => `${p.name} ${p.share}`).join(" · "), total: x.total });
         const rest =
           over.length > 0
-            ? t("{repos} starts no new card until it is down to its share; its agents at work finish what they do.", { repos: over.map((p) => p.name).join(", ") })
+            ? t("{repos} starts no new task until it is down to its share; its agents at work finish what they do.", { repos: over.map((p) => p.name).join(", ") })
             : t("A repository with nothing ready lends its share to the others.");
         return toast({ tone: "info", title: t("{n} repositories share the agents", { n: x.parts.length }), body: `${parts} ${rest}` }, 0);
       }
@@ -164,11 +164,11 @@ export function createRunAll(shell: Shell) {
           run: () => void Promise.resolve(isHere(path) ? undefined : switchTo(path)).then(() => setTab("reports")),
         };
         if (x.error) return say(path, { tone: "fail", title: t("The report was not updated"), body: x.error, action: openReport }, 0);
-        const round = plural(x.cards, "{n} card in this round.", "{n} cards in this round.");
+        const round = plural(x.cards, "{n} task in this round.", "{n} tasks in this round.");
         if (!x.into) return say(path, { tone: "done", title: t("Run all is done"), body: round }, 0);
-        const all = t("The delivery into {branch} has {cards}, {cost}. Add more cards to it with Run all, or deliver it from the Board.", {
+        const all = t("The delivery into {branch} has {cards}, {cost}. Add more tasks to it with Run all, or deliver it from Tasks.", {
           branch: x.into,
-          cards: plural(x.all, "{n} card", "{n} cards"),
+          cards: plural(x.all, "{n} task", "{n} tasks"),
           cost: money(x.cost_usd),
         });
         return say(path, { tone: "done", title: t("Run all is done"), body: `${round} ${all}`, action: openReport }, 0);
@@ -228,7 +228,7 @@ export function createRunAll(shell: Shell) {
   /** The analysis is over (and its questions answered or left for later): development is next. */
   function analysedIn(path: string) {
     setReading(path, null);
-    say(path, { tone: "done", title: t("Analysis done"), body: t("Every card has its notes and decisions. Start development on the Board when you are ready.") });
+    say(path, { tone: "done", title: t("Analysis done"), body: t("Every task has its notes and decisions. Start development in Tasks when you are ready.") });
   }
   function analysed() {
     const path = repo();

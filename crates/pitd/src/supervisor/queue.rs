@@ -26,7 +26,7 @@ impl Supervisor {
         let r = super::open_repo(&repo, &home)?;
         let c = cards::get(&r, card)?;
         if c.state != CardState::Review {
-            bail!("card #{card} is not in review (it is {})", c.state.as_str());
+            bail!("task #{card} is not in review (it is {})", c.state.as_str());
         }
         let last = self.latest_run(&r.root, card);
         match action {
@@ -45,11 +45,11 @@ impl Supervisor {
                 let text = message
                     .filter(|m| !m.trim().is_empty())
                     .context("say what to change")?;
-                let prev = last.context("this card has no run to continue")?;
+                let prev = last.context("this task has no run to continue")?;
                 let round = prev.round + 1;
                 let max = c.max_rounds(r.flow.verify.max_rounds);
                 if round > max {
-                    bail!("card #{card} already went through {max} rounds of changes; take it from here yourself or discard it");
+                    bail!("task #{card} already went through {max} rounds of changes; take it from here yourself or discard it");
                 }
                 let first = format!(
                     "A person reviewed your work and asks for changes:\n\n{}\n\nMake them, commit, and end with the handoff.",
@@ -69,7 +69,7 @@ impl Supervisor {
             }
             ReviewAction::Approve => {
                 // Approved work joins the merge queue; the card moves when its lane lands.
-                let branch = c.lane.clone().context("this card has no lane to ship")?;
+                let branch = c.lane.clone().context("this task has no branch to ship")?;
                 // Worked directly in its target: the work is already there.
                 if c.direct() {
                     let r = self.repo(&repo)?;
@@ -156,13 +156,13 @@ impl Supervisor {
         c: &cards::Card,
         related: &[pit_core::related::RelatedLane],
     ) -> Result<()> {
-        let lane = c.lane.clone().context("this card has no lane to ship")?;
+        let lane = c.lane.clone().context("this task has no branch to ship")?;
         // A card lands only in the lane its run was given, never in a stage (dev, main): those
         // get it when a person ships that lane.
         let here = self.repo(repo)?;
         match c.target.as_deref() {
-            None => bail!("card #{} has no target branch: it lands only in a lane, never in a stage; ship {lane} from Lanes", c.id),
-            Some(t) if here.flow.flow.is_trunk(t) => bail!("card #{} targets {t}, a stage: a card never lands there by itself; ship {lane} from Lanes", c.id),
+            None => bail!("task #{} has no target branch: it lands only in another branch, never in a stage; ship {lane} from Branches", c.id),
+            Some(t) if here.flow.flow.is_trunk(t) => bail!("task #{} targets {t}, a stage: a task never lands there by itself; ship {lane} from Branches", c.id),
             _ => {}
         }
         let mut seen: Vec<PathBuf> = Vec::new();
@@ -226,7 +226,7 @@ impl Supervisor {
         use pit_core::queue::{JobState, ShipJob};
         let r = self.repo(repo)?;
         if r.flow.flow.is_trunk(branch) {
-            bail!("{branch} is a trunk branch; only lanes ship");
+            bail!("{branch} is a trunk branch: it never ships itself");
         }
         // The target is decided now, against what is known locally; the worker fetches before merging.
         let target = match to {
@@ -354,7 +354,7 @@ impl Supervisor {
         tokio::task::spawn_blocking(move || {
             let gone = pit_core::delivery::drop_landed(&r, &lane, &into);
             if !gone.is_empty() {
-                let _ = cards::note(&r, card, "pitlane", &format!("{lane} is all in {into}, so it went, with its worktree, in {} (Lanes › Undo brings it back).", gone.join(", ")));
+                let _ = cards::note(&r, card, "pitlane", &format!("{lane} is all in {into}, so it went, with its worktree, in {} (Branches › Undo brings it back).", gone.join(", ")));
             }
         });
     }

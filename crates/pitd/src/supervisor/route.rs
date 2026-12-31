@@ -152,9 +152,9 @@ impl Supervisor {
             let c = routing.choice_of(e, &r.root, &home_dir(), &self.cfg.home)?;
             // You asked for it: only a limit already hit moves the card, not one that is near.
             match accounts::why_not(&c, &SwitchAt { five_hour: 100.0, seven_day: 100.0 }, &now) {
-                Some(why) => moved = format!(" The card asks for {}, but {why}.", c.label()),
-                None if c.kind.is_api_key() && !opts.allow_api_key => bail!("{NEEDS_API_KEY}{}: the card asks for it", c.label()),
-                None => return Ok((c.clone(), format!("{}: picked on the card", c.label()), exhausted)),
+                Some(why) => moved = format!(" The task asks for {}, but {why}.", c.label()),
+                None if c.kind.is_api_key() && !opts.allow_api_key => bail!("{NEEDS_API_KEY}{}: the task asks for it", c.label()),
+                None => return Ok((c.clone(), format!("{}: picked on the task", c.label()), exhausted)),
             }
         }
         match accounts::pick(&choices, &routing.route.run.switch_at, &now) {

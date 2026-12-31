@@ -154,7 +154,7 @@ export async function queueAll(lanes: Lane[], to: string) {
       toast({ tone: "fail", title: t("{branch} stayed out of line", { branch: l.branch }), body: msg(e) });
     }
   }
-  if (n) toast({ tone: "done", title: plural(n, "{n} lane is in line for {to}", "{n} lanes are in line for {to}", { to }), body: t("The queue ships them one at a time.") });
+  if (n) toast({ tone: "done", title: plural(n, "{n} branch is in line for {to}", "{n} branches are in line for {to}", { to }), body: t("The queue ships them one at a time.") });
   void loadQueue();
 }
 export async function dequeue(id: string) {

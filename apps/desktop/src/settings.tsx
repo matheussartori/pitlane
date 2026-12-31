@@ -5,7 +5,7 @@ import { EnginePicker } from "./engine";
 import type { Engine } from "./api";
 import { For, Match, Show, Switch, createResource, createSignal, onCleanup, type JSX } from "solid-js";
 import { getVersion } from "@tauri-apps/api/app";
-import { api, openExternal, vscode, type FlowFile, type RepoEntry, type TelegramPairing, type TelegramStatus } from "./api";
+import { api, openExternal, type FlowFile, type RepoEntry, type TelegramPairing, type TelegramStatus } from "./api";
 import { Icon } from "./icons";
 import { prefs, setPrefs } from "./prefs";
 import { TERMINAL_FACES, setTerminalFace, setTerminalFont, setTerminalRender, setTerminalSide, terminalPrefs } from "./terminals/model";
@@ -16,7 +16,7 @@ import { msg, tilde } from "./format";
 import { keyLabel, termKeyLabel } from "./platform";
 
 
-type Section = "general" | "repositories" | "agents" | "accounts" | "telegram" | "terminal" | "code" | "shortcuts" | "about";
+type Section = "general" | "repositories" | "agents" | "accounts" | "telegram" | "terminal" | "shortcuts" | "about";
 const SECTIONS: { id: Section; label: string; icon: string }[] = [
   { id: "general", label: "General", icon: "mark" },
   { id: "repositories", label: "Repositories", icon: "folder" },
@@ -24,7 +24,6 @@ const SECTIONS: { id: Section; label: string; icon: string }[] = [
   { id: "accounts", label: "Accounts", icon: "person" },
   { id: "telegram", label: "Telegram", icon: "inbox" },
   { id: "terminal", label: "Terminal", icon: "term" },
-  { id: "code", label: "Code", icon: "code" },
   { id: "shortcuts", label: "Shortcuts", icon: "search" },
   { id: "about", label: "About", icon: "verify" },
 ];
@@ -104,9 +103,9 @@ export function SettingsScreen(props: {
           <Match when={section() === "accounts"}>
             <h2 class="set-title">{t("Accounts")}</h2>
             <Group note="Claude Code, Codex and Antigravity each run through their own CLI, with the login you made there. Pitlane never reads or stores a token.">
-              <Row label="Usage and accounts" help="How much of each plan is left, your accounts and the order runs use them in.">
+              <Row label="Limits and accounts" help="How much of each plan is left, your accounts and the order runs use them in.">
                 <button type="button" class="btn" onClick={props.onAccounts} disabled={!props.repo}>
-                  {t("Open Usage")}
+                  {t("Open Limits & spend")}
                 </button>
               </Row>
             </Group>
@@ -116,9 +115,6 @@ export function SettingsScreen(props: {
           </Match>
           <Match when={section() === "terminal"}>
             <Terminal />
-          </Match>
-          <Match when={section() === "code"}>
-            <Code />
           </Match>
           <Match when={section() === "shortcuts"}>
             <Shortcuts />
@@ -278,7 +274,7 @@ function General() {
     <>
       <h2 class="set-title">{t("General")}</h2>
       <Group>
-        <Row label="Appearance" help="Light, dark, or as the system is. VS Code and the terminals follow.">
+        <Row label="Appearance" help="Light, dark, or as the system is. The terminals follow.">
           <Seg
             label="Appearance"
             value={prefs().theme}
@@ -292,7 +288,7 @@ function General() {
         </Row>
       </Group>
       <Group title="Run all">
-        <Row label="Agents at once" help="The most cards worked at the same time. Fewer work when the memory does not fit them all." for="r-agents">
+        <Row label="Agents at once" help="The most tasks worked at the same time. Fewer work when the memory does not fit them all." for="r-agents">
           <input
             id="r-agents"
             class="input"
@@ -349,8 +345,8 @@ function General() {
         <Row label="An agent asks for your approval" for="n-approvals">
           <Toggle id="n-approvals" label="An agent asks for your approval" on={prefs().notify_approvals} onChange={(v) => save({ notify_approvals: v })} />
         </Row>
-        <Row label="A lane’s run ends" help="Ready for review, or stopped." for="n-runs">
-          <Toggle id="n-runs" label="A lane’s run ends" on={prefs().notify_runs} onChange={(v) => save({ notify_runs: v })} />
+        <Row label="A branch’s run ends" help="Ready for review, or stopped." for="n-runs">
+          <Toggle id="n-runs" label="A branch’s run ends" on={prefs().notify_runs} onChange={(v) => save({ notify_runs: v })} />
         </Row>
         <Row label="A terminal needs you" help="A bell or a notification from the program, or a long run that went quiet." for="n-terms">
           <Toggle id="n-terms" label="A terminal needs you" on={prefs().notify_terminals} onChange={(v) => save({ notify_terminals: v })} />
@@ -446,7 +442,7 @@ function Agents(props: { repo: string | null; repoName: string }) {
           {(fl) => (
             <>
               <Group title="Runs">
-                <Row label="Who works the cards" help="For every card that picks nobody, and where a card goes on when the AI it picked hits its limit." for="f-engine">
+                <Row label="Who works the tasks" help="For every task that picks nobody, and where a task goes on when the AI it picked hits its limit." for="f-engine">
                   <EnginePicker id="f-engine" value={{ agent: fl().run.agent, model: fl().run.model || null, effort: fl().run.effort || null }} onChange={(e) => e && void setEngine(fl().run, e)} />
                 </Row>
                 <Row label="Turns at most" help="A run that reaches it stops and hands back." for="f-turns">
@@ -461,12 +457,12 @@ function Agents(props: { repo: string | null; repoName: string }) {
                 <Row label="Sandbox" help="Agents’ commands write only to the worktree, the repository and package caches, and cannot reach Pitlane or other local services. A command that needs more asks you first. Not under Run all." for="f-sandbox">
                   <Toggle id="f-sandbox" label="Sandbox" on={fl().run.sandbox} onChange={(v) => void set("run", "sandbox", v)} />
                 </Row>
-                <Row label="Branch prefix" help="For the branch a card gets when it has none: feat/ gives feat/41-avatar-limit." for="f-prefix">
+                <Row label="Branch prefix" help="For the branch a task gets when it has none: feat/ gives feat/41-avatar-limit." for="f-prefix">
                   <input id="f-prefix" class="input input-mono set-input" value={fl().run.branch_prefix} onChange={(e) => void set("run", "branch_prefix", e.currentTarget.value.trim())} />
                 </Row>
               </Group>
               <Group title="Checks after a run">
-                <Row label="Commands" help="Run in the lane’s worktree, one after another, before review. One per line." for="f-cmds">
+                <Row label="Commands" help="Run in the branch’s worktree, one after another, before review. One per line." for="f-cmds">
                   <textarea
                     id="f-cmds"
                     class="input input-mono set-area"
@@ -491,7 +487,7 @@ function Agents(props: { repo: string | null; repoName: string }) {
                 <Row label="Its model" for="f-jmodel">
                   <input id="f-jmodel" class="input input-mono set-input" placeholder={t("your Claude Code model")} value={fl().verify.judge_model ?? ""} disabled={!fl().verify.judge} onChange={(e) => void set("verify", "judge_model", e.currentTarget.value.trim())} />
                 </Row>
-                <Row label="Rounds of changes at most" help="After that, the card comes back to you." for="f-rounds">
+                <Row label="Rounds of changes at most" help="After that, the task comes back to you." for="f-rounds">
                   <input id="f-rounds" class="input input-mono set-input set-num" inputmode="numeric" value={fl().verify.max_rounds} onChange={(e) => void set("verify", "max_rounds", num(e.currentTarget.value, fl().verify.max_rounds))} />
                 </Row>
               </Group>
@@ -612,37 +608,6 @@ function Terminal() {
   );
 }
 
-function Code() {
-  const [home] = createResource(() => api.pitlaneHome().catch(() => ""));
-  const save = (patch: Parameters<typeof setPrefs>[0]) => void setPrefs(patch).catch((e) => toast({ tone: "fail", title: t("Not saved"), body: msg(e) }));
-  const openSettings = () => {
-    const h = home();
-    if (!h) return;
-    void vscode.open(`${h}/code-server/data/User/settings.json`).catch((e) => toast({ tone: "fail", title: t("Could not open it"), body: msg(e) }));
-    window.dispatchEvent(new CustomEvent("pitlane-show-code"));
-  };
-  return (
-    <>
-      <h2 class="set-title">{t("Code")}</h2>
-      <Group note="The Code tab is VS Code (code-server, open source), bundled with Pitlane. Its own settings and extensions are VS Code’s.">
-        <Row label="Load it in the background" help="When a repository opens, so the tab opens at once. Off: it loads when you open the tab." for="c-prewarm">
-          <Toggle id="c-prewarm" label="Load it in the background" on={prefs().code_prewarm} onChange={(v) => save({ code_prewarm: v })} />
-        </Row>
-        <Row label="VS Code’s settings" help="Its settings.json, opened in the Code tab.">
-          <button type="button" class="btn" onClick={openSettings} disabled={!home()}>
-            {t("Open settings.json")}
-          </button>
-        </Row>
-        <Row label="Extensions" help="From Open VSX, installed from VS Code’s Extensions view.">
-          <button type="button" class="btn btn-ghost" disabled={!home()} onClick={() => void api.reveal(`${home()}/code-server/extensions`)}>
-            {t("Show in Finder")}
-          </button>
-        </Row>
-      </Group>
-    </>
-  );
-}
-
 const KEYS: { area: string; keys: [string, string][] }[] = [
   {
     area: "Everywhere",
@@ -650,10 +615,10 @@ const KEYS: { area: string; keys: [string, string][] }[] = [
       ["⌘,", "Settings"],
       ["⌘T", "A terminal where you are"],
       ["⌘R", "Read the repository again"],
-      ["⌥1 … ⌥4", "Inbox, Board, Lanes, Ledger"],
+      ["⌥1 … ⌥4", "Questions, Tasks, Branches, Terminal"],
     ],
   },
-  { area: "Board and Lanes", keys: [["C", "New card"], ["N", "New lane"]] },
+  { area: "Tasks and Branches", keys: [["C", "New task"], ["N", "New branch"]] },
   {
     area: "Terminal",
     keys: [
@@ -666,7 +631,6 @@ const KEYS: { area: string; keys: [string, string][] }[] = [
       ["⌘1 … ⌘9", "Go to a tab"],
       ["⇧⌘U", "The tab that wants you"],
       ["⌘F / ⌘K", "Find / clear"],
-      ["⌘-click a path", "Open it in Code at its line"],
     ],
   },
 ];
@@ -703,7 +667,7 @@ function About() {
         <Row label="Pitlane">
           <span class="set-value">{version()}</span>
         </Row>
-        <Row label="Pitlane’s files" help="Settings, cards, runs, worktrees and VS Code’s data.">
+        <Row label="Pitlane’s files" help="Settings, tasks, runs and worktrees.">
           <span class="set-value set-mono">{tilde(home() ?? "")}</span>
           <button type="button" class="btn btn-ghost" disabled={!home()} onClick={() => void api.reveal(home()!)}>
             {t("Show in Finder")}

@@ -194,10 +194,10 @@ impl Supervisor {
 
     fn start_batch(self: &Arc<Self>, r: &pit_core::Repo, ids: Vec<u32>, into: Option<String>, direct: bool, instructions: String) -> Result<()> {
         if ids.is_empty() {
-            bail!("no card to work");
+            bail!("no task to work");
         }
         if self.batches().iter().any(|b| b.repo == r.root) {
-            bail!("Run all already works in {}: move cards to Queued and it takes them", r.name);
+            bail!("Run all already works in {}: move tasks to Queued and it takes them", r.name);
         }
         // Into the Queued column first: what the batch works is on the board, whoever watches it.
         let (all, _) = cards::list(r)?;
@@ -460,13 +460,13 @@ impl Supervisor {
                 CardState::Queued if c.open_questions() > 0 => None,
                 CardState::Queued => batch::held(c.id, &all, &[], &way).map(|h| format!("{h}.")),
                 CardState::Review if b.cards.contains(&c.id) => Some(format!("Its work did not land in {}. See the run and the notes above.", b.into.as_deref().unwrap_or("its branch"))),
-                CardState::Running | CardState::Verifying if b.cards.contains(&c.id) => Some("Its run ended without handing the card back.".into()),
+                CardState::Running | CardState::Verifying if b.cards.contains(&c.id) => Some("Its run ended without handing the task back.".into()),
                 _ => None,
             }
         };
         let stuck: Vec<(u32, String)> = all.iter().filter_map(|c| Some((c.id, why(c)?))).collect();
         for (c, why) in &stuck {
-            cards::note(&r, *c, "pitlane", &format!("Run all could not take this card further: {why} It waits for you in Blocked; the rest of the batch went on."))?;
+            cards::note(&r, *c, "pitlane", &format!("Run all could not take this task further: {why} It waits for you in Blocked; the rest of the batch went on."))?;
             cards::update(&r, *c, CardPatch { state: Some(CardState::Blocked), ..Default::default() })?;
         }
         if !stuck.is_empty() {

@@ -173,7 +173,7 @@ export function QuestionAbout(props: { q: OpenQuestion; card?: boolean }) {
       <Show when={props.card !== false && (props.q.card.body.trim() || notes().length)}>
         <details class="q-card">
           <summary>
-            {t("Read card #{id}", { id: props.q.card.id })}
+            {t("Read task #{id}", { id: props.q.card.id })}
             <Show when={(props.q.card.images ?? []).length}> · {plural((props.q.card.images ?? []).length, "{n} image", "{n} images")}</Show>
           </summary>
           <div class="q-card-body">

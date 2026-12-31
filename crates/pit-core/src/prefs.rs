@@ -19,8 +19,6 @@ pub struct Prefs {
     pub notify_approvals: bool,
     pub notify_runs: bool,
     pub notify_terminals: bool,
-    /// Load VS Code in the background when a repository opens.
-    pub code_prewarm: bool,
     /// Pitlane's own words: "system", "en" or "pt-BR".
     pub ui_language: String,
     /// What agents write in for you (questions, notes, replies): "system" or a language tag.
@@ -39,7 +37,6 @@ impl Default for Prefs {
             notify_approvals: true,
             notify_runs: true,
             notify_terminals: true,
-            code_prewarm: true,
             ui_language: "system".into(),
             agent_language: "system".into(),
             max_agents: 7,

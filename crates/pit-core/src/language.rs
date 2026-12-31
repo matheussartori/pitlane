@@ -16,7 +16,8 @@ pub fn rule(language: &str) -> String {
         "\n\n# Language\n\nWrite everything a person reads in {language}, even though these instructions and the \
 repository are in English: the short lines you write between tool calls while you work, replies, questions and their \
 options, notes, decisions, summaries, handoffs, findings, card titles and specs, and every text field of a structured \
-answer. Keep code, identifiers, file paths, commands, tool arguments and JSON keys as they are, and write commit \
+answer. The app calls a card a task and a lane a branch: use those two words with the person, in {language}, and keep \
+card and lane only in tool names and arguments. Keep code, identifiers, file paths, commands, tool arguments and JSON keys as they are, and write commit \
 messages and code comments the way the repository already does."
     )
 }

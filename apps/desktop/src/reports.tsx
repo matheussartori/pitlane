@@ -57,7 +57,7 @@ function IdeaRow(props: { r: Report; index: number; open: boolean; busy: boolean
           <Show when={props.busy} fallback={<Icon name="plus" small />}>
             <Spinner />
           </Show>
-          {t("Make a card")}
+          {t("Make a task")}
         </button>
         <button type="button" class="report-x" disabled={props.locked} title={t("Dismiss")} aria-label={t("Dismiss")} onClick={() => props.onDismiss()}>
           <Icon name="close" small />
@@ -182,7 +182,7 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
       props.onCardMade?.();
       toast({ tone: "done", title: t("#{id} is in the backlog", { id: c.id }), action: { label: t("Open"), run: () => props.onOpenCard(c.id) } });
     } catch (e) {
-      toast({ tone: "fail", title: t("The card was not made"), body: msg(e) });
+      toast({ tone: "fail", title: t("The task was not made"), body: msg(e) });
     } finally {
       setMaking(null);
     }
@@ -222,7 +222,7 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
     try {
       await api.deliveryReopen(r.repo, r.id);
       props.onChanged();
-      toast({ tone: "done", title: t("Delivery reopened"), body: t("Run all offers it again: new cards join it and its report.") });
+      toast({ tone: "done", title: t("Delivery reopened"), body: t("Run all offers it again: new tasks join it and its report.") });
     } catch (e) {
       toast({ tone: "fail", title: t("The delivery was not reopened"), body: msg(e) }, 0);
     }
@@ -251,7 +251,7 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
   };
   const [src] = createResource(current, (s) => shotSrc(s.run, s.file));
 
-  const done = (r: Report) => t("{done} of {n} cards done", { done: r.cards.filter(isDone).length, n: r.cards.length });
+  const done = (r: Report) => t("{done} of {n} tasks done", { done: r.cards.filter(isDone).length, n: r.cards.length });
 
   return (
     <div class="reports">
@@ -284,7 +284,7 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
                       <button type="button" class="reports-item" aria-current={r().id === x.id ? "true" : undefined} onClick={() => setPicked(x.id)}>
                         <span class="reports-item-title">{x.into ?? x.repo_name}</span>
                         <span class="reports-item-meta">
-                          {plural(x.cards.length, "{n} card", "{n} cards")} · {isOpen(x) ? t("in progress") : ago(props.now - x.ended_at * 1000)}
+                          {plural(x.cards.length, "{n} task", "{n} tasks")} · {isOpen(x) ? t("in progress") : ago(props.now - x.ended_at * 1000)}
                         </span>
                       </button>
                     )}
@@ -300,7 +300,7 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
                     </div>
                     <div class="report-actions">
                       <Show when={r().delivery && !isOpen(r())}>
-                        <button type="button" class="btn" title={t("New cards can join it again with Run all")} onClick={() => void reopen(r())}>
+                        <button type="button" class="btn" title={t("New tasks can join it again with Run all")} onClick={() => void reopen(r())}>
                           {t("Reopen")}
                         </button>
                       </Show>
@@ -331,7 +331,7 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
                           </>
                         }
                       >
-                        {state() === "failed" ? t("The summary could not be written.") : r().digest ? t("Cards changed since this summary.") : ""}
+                        {state() === "failed" ? t("The summary could not be written.") : r().digest ? t("Tasks changed since this summary.") : ""}
                         <button type="button" class="link-btn" onClick={() => digest(r())}>
                           {state() === "failed" ? t("Try again") : r().digest ? t("Write it again") : t("Write a summary")}
                         </button>
@@ -340,7 +340,7 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
                   </Show>
                   <Show when={isOpen(r()) && r().delivery?.shipped}>
                     <p class="report-shipped">
-                      <Icon name="done" small /> {t("{branch} is in {to} already.", { branch: r().into ?? "", to: r().delivery!.shipped! })} {t("Close it from the Board.")}
+                      <Icon name="done" small /> {t("{branch} is in {to} already.", { branch: r().into ?? "", to: r().delivery!.shipped! })} {t("Close it from Tasks.")}
                     </p>
                   </Show>
 
@@ -372,7 +372,7 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
                       </Show>
                       <Show when={settled().length > 0}>
                         <p class="report-meta">
-                          {t("Already cards:")}{" "}
+                          {t("Already tasks:")}{" "}
                           <For each={settled()}>
                             {(s) => (
                               <button type="button" class="link-btn report-made" title={s.title} onClick={() => props.onOpenCard(s.made!)}>
@@ -387,9 +387,9 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
 
                   <section class="report-sec">
                     <h3>
-                      {t("Cards")} <span class="report-count">{cards().length}</span>
+                      {t("Tasks")} <span class="report-count">{cards().length}</span>
                     </h3>
-                    <Show when={cards().length > 0} fallback={<p class="report-meta">{t("No card was recorded in this run.")}</p>}>
+                    <Show when={cards().length > 0} fallback={<p class="report-meta">{t("No task was recorded in this run.")}</p>}>
                       <ul class="report-list">
                         <For each={cardsShown()}>
                           {(c) => (

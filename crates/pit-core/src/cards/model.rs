@@ -269,8 +269,8 @@ pub fn move_rule(card: &Card, to: MoveTo, live: bool, reason: Option<&str>) -> R
     let backlog = if card.analyzed.is_none() && card.questions.is_empty() && card.state != Ready { Inbox } else { Ready };
     let moved = |p: CardPatch| Ok(Moved { patch: p, stop: false });
     match (card.state, to) {
-        (Verifying, _) => bail!("card #{id} is being checked; wait for its checks to end"),
-        (Running, MoveTo::Hold) => bail!("card #{id} is running; move it to the Backlog first, then hold it"),
+        (Verifying, _) => bail!("task #{id} is being checked; wait for its checks to end"),
+        (Running, MoveTo::Hold) => bail!("task #{id} is running; move it to the Backlog first, then hold it"),
         (Running, MoveTo::Backlog) => Ok(Moved { patch: patch(Ready), stop: live }),
         (Running, MoveTo::Queue) => Ok(Moved { patch: patch(Queued), stop: live }),
         (Inbox | Ready, MoveTo::Backlog) => moved(CardPatch { held: Some(None), ..Default::default() }),
@@ -279,28 +279,28 @@ pub fn move_rule(card: &Card, to: MoveTo, live: bool, reason: Option<&str>) -> R
         (Inbox | Ready, MoveTo::Hold) => moved(CardPatch { held: Some(Some(reason.unwrap_or_default().to_owned())), ..Default::default() }),
         (Queued, MoveTo::Hold) => moved(CardPatch { state: Some(backlog), held: Some(Some(reason.unwrap_or_default().to_owned())), ..Default::default() }),
         (Blocked, MoveTo::Hold) | (Review, MoveTo::Hold) | (Done | InDev, MoveTo::Hold) => {
-            bail!("only a Backlog card can be held; move card #{id} to the Backlog first")
+            bail!("only a Backlog task can be held; move task #{id} to the Backlog first")
         }
         (Blocked, MoveTo::Backlog) => moved(CardPatch { retries: Some(0), ..patch(Ready) }),
         (Blocked, MoveTo::Queue) => {
             if card.blocked.as_ref().is_some_and(|b| b.checking.is_some()) {
-                bail!("card #{id} is being read again; wait for it, or send it to the Backlog");
+                bail!("task #{id} is being read again; wait for it, or send it to the Backlog");
             }
             if card.open_questions() > 0 {
-                bail!("card #{id} has {} open question(s); answer them first", card.open_questions());
+                bail!("task #{id} has {} open question(s); answer them first", card.open_questions());
             }
             moved(CardPatch { retries: Some(0), ..patch(Queued) })
         }
         // The review's Discard: back to the Backlog with its lane, for the next run to go on in.
         (Review, MoveTo::Backlog) => moved(patch(Ready)),
-        (Review, MoveTo::Queue) => bail!("card #{id} waits for your review: approve it, ask for changes, or send it to the Backlog"),
+        (Review, MoveTo::Queue) => bail!("task #{id} waits for your review: approve it, ask for changes, or send it to the Backlog"),
         // Reopened: its work landed, so the next run starts a lane of its own.
         (Done | InDev, MoveTo::Backlog) => moved(CardPatch { lane: Some(None), paused: Some(None), ..patch(Ready) }),
-        (Done | InDev, MoveTo::Queue) => bail!("card #{id} already landed; move it to the Backlog to open it again"),
+        (Done | InDev, MoveTo::Queue) => bail!("task #{id} already landed; move it to the Backlog to open it again"),
         // Finished by hand. A running card stops in the Backlog first, so no run ends on a card
         // someone already closed; a reviewed one is approved, which lands its lane.
-        (Running, MoveTo::Done) => bail!("card #{id} is running; move it to the Backlog first, then mark it done"),
-        (Review, MoveTo::Done) => bail!("card #{id} waits for your review: approve it to land its lane, or send it to the Backlog"),
+        (Running, MoveTo::Done) => bail!("task #{id} is running; move it to the Backlog first, then mark it done"),
+        (Review, MoveTo::Done) => bail!("task #{id} waits for your review: approve it to land its branch, or send it to the Backlog"),
         (Done, MoveTo::Done) => moved(CardPatch::default()),
         (Inbox | Ready | Queued | Blocked | InDev, MoveTo::Done) => moved(CardPatch { paused: Some(None), ..patch(Done) }),
     }

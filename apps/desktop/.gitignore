@@ -2,6 +2,6 @@ node_modules/
 dist/
 src-tauri/gen/
 
-# code-server, fetched by scripts/code-server.mjs for the bundle
+# The Whisper model, fetched by scripts/whisper-model.mjs for the bundle
 src-tauri/resources/
 src-tauri/binaries/

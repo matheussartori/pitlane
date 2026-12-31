@@ -508,7 +508,7 @@ pub(super) fn read_only_args(mode: &str) -> Vec<String> {
 
 /// What Pitlane keeps in its home besides the worktrees (`wt`): never an agent's to write.
 const OURS: &[&str] = &[
-    "boards", "runs", "profiles", "index", "reports", "zsh", "code-server", "queue.json", "queue.paused", "routing.toml", "desktop.json", "performance.json", "presence.json",
+    "boards", "runs", "profiles", "index", "reports", "zsh", "queue.json", "queue.paused", "routing.toml", "desktop.json", "performance.json", "presence.json",
     "pitd.sock", "pitd.lock", "pitd.log", "trash.jsonl", ".trash.lock",
 ];
 

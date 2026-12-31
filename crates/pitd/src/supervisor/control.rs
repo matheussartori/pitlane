@@ -201,7 +201,7 @@ impl Supervisor {
                 said = true;
                 self.perf.set_waiting(id, true);
                 let text = if by_count {
-                    format!("Waiting for room: Performance lets {allowed} card(s) work at once right now. It starts as soon as one ends or there is room.")
+                    format!("Waiting for room: Memory & CPU lets {allowed} task(s) work at once right now. It starts as soon as one ends or there is room.")
                 } else {
                     "Waiting for memory: it starts as soon as what it usually takes fits in what is free.".to_owned()
                 };
@@ -407,9 +407,6 @@ impl Supervisor {
         // A proof, a worktree's setup or a ship's check still running.
         pit_core::procs::end_shells();
         self.perf.release_all();
-        // The app's code-server, when the app went without closing it (a crash, a force quit).
-        let home = self.cfg.home.clone();
-        let _ = tokio::task::spawn_blocking(move || pit_core::procs::end_code_server(&home)).await;
     }
 
     /// SIGINT ends the current turn cleanly; if the agent is still there after 10 s, SIGTERM.

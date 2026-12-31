@@ -21,9 +21,9 @@ pub fn answer_as(repo: &Repo, id: u32, question: u32, answer: &str, auto: bool) 
         .questions
         .iter_mut()
         .find(|q| q.id == question)
-        .with_context(|| format!("card #{id} has no question {question}"))?;
+        .with_context(|| format!("task #{id} has no question {question}"))?;
     if !q.is_open() {
-        bail!("question {question} on card #{id} is already answered");
+        bail!("question {question} on task #{id} is already answered");
     }
     let text = chosen(q, answer);
     let now_s = now_secs();
@@ -79,8 +79,8 @@ pub fn reanswer(repo: &Repo, id: u32, question: u32, answer: &str) -> Result<Ans
         .questions
         .iter_mut()
         .find(|q| q.id == question)
-        .with_context(|| format!("card #{id} has no question {question}"))?;
-    let Some(old) = q.answer.clone() else { bail!("question {question} on card #{id} is not answered yet") };
+        .with_context(|| format!("task #{id} has no question {question}"))?;
+    let Some(old) = q.answer.clone() else { bail!("question {question} on task #{id} is not answered yet") };
     let text = chosen(q, answer);
     let now_s = now_secs();
     let now = timestamp(now_s);

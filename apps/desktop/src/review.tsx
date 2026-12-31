@@ -100,7 +100,6 @@ function DiffView(props: {
   picked: Set<number>;
   onPick: (i: number, on: boolean) => void;
   viewedKey: string;
-  onOpen: (path: string) => void;
   /** Per-hunk decisions, only while the card waits on your review. */
   onDrop?: (file: string, header: string) => Promise<void>;
 }) {
@@ -150,9 +149,6 @@ function DiffView(props: {
                     {plural(count(), "{n} finding", "{n} findings")}
                   </span>
                 </Show>
-                <button type="button" class="link-btn diff-open" title={t("Open this file in Code")} onClick={() => props.onOpen(f.path)}>
-                  {t("Open")}
-                </button>
                 <label class="diff-viewed">
                   <input
                     type="checkbox"
@@ -215,7 +211,7 @@ function DiffView(props: {
                                 <button
                                   type="button"
                                   class="btn btn-ghost btn-danger"
-                                  title={t("Take this change out of the lane, as a commit")}
+                                  title={t("Take this change out of the branch, as a commit")}
                                   disabled={dropping() != null}
                                   aria-busy={dropping() === hunkKey(f.path, h.head)}
                                   onClick={async () => {
@@ -326,7 +322,6 @@ export function ReviewScreen(props: {
   onBack: () => void;
   onChanged: () => void;
   onOpenRun: (id: string) => void;
-  onOpenFile: (branch: string | null | undefined, path: string) => void;
   /** The card's runs, newest first: the screenshots come from the first that took any. */
   runIds: string[];
 }) {
@@ -411,10 +406,10 @@ export function ReviewScreen(props: {
     try {
       const r = await api.cardReview(props.repo, c.id, action, action === "changes" ? message() : undefined);
       if (action === "approve" && r.done)
-        toast({ tone: "done", title: t("#{id} is done", { id: c.id }), body: t("Its run had no target branch, so nothing was merged; {lane} waits in Lanes.", { lane: r.lane ?? c.lane ?? "" }) });
+        toast({ tone: "done", title: t("#{id} is done", { id: c.id }), body: t("Its run had no target branch, so nothing was merged; {lane} waits in Branches.", { lane: r.lane ?? c.lane ?? "" }) });
       else if (action === "approve")
-        toast({ tone: "done", title: t("#{id} is in line for {to}", { id: c.id, to: r.shipped_to ?? shipTo() ?? "" }), body: t("The merge queue ships it next; the card moves when it lands.") });
-      if (action === "discard") toast({ tone: "done", title: t("#{id} is ready again", { id: c.id }), body: t("Its lane stays as it is.") });
+        toast({ tone: "done", title: t("#{id} is in line for {to}", { id: c.id, to: r.shipped_to ?? shipTo() ?? "" }), body: t("The merge queue ships it next; the task moves when it lands.") });
+      if (action === "discard") toast({ tone: "done", title: t("#{id} is ready again", { id: c.id }), body: t("Its branch stays as it is.") });
       props.onChanged();
       if (action === "changes") {
         setLineNotes([]);
@@ -442,7 +437,7 @@ export function ReviewScreen(props: {
     const worst = findings().filter(weighty).length;
     if (roundsLeft() <= 0) return { act: "approve", why: t("All {n} rounds of changes are used: approve it as it is, or discard it.", { n: maxRounds() }) };
     if (props.run?.proofs_ok === false) return { act: "changes", why: t("A check fails: ask for changes, with what failed.") };
-    if (h()?.status === "partial" || h()?.status === "blocked") return { act: "changes", why: t("The agent stopped before the card was done: ask for changes, or approve what is there.") };
+    if (h()?.status === "partial" || h()?.status === "blocked") return { act: "changes", why: t("The agent stopped before the task was done: ask for changes, or approve what is there.") };
     if (worst > 0) return { act: "changes", why: plural(worst, "The judge found {n} thing that must be fixed: it is ticked below.", "The judge found {n} things that must be fixed: they are ticked below.") };
     if (findings().length > 0)
       return { act: "approve", why: t("The judge only found details ({counts}). Approving is fine; tick one to have the agent fix it.", { counts: findingCounts(findings()) }) };
@@ -483,9 +478,9 @@ export function ReviewScreen(props: {
       when={props.card}
       fallback={
         <div class="empty">
-          <div class="empty-title">{t("Card not found")}</div>
+          <div class="empty-title">{t("Task not found")}</div>
           <button type="button" class="btn" onClick={props.onBack}>
-            {t("Back to the board")}
+            {t("Back to the tasks")}
           </button>
         </div>
       }
@@ -493,7 +488,7 @@ export function ReviewScreen(props: {
       {(c) => (
         <div class="review-screen">
           <header class="screen-head">
-            <button type="button" class="btn btn-ghost btn-icon back" aria-label={t("Back to the board")} onClick={props.onBack}>
+            <button type="button" class="btn btn-ghost btn-icon back" aria-label={t("Back to the tasks")} onClick={props.onBack}>
               <Icon name="chev" small />
             </button>
             <h1 class="title">
@@ -505,7 +500,7 @@ export function ReviewScreen(props: {
                 type="button"
                 class="btn btn-ghost"
                 disabled={!!busy()}
-                title={t("Leaves the work in its lane and puts the card back in Ready")}
+                title={t("Leaves the work in its branch and puts the task back in Ready")}
                 onClick={() => void act("discard")}
               >
                 {t("Discard")}
@@ -535,7 +530,7 @@ export function ReviewScreen(props: {
                 <Show when={(h()?.status === "partial" || h()?.status === "blocked") && h()?.left?.length ? h()!.left! : null}>
                   {(left) => (
                     <div class="review-left">
-                      <p class="review-left-title">{h()?.status === "blocked" ? t("The agent is blocked. What the card still needs:") : t("Not finished. What the card still needs:")}</p>
+                      <p class="review-left-title">{h()?.status === "blocked" ? t("The agent is blocked. What the task still needs:") : t("Not finished. What the task still needs:")}</p>
                       <ul>
                         <For each={left()}>{(x) => <li class="selectable">{x}</li>}</For>
                       </ul>
@@ -573,14 +568,14 @@ export function ReviewScreen(props: {
                         {t("This round")}
                       </button>
                       <button type="button" aria-pressed={scope() === "card"} onClick={() => setScope("card")}>
-                        {t("Whole card")}
+                        {t("Whole task")}
                       </button>
                     </div>
                   </Show>
                 </div>
                 {/* A re-read keeps the diff on screen (and your scroll); only the first read shows the spinner. */}
                 <Show when={okLatest(diff) !== undefined || !diff.loading} fallback={<p class="loading-line"><Spinner /> {t("Reading the diff")}</p>}>
-                  <Show when={okLatest(diff)} fallback={<ErrorLine>{diff.error ? msg(diff.error) : t("No lane to compare.")}</ErrorLine>}>
+                  <Show when={okLatest(diff)} fallback={<ErrorLine>{diff.error ? msg(diff.error) : t("No branch to compare.")}</ErrorLine>}>
                     {(d) => (
                       <DiffView
                         diff={d()}
@@ -590,13 +585,12 @@ export function ReviewScreen(props: {
                         picked={picked()}
                         onPick={pick}
                         viewedKey={`${c().id}.${d().head.slice(0, 12)}`}
-                        onOpen={(p) => props.onOpenFile(c().lane, p)}
                         onDrop={
                           open()
                             ? async (file, header) => {
                                 try {
                                   await api.dropHunk(props.repo, c().lane!, d().base, d().head, file, header);
-                                  toast({ tone: "done", title: t("Dropped a change in {file}", { file }), body: t("Committed on the lane as review: drop a change.") });
+                                  toast({ tone: "done", title: t("Dropped a change in {file}", { file }), body: t("Committed on the branch as review: drop a change.") });
                                   await rereadDiff();
                                   props.onChanged();
                                 } catch (e) {
@@ -661,9 +655,9 @@ export function ReviewScreen(props: {
                                       <span class="finding-call selectable">
                                         {d()?.answer
                                           ? d()!.auto
-                                            ? t("Asked “{q}”: taken for you, “{a}”; you can change it on the card.", { q: q(), a: d()!.answer! })
+                                            ? t("Asked “{q}”: taken for you, “{a}”; you can change it on the task.", { q: q(), a: d()!.answer! })
                                             : t("Asked “{q}”: you chose “{a}”.", { q: q(), a: d()!.answer! })
-                                          : t("Asks you: “{q}” It waits on your answer, in the Inbox.", { q: q() })}
+                                          : t("Asks you: “{q}” It waits on your answer, in Questions.", { q: q() })}
                                       </span>
                                     );
                                   }}
@@ -693,7 +687,7 @@ export function ReviewScreen(props: {
                       class={advice().act === "approve" ? "btn btn-primary btn-lg" : "btn btn-lg"}
                       disabled={!!busy()}
                       aria-busy={busy() === "approve"}
-                      title={shipTo() ? t("Merges {lane} into {to}, the branch its run was given, and finishes the card", { lane: props.card?.lane ?? "", to: shipTo()! }) : t("Its run was given no target branch: the card is finished and its lane waits in Lanes. Nothing is merged into {stages}.", { stages: [...props.stages, props.production].join(t(" or ")) })}
+                      title={shipTo() ? t("Merges {lane} into {to}, the branch its run was given, and finishes the task", { lane: props.card?.lane ?? "", to: shipTo()! }) : t("Its run was given no target branch: the task is finished and its branch waits in Branches. Nothing is merged into {stages}.", { stages: [...props.stages, props.production].join(t(" or ")) })}
                       onClick={() => void act("approve")}
                     >
                       <Show when={busy() === "approve"} fallback={<Icon name="ship" small />}>

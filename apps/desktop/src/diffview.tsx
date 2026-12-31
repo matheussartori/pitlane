@@ -201,7 +201,6 @@ export function DiffViewer(props: {
   diffs: DiffFile[];
   truncated: boolean;
   start: string;
-  onOpenInCode: (path: string) => void;
   onClose: () => void;
 }) {
   let ref!: HTMLDialogElement;
@@ -286,10 +285,6 @@ export function DiffViewer(props: {
                 {t("Inline")}
               </button>
             </div>
-            <button type="button" class="btn" disabled={stat()?.status === "deleted"} onClick={() => props.onOpenInCode(path())}>
-              <Icon name="code" small />
-              {t("Open in Code")}
-            </button>
             <button type="button" class="btn btn-ghost btn-icon" aria-label={t("Close")} onClick={props.onClose}>
               <Icon name="close" small />
             </button>

@@ -478,7 +478,7 @@ export function AgentConsole(props: {
         <Show when={live() && !props.sub && background().length > 0}>
           <div class="cc-call cc-working">
             <Spinner />
-            <span>{plural(background().length, "{n} task running in the background", "{n} tasks running in the background")}</span>
+            <span>{plural(background().length, "{n} process running in the background", "{n} processes running in the background")}</span>
           </div>
           <For each={background()}>{(b) => <div class="cc-result ag-muted">⎿  {b.description || b.id}</div>}</For>
         </Show>

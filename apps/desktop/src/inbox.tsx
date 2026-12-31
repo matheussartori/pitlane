@@ -249,7 +249,7 @@ export function InboxView(props: {
       onInput={() => (moved = true)}
     >
       <header class="screen-head">
-        <h1 class="title">{t("Inbox")}</h1>
+        <h1 class="title">{t("Questions")}</h1>
         <Show when={asks().length > 0}>
           <p class="summary">
             <Show when={agentsWaiting() > 0}>
@@ -258,7 +258,7 @@ export function InboxView(props: {
             <Show when={questions().length > 0}>
               {t("{questions} on {cards}.", {
                 questions: plural(questions().length, "{n} question", "{n} questions"),
-                cards: plural(cardsAsking(), "{n} card", "{n} cards"),
+                cards: plural(cardsAsking(), "{n} task", "{n} tasks"),
               })}
             </Show>
           </p>
@@ -277,7 +277,7 @@ export function InboxView(props: {
         </Show>
       </header>
 
-      <Show when={props.cards} fallback={<div class="loading-line"><Spinner /> {t("Reading the cards")}</div>}>
+      <Show when={props.cards} fallback={<div class="loading-line"><Spinner /> {t("Reading the tasks")}</div>}>
         <Show when={trail().length > 0 && (current() || revisit())}>
           <nav class="ask-trail" aria-label={t("Answered just now")}>
             <span class="ask-trail-label">{t("Answered")}</span>
@@ -334,7 +334,7 @@ export function InboxView(props: {
                 fallback={
                   <Show when={a.kind === "approval" ? a.w : null} keyed>
                     {(w) => (
-                      <article class="ask" aria-label={t("Card {id}: {title}", { id: w.run.card, title: w.run.card_title })}>
+                      <article class="ask" aria-label={t("Task {id}: {title}", { id: w.run.card, title: w.run.card_title })}>
                         <div class="ask-from">
                           <button type="button" class="card-link" onClick={() => props.onOpenRun(w.run.id)} title={t("Open its run")}>
                             <span class="card-id">#{w.run.card}</span>
@@ -351,14 +351,14 @@ export function InboxView(props: {
                 {(q) => {
                   const decided = () => (q.card.questions ?? []).filter((x) => x.answer != null);
                   return (
-                    <article class="ask" aria-label={t("Card {id}: {title}", { id: q.card.id, title: q.card.title })}>
+                    <article class="ask" aria-label={t("Task {id}: {title}", { id: q.card.id, title: q.card.title })}>
                       <div class="ask-from">
-                        <button type="button" class="card-link" onClick={() => props.onOpenCard(q.card.id)} title={t("Open card #{id}", { id: q.card.id })}>
+                        <button type="button" class="card-link" onClick={() => props.onOpenCard(q.card.id)} title={t("Open task #{id}", { id: q.card.id })}>
                           <span class="card-id">#{q.card.id}</span>
                           <span class="card-link-title">{q.card.title}</span>
                         </button>
                         <Show when={q.of > 1}>
-                          <span class="caption">{t("question {n} of {total} on this card", { n: q.index, total: q.of })}</span>
+                          <span class="caption">{t("question {n} of {total} on this task", { n: q.index, total: q.of })}</span>
                         </Show>
                       </div>
                       <LiveMark q={q} />
@@ -368,7 +368,7 @@ export function InboxView(props: {
                       <QuestionTalk repo={props.repo} card={q.card} q={q.id} talk={q.talk} onChanged={props.onChanged} />
                       <Show when={decided().length > 0}>
                         <details class="ask-decided">
-                          <summary>{plural(decided().length, "{n} decision on this card so far", "{n} decisions on this card so far")}</summary>
+                          <summary>{plural(decided().length, "{n} decision on this task so far", "{n} decisions on this task so far")}</summary>
                           <dl class="decided">
                             <For each={decided()}>{(d) => <DecisionItem repo={props.repo} card={q.card} q={d} onChanged={props.onChanged} />}</For>
                           </dl>
@@ -410,9 +410,9 @@ export function InboxView(props: {
         >
           {(r) => (
             <>
-              <article class="ask" data-revisit="" aria-label={t("Card {id}: {title}", { id: r.card.id, title: r.card.title })}>
+              <article class="ask" data-revisit="" aria-label={t("Task {id}: {title}", { id: r.card.id, title: r.card.title })}>
                 <div class="ask-from">
-                  <button type="button" class="card-link" onClick={() => props.onOpenCard(r.card.id)} title={t("Open card #{id}", { id: r.card.id })}>
+                  <button type="button" class="card-link" onClick={() => props.onOpenCard(r.card.id)} title={t("Open task #{id}", { id: r.card.id })}>
                     <span class="card-id">#{r.card.id}</span>
                     <span class="card-link-title">{r.card.title}</span>
                   </button>
@@ -487,7 +487,7 @@ function InboxClear(props: {
             {working().length || queued()
               ? t("{working}, {queued}. When an agent needs a decision it shows here, one at a time.", {
                   working: plural(working().length, "{n} agent working", "{n} agents working"),
-                  queued: plural(queued(), "{n} card queued", "{n} cards queued"),
+                  queued: plural(queued(), "{n} task queued", "{n} tasks queued"),
                 })
               : t("No agent is working. When one needs a decision it shows here, one at a time.")}
           </p>
@@ -497,7 +497,7 @@ function InboxClear(props: {
       <Show when={mcp() === false}>
         <section class="clear-section">
           <h3 class="inbox-section-title">{t("Connect Claude Code")}</h3>
-          <p class="caption">{t("So Claude Code can make cards and ask here from any terminal:")}</p>
+          <p class="caption">{t("So Claude Code can make tasks and ask here from any terminal:")}</p>
           <div class="install">
             <code class="selectable">{MCP_INSTALL}</code>
             <button
@@ -505,7 +505,7 @@ function InboxClear(props: {
               class="btn"
               onClick={() => {
                 void navigator.clipboard.writeText(MCP_INSTALL);
-                toast({ tone: "done", title: t("Copied"), body: t("Run it in a terminal, then ask Claude Code to plan a card.") });
+                toast({ tone: "done", title: t("Copied"), body: t("Run it in a terminal, then ask Claude Code to plan a task.") });
               }}
             >
               <Icon name="copy" small />
@@ -538,7 +538,7 @@ function InboxClear(props: {
       <Show when={props.settled.length > 0}>
         <section class="clear-section" aria-label={t("Decided, not started")}>
           <h3 class="inbox-section-title">{t("Decided, not started")}</h3>
-          <p class="caption">{t("Until a card starts, any decision can change: choose again, or talk it over with Claude.")}</p>
+          <p class="caption">{t("Until a task starts, any decision can change: choose again, or talk it over with Claude.")}</p>
           <For each={props.settled}>
             {(c) => (
               <details class="clear-settled">

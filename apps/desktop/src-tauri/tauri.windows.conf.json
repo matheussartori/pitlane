@@ -17,10 +17,6 @@
     "targets": [
       "nsis"
     ],
-    "resources": {
-      "resources/code-server.tar.gz": null,
-      "resources/code-server.version": null
-    },
     "windows": {
       "nsis": {
         "installMode": "currentUser"

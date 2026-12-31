@@ -22,7 +22,7 @@ impl Supervisor {
         }
         let m = self.get(run)?;
         if m.kind != SessionKind::Run {
-            bail!("only a card's run is asked on the side");
+            bail!("only a task's run is asked on the side");
         }
         if m.engine() != pit_core::engine::Agent::Claude {
             bail!("{} has no copy of a conversation to ask on the side: write to the run itself, it answers after its current step", m.engine().name());

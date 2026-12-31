@@ -306,7 +306,7 @@ export function whole(g: AgentGroup): { m: RunMeta; look: Look; says: string } {
 function doing(m: RunMeta): string {
   if (conclusionOf(m)) return t("Delivering");
   if (m.state === "verifying" || m.kind === "judge") return t("Checking the work");
-  if (m.kind === "analysis") return t("Reading the card");
+  if (m.kind === "analysis") return t("Reading the task");
   if (m.kind === "assist") return t("Answering you");
   if (m.kind === "aside") return t("Answering on the side");
   if (m.pid == null) return t("Getting ready");
@@ -326,7 +326,7 @@ export const STEP: Record<StepWhat, string> = {
   gate: "What must pass",
   resolve: "Resolve conflicts",
   ship: "Ship",
-  lane: "Merge into lane",
+  lane: "Merge into branch",
   closing: "When it is all done",
   clean: "Clean up",
   sync: "Sync the stages",

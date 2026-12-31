@@ -251,7 +251,7 @@ impl Supervisor {
                         bail!("{t} cannot go into itself");
                     }
                 }
-                _ => bail!("there is no lane to take into {}", to.join(", ")),
+                _ => bail!("there is no branch to take into {}", to.join(", ")),
             }
         }
         let mut merged: Vec<String> = Vec::new();
@@ -275,7 +275,7 @@ impl Supervisor {
                 }
                 let st = steps.begin("merge", &label, &t, None);
                 if self.lane_at_work(&r.root, b) {
-                    steps.end(&st, "fail", "a card is being worked in it");
+                    steps.end(&st, "fail", "a task is being worked in it");
                     left.push(label);
                     continue;
                 }
@@ -337,7 +337,7 @@ impl Supervisor {
         if !merge.is_empty() {
             let Some(t) = into.clone() else { bail!("there is no branch to merge into") };
             if r.flow.flow.is_trunk(&t) {
-                bail!("{t} is a stage: it gets the work when you ship the lane from Lanes");
+                bail!("{t} is a stage: it gets the work when you ship the branch from Branches");
             }
             self.hold_line(steps, &r.root, &t, &merge).await?;
             for b in &merge {
@@ -347,7 +347,7 @@ impl Supervisor {
                 }
                 let st = steps.begin("merge", b, &t, None);
                 if self.lane_at_work(&r.root, b) {
-                    steps.end(&st, "fail", "a card is being worked in it");
+                    steps.end(&st, "fail", "a task is being worked in it");
                     left.push(b.clone());
                     continue;
                 }
@@ -574,7 +574,7 @@ impl Supervisor {
             return serde_json::json!({ "to": lane, "ok": true });
         }
         if self.lane_at_work(&r.root, lane) {
-            return fail(format!("a card is being worked in {lane}"));
+            return fail(format!("a task is being worked in {lane}"));
         }
         if let Err(e) = self.hold_line(steps, &r.root, lane, &[branch.to_owned()]).await {
             return fail(format!("{e:#}"));
@@ -775,7 +775,7 @@ impl Supervisor {
             serde_json::json!({ "to": stage, "ok": false, "error": e })
         };
         if pit_core::queue::paused(&self.cfg.home) {
-            return fail("fail", "the merge queue is paused: resume it in Lanes, then conclude again".into());
+            return fail("fail", "the merge queue is paused: resume it in Branches, then conclude again".into());
         }
         let job = match self.enqueue(root, branch, Some(stage)) {
             Ok(j) => j,
@@ -801,7 +801,7 @@ impl Supervisor {
                     return if out.is_empty() {
                         fail("stopped", format!("taken out of the merge queue before it went into {stage}"))
                     } else {
-                        fail("stopped", format!("the merge queue finishes taking {branch} into {stage} in {}: see Lanes", out.join(", ")))
+                        fail("stopped", format!("the merge queue finishes taking {branch} into {stage} in {}: see Branches", out.join(", ")))
                     };
                 }
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -833,7 +833,7 @@ impl Supervisor {
             steps.end(&st, "ok", format!("{}{repos}", sha.as_deref().map(|s| s.chars().take(9).collect::<String>()).unwrap_or_default()));
             return serde_json::json!({ "to": stage, "ok": true, "merge_sha": sha });
         }
-        fail("fail", format!("{branch} is still shipping to {stage}: see Lanes"))
+        fail("fail", format!("{branch} is still shipping to {stage}: see Branches"))
     }
 
     /// Before concluding merges into `target` by hand, the queue leaves it alone: the jobs of

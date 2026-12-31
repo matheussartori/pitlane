@@ -91,7 +91,7 @@ function BoardAsk(props: { repo: string }) {
       requestAnimationFrame(fit);
       // The session appears in the dock as soon as the daemon starts it.
       for (const ms of [800, 2500, 6000]) setTimeout(() => void refreshAgents(), ms);
-      toast({ tone: "info", title: t("Claude is on it"), body: t("New cards show up here as it writes them. Follow it in Terminal.") });
+      toast({ tone: "info", title: t("Claude is on it"), body: t("New tasks show up here as it writes them. Follow it in Terminal.") });
     } catch (e) {
       toast({ tone: "fail", title: t("Claude did not get it"), body: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -105,8 +105,8 @@ function BoardAsk(props: { repo: string }) {
         ref={field}
         class="board-ask-field"
         rows="1"
-        aria-label={t("Ask Claude to write or change cards")}
-        placeholder={t("Ask Claude to write cards: paste a list or say what you need")}
+        aria-label={t("Ask Claude to write or change tasks")}
+        placeholder={t("Ask Claude to write tasks: paste a list or say what you need")}
         value={text()}
         onInput={(e) => ((recall = null), setText(e.currentTarget.value), fit())}
         onKeyDown={(e) => {
@@ -146,19 +146,19 @@ async function deleteCards(repo: string, cards: Card[], onChanged: () => void) {
     }
   }
   onChanged();
-  if (failed !== undefined) toast({ tone: "fail", title: t("Could not delete {n} cards", { n: cards.length - gone.length }), body: failed instanceof Error ? failed.message : String(failed) });
+  if (failed !== undefined) toast({ tone: "fail", title: t("Could not delete {n} tasks", { n: cards.length - gone.length }), body: failed instanceof Error ? failed.message : String(failed) });
   if (gone.length === 0) return;
   toast(
     {
       tone: "done",
-      title: plural(gone.length, "Cleared {n} landed card", "Cleared {n} landed cards"),
+      title: plural(gone.length, "Cleared {n} landed task", "Cleared {n} landed tasks"),
       action: {
         label: t("Undo"),
         run: () =>
           void Promise.allSettled(gone.map((c) => api.cardRestore(repo, c.id))).then((rs) => {
             onChanged();
             const bad = rs.filter((r) => r.status === "rejected").length;
-            if (bad > 0) toast({ tone: "fail", title: t("Could not restore {n} cards", { n: bad }) });
+            if (bad > 0) toast({ tone: "fail", title: t("Could not restore {n} tasks", { n: bad }) });
           }),
       },
     },
@@ -273,10 +273,10 @@ export function BoardView(props: {
     setPausing(false);
     void refreshAgents();
     props.onChanged();
-    if (failed > 0) return toast({ tone: "fail", title: plural(failed, "{n} card did not pause", "{n} cards did not pause") });
+    if (failed > 0) return toast({ tone: "fail", title: plural(failed, "{n} task did not pause", "{n} tasks did not pause") });
     toast({
       tone: "info",
-      title: plural(runs.length, "Pausing {n} card", "Pausing {n} cards"),
+      title: plural(runs.length, "Pausing {n} task", "Pausing {n} tasks"),
       body: t("Each ends its current step and goes back to wait; its Run picks up the same session."),
     });
   }
@@ -536,17 +536,17 @@ export function BoardView(props: {
   const runTitle = () =>
     props.phase === "working"
       ? props.queued.length > 0
-        ? t("Stops starting queued cards; runs already going keep going, and Queued keeps its cards for the next Start")
-        : t("Close the batch now: the cards still in review stay there")
+        ? t("Stops starting queued tasks; runs already going keep going, and Queued keeps its tasks for the next Start")
+        : t("Close the batch now: the tasks still in review stay there")
       : fila().length > 0
         ? filaUnread().length > 0
-          ? t("Claude reads the queued cards it never read: what it needs to know, notes, and which cards must land first")
+          ? t("Claude reads the queued tasks it never read: what it needs to know, notes, and which tasks must land first")
           : t("Choose where the work lands and what happens at the end, then the agents work Queued")
-        : t("Moves the analysed Backlog to Queued, then the agents work it. Cards not analysed or on hold stay in the Backlog")
+        : t("Moves the analysed Backlog to Queued, then the agents work it. Tasks not analysed or on hold stay in the Backlog")
 
   return (
     <div class="board-screen">
-      <h1 class="visually-hidden">{t("Board")}</h1>
+      <h1 class="visually-hidden">{t("Tasks")}</h1>
       {props.deliveries}
 
       <For each={props.problems}>{(p) => <ErrorLine>{p}</ErrorLine>}</For>
@@ -561,14 +561,14 @@ export function BoardView(props: {
         )}
       </Show>
 
-      <Show when={props.cards} fallback={<div class="loading-line"><Spinner /> {t("Reading the cards")}</div>}>
+      <Show when={props.cards} fallback={<div class="loading-line"><Spinner /> {t("Reading the tasks")}</div>}>
         <Show
           when={props.cards!.length > 0}
           fallback={
             <div class="empty">
-              <div class="empty-title">{t("No cards yet")}</div>
+              <div class="empty-title">{t("No tasks yet")}</div>
               <p class="empty-body">
-                {t("Cards live outside the repository, so every branch and worktree sees the same board. Add one with New card, or let Claude Code add them through MCP.")}
+                {t("Tasks live outside the repository, so every branch and worktree sees the same list. Add one with New task, or let Claude Code add them through MCP.")}
               </p>
             </div>
           }
@@ -590,7 +590,7 @@ export function BoardView(props: {
                         title={
                           analyseBusy()
                             ? t("Stops the analysis; nothing starts")
-                            : t("Claude reads each card not analysed yet: what it needs to know (asked one at a time), notes, and which cards must land first or share an engine. Nothing starts")
+                            : t("Claude reads each task not analysed yet: what it needs to know (asked one at a time), notes, and which tasks must land first or share an engine. Nothing starts")
                         }
                         onClick={analyseAction}
                       >
@@ -601,7 +601,7 @@ export function BoardView(props: {
                       </button>
                     </Show>
                     <Show when={col === "queued" && props.joining.length > 0}>
-                      <span class="col-action col-note" title={t("Claude reads the cards moved to Queued during the run; once their questions are answered the batch takes them")}>
+                      <span class="col-action col-note" title={t("Claude reads the tasks moved to Queued during the run; once their questions are answered the batch takes them")}>
                         <Spinner />
                         <span class="col-action-label">{t("Analysing {n}", { n: props.joining.length })}</span>
                       </span>
@@ -640,7 +640,7 @@ export function BoardView(props: {
                         type="button"
                         class="btn btn-ghost btn-icon col-action col-forget"
                         aria-label={t("Forget the analysis")}
-                        title={plural(remembered().length, "Forget what Claude learned on {n} backlog card, to analyse again", "Forget what Claude learned on {n} backlog cards, to analyse again")}
+                        title={plural(remembered().length, "Forget what Claude learned on {n} backlog task, to analyse again", "Forget what Claude learned on {n} backlog tasks, to analyse again")}
                         onClick={() => setForgetting(remembered().map((c) => c.id))}
                       >
                         <Icon name="undo" small />
@@ -652,7 +652,7 @@ export function BoardView(props: {
                         class="btn btn-ghost col-action"
                         aria-busy={pausing()}
                         disabled={pausing()}
-                        title={t("Pause every card working here, as closing the app does: each ends its step and keeps its session, and its Run picks it up again")}
+                        title={t("Pause every task working here, as closing the app does: each ends its step and keeps its session, and its Run picks it up again")}
                         onClick={() => void pauseAll()}
                       >
                         <Show when={pausing()} fallback={<Icon name="pause" small />}>
@@ -666,7 +666,7 @@ export function BoardView(props: {
                         type="button"
                         class="btn btn-ghost btn-icon col-action col-forget"
                         aria-label={t("Clear all")}
-                        title={t("Delete every card in Landed (you can undo)")}
+                        title={t("Delete every task in Landed (you can undo)")}
                         onClick={() => void deleteCards(props.repo!, byColumn(col).map((x) => x.card).filter((c) => !liveRun(c.id)), props.onChanged)}
                       >
                         <Icon name="trash" small />
@@ -687,7 +687,7 @@ export function BoardView(props: {
                           data-gap={gapMark(col, card.id)}
                           tabindex="0"
                           role="button"
-                          aria-label={t("Card {id}: {title}. Alt and the arrow keys move it, left and right to another column; Command Backspace deletes it.", { id: card.id, title: card.title })}
+                          aria-label={t("Task {id}: {title}. Alt and the arrow keys move it, left and right to another column; Command Backspace deletes it.", { id: card.id, title: card.title })}
                           onPointerDown={(e) => onPointerDown(e, col, card.id)}
                           onClick={() => !dragged && props.onOpen(card.id)}
                           onKeyDown={(e) => {
@@ -742,7 +742,7 @@ export function BoardView(props: {
                               )}
                             </Show>
                             <Show when={p.column === "backlog" || p.column === "queued"}>
-                              <Show when={!liveRun(card.id) && guess(card)}>{(g) => <span class="card-engine" title={t("What cards of this size usually take in this project")}>{g()}</span>}</Show>
+                              <Show when={!liveRun(card.id) && guess(card)}>{(g) => <span class="card-engine" title={t("What tasks of this size usually take in this project")}>{g()}</span>}</Show>
                               <Show
                                 when={!card.analyzed && !liveRun(card.id) && props.repo}
                               >
@@ -752,7 +752,7 @@ export function BoardView(props: {
                                     <button
                                       type="button"
                                       class="card-analysis card-analyse"
-                                      title={t("Claude reads this card: what it needs to know (asked one at a time), notes, and which cards must land first. Nothing starts")}
+                                      title={t("Claude reads this task: what it needs to know (asked one at a time), notes, and which tasks must land first. Nothing starts")}
                                       onPointerDown={(e) => e.stopPropagation()}
                                       onKeyDown={(e) => e.stopPropagation()}
                                       onClick={(e) => {
@@ -773,7 +773,7 @@ export function BoardView(props: {
                                     class="card-analysis card-analyse"
                                     data-busy=""
                                     disabled={!reading().includes(card.id)}
-                                    title={reading().includes(card.id) ? t("Claude is reading this card. Click to stop") : t("Claude reads it to join the batch")}
+                                    title={reading().includes(card.id) ? t("Claude is reading this task. Click to stop") : t("Claude reads it to join the batch")}
                                     onPointerDown={(e) => e.stopPropagation()}
                                     onKeyDown={(e) => e.stopPropagation()}
                                     onClick={(e) => {
@@ -855,9 +855,9 @@ export function BoardView(props: {
             {plural(agentsWorking(), "{n} agent working", "{n} agents working")}
           </button>
         </Show>
-        <button type="button" class="btn" data-tip={`${t("New card")} · C`} onClick={props.onNew}>
+        <button type="button" class="btn" data-tip={`${t("New task")} · C`} onClick={props.onNew}>
           <Icon name="plus" small />
-          {t("New card")}
+          {t("New task")}
         </button>
       </div>
     </div>
@@ -896,7 +896,7 @@ export function NewCardSheet(props: { repo: string; onDone: (id: number) => void
 
   return (
     <Sheet
-      title={t("New card")}
+      title={t("New task")}
       onClose={props.onClose}
       dirty={() => !!title().trim() || !!body().trim()}
       foot={
@@ -908,7 +908,7 @@ export function NewCardSheet(props: { repo: string; onDone: (id: number) => void
             <Show when={busy()} fallback={<Icon name="plus" small />}>
               <Spinner />
             </Show>
-            {t("Create card")}
+            {t("Create task")}
           </button>
         </>
       }
@@ -966,7 +966,7 @@ export function NewCardSheet(props: { repo: string; onDone: (id: number) => void
             value={body()}
             onInput={(e) => setBody(e.currentTarget.value)}
           />
-          <span class="field-help">{t("Claude (Sonnet) turns your title and spec into the card's title and a short summary for the board, in a few seconds. Saved to this repository's board in ~/.pitlane.")}</span>
+          <span class="field-help">{t("Claude (Sonnet) turns your title and spec into the task's title and a short summary for its tile, in a few seconds. Saved to this repository's tasks in ~/.pitlane.")}</span>
         </div>
         <div class="field">
           <div class="field-head">

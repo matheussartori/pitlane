@@ -252,11 +252,11 @@ impl Telegram {
         let l = self.lang();
         let commands = json!([
             { "command": "status", "description": l.t("What runs and what waits on you", "O que está rodando e o que espera você") },
-            { "command": "inbox", "description": l.t("Questions and permissions waiting on you", "Perguntas e permissões esperando você") },
-            { "command": "cards", "description": l.t("The board, by column", "O board, por coluna") },
+            { "command": "questions", "description": l.t("Questions and permissions waiting on you", "Perguntas e permissões esperando você") },
+            { "command": "tasks", "description": l.t("Your tasks, by column", "Suas tarefas, por coluna") },
             { "command": "runs", "description": l.t("Live runs: stop, message", "Runs ativas: parar, mandar mensagem") },
             { "command": "runall", "description": l.t("Work the queue, or see how it goes", "Trabalhar a fila, ou ver como vai") },
-            { "command": "new", "description": l.t("A new card", "Um card novo") },
+            { "command": "new", "description": l.t("A new task", "Uma tarefa nova") },
             { "command": "presence", "description": l.t("Here or Away: whether runs ask you", "Here ou Away: se as runs te perguntam") },
         ]);
         // Best effort: a bot without its menu or topics still works.
@@ -265,7 +265,7 @@ impl Telegram {
             .call("setMySettings", &json!({ "can_join_groups": false, "has_topics_enabled": true, "allows_users_to_create_topics": false, "has_topic_sidebar": true }))
             .await;
         let _ = api
-            .call("setMyShortDescription", &json!({ "short_description": l.t("Your Pitlane on your phone: answer runs, approve, start cards.", "Seu Pitlane no celular: responda runs, aprove, inicie cards.") }))
+            .call("setMyShortDescription", &json!({ "short_description": l.t("Your Pitlane on your phone: answer runs, approve, start tasks.", "Seu Pitlane no celular: responda runs, aprove, inicie tarefas.") }))
             .await;
         Ok(bot)
     }
@@ -384,8 +384,8 @@ impl Telegram {
             "✅ <b>{}</b>\n\n{}",
             l.t("Paired with your Pitlane.", "Pareado com o seu Pitlane."),
             l.t(
-                "From now on, what a run asks you, the permissions it waits on and how each one ends arrive here, one topic per repository. /status shows what runs; /new adds a card. Nothing reaches this chat while the bot is off.",
-                "A partir de agora, o que uma run te perguntar, as permissões que ela esperar e como cada uma terminar chegam aqui, um tópico por repositório. /status mostra o que está rodando; /new cria um card. Nada chega aqui com o bot desligado."
+                "From now on, what a run asks you, the permissions it waits on and how each one ends arrive here, one topic per repository. /status shows what runs; /new adds a task. Nothing reaches this chat while the bot is off.",
+                "A partir de agora, o que uma run te perguntar, as permissões que ela esperar e como cada uma terminar chegam aqui, um tópico por repositório. /status mostra o que está rodando; /new cria uma tarefa. Nada chega aqui com o bot desligado."
             )
         );
         send_raw(api, To { chat, thread: None }, &t, None, false).await.map_err(|e| anyhow::anyhow!("{e}"))?;

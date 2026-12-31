@@ -66,7 +66,7 @@ export function PerformanceView(props: { onOpen: (id: string) => void }) {
       await api.perfSet(patch);
       await load(true);
     } catch (e) {
-      toast({ tone: "fail", title: t("Performance did not change"), body: msg(e) });
+      toast({ tone: "fail", title: t("Memory & CPU did not change"), body: msg(e) });
     }
   };
   const hold = async (a: PerfAgent, on: boolean) => {
@@ -91,7 +91,7 @@ export function PerformanceView(props: { onOpen: (id: string) => void }) {
     const s = snap();
     if (!s) return "";
     const mode = s.mode === "full" ? tx("Full", "perf") : tx("Light", "perf");
-    const parts = [t("{mode}: {n} at once.", { mode, n: plural(s.allowed, "{n} card", "{n} cards") })];
+    const parts = [t("{mode}: {n} at once.", { mode, n: plural(s.allowed, "{n} task", "{n} tasks") })];
     if (cards().length === 0) parts.push(t("No agent is working."));
     else parts.push(t("{working} working, {paused} paused, {waiting} waiting.", { working: String(working()), paused: String(paused()), waiting: String(waiting()) }));
     for (const p of ["cpu", "gpu", "battery"] as Part[]) {
@@ -106,7 +106,7 @@ export function PerformanceView(props: { onOpen: (id: string) => void }) {
   return (
     <div class="perf">
       <header class="screen-head perf-head">
-        <h1 class="title">{t("Performance")}</h1>
+        <h1 class="title">{t("Memory & CPU")}</h1>
         <Show when={snap()}>
           <p class="summary">{summary()}</p>
         </Show>
@@ -114,7 +114,7 @@ export function PerformanceView(props: { onOpen: (id: string) => void }) {
 
       <Show when={error() && !snap()}>
         <div class="empty">
-          <div class="empty-title">{t("Performance is not reachable")}</div>
+          <div class="empty-title">{t("Memory & CPU is not reachable")}</div>
           <p class="empty-body">{t("The Pitlane daemon did not answer: {why}. It starts with the app; reopen Pitlane if this stays.", { why: error()! })}</p>
         </div>
       </Show>
@@ -246,8 +246,8 @@ function ModeCard(props: { snap: PerfSnapshot; onSet: (p: Parameters<typeof api.
           facts: (
             <>
               <li class="perf-inline">
-                <NumInput lead value={Math.min(c().light_agents, max())} min={1} max={max()} label="Cards at once in Light" fallback={1} onSet={(n) => props.onSet({ light_agents: n })} />
-                {t("cards at once")}
+                <NumInput lead value={Math.min(c().light_agents, max())} min={1} max={max()} label="Tasks at once in Light" fallback={1} onSet={(n) => props.onSet({ light_agents: n })} />
+                {t("tasks at once")}
               </li>
               <li>
                 <label class="perf-inline perf-switch">
@@ -264,7 +264,7 @@ function ModeCard(props: { snap: PerfSnapshot; onSet: (p: Parameters<typeof api.
           label: tx("Full", "perf"),
           facts: (
             <>
-              <li><span class="perf-fig">{max()}</span> {t("cards at once")}</li>
+              <li><span class="perf-fig">{max()}</span> {t("tasks at once")}</li>
               <li>{t("Full priority, the Mac stays awake")}</li>
               <li class="muted">{t("Frees memory only when it runs out")}</li>
             </>
@@ -340,7 +340,7 @@ function PresenceCard() {
                 <>
                   <li>{t("The agent takes its own recommendation")}</li>
                   <li>{t("Stops only for what it cannot do or what is costly to undo")}</li>
-                  <li class="muted">{t("What it decides for you is on the card")}</li>
+                  <li class="muted">{t("What it decides for you is on the task")}</li>
                 </>
               ),
             },
@@ -666,7 +666,7 @@ function AgentsTable(props: { agents: PerfAgent[]; memTotal: number; busy: strin
         fallback={
           <div class="empty">
             <div class="empty-title">{t("No agent is working")}</div>
-            <p class="empty-body">{t("Every Claude session Pitlane runs (cards, analyses, the judge) shows here with what it and its commands take. Start one from the Board.")}</p>
+            <p class="empty-body">{t("Every Claude session Pitlane runs (tasks, analyses, the judge) shows here with what it and its commands take. Start one from Tasks.")}</p>
           </div>
         }
       >
@@ -801,7 +801,7 @@ function eventText(e: PerfEvent): string {
     case "back":
       return t("Light: you are back");
     case "paused_mode":
-      return t("Paused {card}: the mode lets {n} at once", { card, n: plural(n, "{n} card", "{n} cards") });
+      return t("Paused {card}: the mode lets {n} at once", { card, n: plural(n, "{n} task", "{n} tasks") });
     case "paused_memory":
       return t("Paused {card}: memory is tight ({n}% free)", { card, n });
     case "parked":
@@ -819,8 +819,8 @@ function eventText(e: PerfEvent): string {
 
 function Log(props: { snap: PerfSnapshot }) {
   return (
-    <section class="perf-log" aria-label={t("What Performance did")}>
-      <h2 class="perf-h2">{t("What Performance did")}</h2>
+    <section class="perf-log" aria-label={t("What Memory & CPU did")}>
+      <h2 class="perf-h2">{t("What Memory & CPU did")}</h2>
       <Show when={props.snap.events.length > 0} fallback={<p class="muted perf-quiet">{t("Nothing yet: every pause, resume and mode change lands here with its reason.")}</p>}>
         <ul class="perf-events">
           <For each={props.snap.events.slice(0, 12)}>

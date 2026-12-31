@@ -151,7 +151,7 @@ export class Blocks implements IDisposable {
       info.textContent = b.exit ? `${t("exit")} ${b.exit} · ${duration(b.ms ?? 0)}` : duration(b.ms ?? 0);
       bar.append(info, this.button(t("Copy command"), "cmd", () => b.cmd), this.button(t("Copy output"), "out", () => this.output(b)));
       // A failure is work: one click puts it on the Board with the command, the place and the output.
-      if (b.exit && cardFrom) bar.append(this.action(t("Make a card to fix this"), "card", () => cardFrom?.(this.term, b.cmd, this.output(b), b.exit!)));
+      if (b.exit && cardFrom) bar.append(this.action(t("Make a task to fix this"), "card", () => cardFrom?.(this.term, b.cmd, this.output(b), b.exit!)));
       el.append(bar);
       if (this.hovered === b) el.dataset.hover = "";
     });

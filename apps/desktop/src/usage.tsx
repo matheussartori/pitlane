@@ -185,7 +185,7 @@ export function UsageView(props: { runs: RunMeta[] | null; now: number; onOpen: 
   return (
     <div class="usage-screen">
       <header class="screen-head">
-        <h1 class="title">{t("Usage")}</h1>
+        <h1 class="title">{t("Limits & spend")}</h1>
         <span class="spacer" />
         <button type="button" class="btn btn-ghost" onClick={props.onAccounts}>
           {t("Accounts")}

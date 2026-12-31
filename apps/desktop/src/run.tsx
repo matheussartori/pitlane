@@ -23,10 +23,8 @@ export function RunScreen(props: {
   now: number;
   onBack: () => void;
   onChanged: () => void;
-  onOpenFile: (branch: string | null | undefined, path: string) => void;
-  /** The run's worktree in a terminal, or in Code. */
+  /** The run's worktree in a terminal. */
   onTerminal: (path: string, label: string) => void;
-  onCode: (path: string) => void;
 }) {
   const [sub, setSub] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
@@ -114,7 +112,7 @@ export function RunScreen(props: {
     if (!m) return;
     try {
       await api.runStop(m.id);
-      toast({ tone: "info", title: t("Stopping"), body: t("The agent ends its current step, then the card goes back to Ready.") });
+      toast({ tone: "info", title: t("Stopping"), body: t("The agent ends its current step, then the task goes back to Ready.") });
     } catch (e) {
       toast({ tone: "fail", title: t("Not stopped"), body: msg(e) });
     }
@@ -125,7 +123,7 @@ export function RunScreen(props: {
     if (!m) return;
     try {
       const r = await api.runContinue(m.id, true);
-      toast({ tone: "done", title: t("Run {id} continues the card", { id: r.id }), body: r.reason ?? undefined });
+      toast({ tone: "done", title: t("Run {id} continues the task", { id: r.id }), body: r.reason ?? undefined });
       props.onChanged();
       location.hash = `#run/${r.id}`;
     } catch (e) {
@@ -154,7 +152,7 @@ export function RunScreen(props: {
           <div class="empty-title">{t("Run not found")}</div>
           <p class="empty-body">{t("Its record may belong to another repository.")}</p>
           <button type="button" class="btn" onClick={props.onBack}>
-            {t("Back to the board")}
+            {t("Back to the tasks")}
           </button>
         </div>
       }
@@ -162,7 +160,7 @@ export function RunScreen(props: {
       {(m) => (
         <div class="run-screen">
           <header class="screen-head">
-            <button type="button" class="btn btn-icon back" aria-label={t("Back to the board")} title={t("Back to the board")} onClick={props.onBack}>
+            <button type="button" class="btn btn-icon back" aria-label={t("Back to the tasks")} title={t("Back to the tasks")} onClick={props.onBack}>
               <Icon name="chev" small />
             </button>
             <h1 class="title">
@@ -200,7 +198,7 @@ export function RunScreen(props: {
           </header>
           <p class="run-where">
             <span class="branch selectable" title={m().worktree}>
-              {m().branch || t("Preparing the lane")}
+              {m().branch || t("Preparing the branch")}
             </span>
             <LaneTrack branch={m().branch} yard={props.yard} now={props.now} />
             <Show when={m().worktree}>
@@ -209,10 +207,6 @@ export function RunScreen(props: {
                   <button type="button" class="btn btn-ghost run-go" title={wt()} onClick={() => props.onTerminal(wt(), m().branch || t("Run"))}>
                     <Icon name="term" small />
                     {t("Terminal")}
-                  </button>
-                  <button type="button" class="btn btn-ghost run-go" title={wt()} onClick={() => props.onCode(wt())}>
-                    <Icon name="code" small />
-                    {t("Code")}
                   </button>
                 </span>
               )}
@@ -271,7 +265,7 @@ export function RunScreen(props: {
                   {t("This run")}
                 </button>
                 <button type="button" role="tab" aria-selected={side() === "card"} onClick={() => setSide("card")}>
-                  {t("Card #{id}", { id: m().card })}
+                  {t("Task #{id}", { id: m().card })}
                 </button>
               </div>
               <Show when={side() === "card"}>
@@ -396,10 +390,6 @@ export function RunScreen(props: {
                 diffs={parsed()}
                 truncated={!!diff()?.truncated}
                 start={start()}
-                onOpenInCode={(f) => {
-                  setViewing(null);
-                  props.onOpenFile(m().branch, f);
-                }}
                 onClose={() => setViewing(null)}
               />
             )}
@@ -451,17 +441,17 @@ function RunCard(props: { card?: Card; now: number; onOpen: () => void }) {
   const decided = () => (props.card?.questions ?? []).filter((q) => q.answer != null);
   const notes = () => props.card?.notes ?? [];
   return (
-    <Show when={props.card} fallback={<p class="side-hint">{t("The card is not on this board any more.")}</p>}>
+    <Show when={props.card} fallback={<p class="side-hint">{t("The task is not in this repository any more.")}</p>}>
       {(c) => (
         <>
           <section class="rs-sec">
             <h2 class="side-title rs-title">
               {t("Spec")}
               <button type="button" class="link-btn rs-more rs-open-card" onClick={props.onOpen}>
-                {t("Open card")}
+                {t("Open task")}
               </button>
             </h2>
-            <Show when={c().body.trim()} fallback={<p class="side-hint">{t("This card has no spec, only its title.")}</p>}>
+            <Show when={c().body.trim()} fallback={<p class="side-hint">{t("This task has no spec, only its title.")}</p>}>
               <div class="rs-spec" ref={measure} data-open={full() ? "" : undefined} data-clipped={clipped() ? "" : undefined}>
                 <Prose text={c().body} />
               </div>

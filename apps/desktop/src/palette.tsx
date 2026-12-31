@@ -110,7 +110,7 @@ export function Palette(props: { commands: () => Command[]; onClose: () => void 
         <input
           ref={field}
           value={q()}
-          placeholder={t("Search cards, lanes, agents, screens and actions")}
+          placeholder={t("Search tasks, branches, agents, screens and actions")}
           spellcheck={false}
           autocomplete="off"
           role="combobox"

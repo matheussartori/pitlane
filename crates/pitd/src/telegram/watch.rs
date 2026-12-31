@@ -133,7 +133,7 @@ async fn tick(ctx: &Ctx<'_>) {
                 let keys = keyboard(vec![vec![
                     styled(l.t("⏹ Stop", "⏹ Parar"), &t(Action::Stop { run: m.id.clone(), sure: false }), "danger"),
                     button(l.t("💬 Message", "💬 Mensagem"), &t(Action::Say { run: m.id.clone() })),
-                    button(l.t("🗂 Card", "🗂 Card"), &t(Action::Card { root: m.repo.clone(), card: m.card })),
+                    button(l.t("🗂 Task", "🗂 Tarefa"), &t(Action::Card { root: m.repo.clone(), card: m.card })),
                 ]]);
                 if let Some(id) = ctx.send_repo(&m.repo, &html, Some(&keys), true).await {
                     ctx.remember(id, Prompt::Say { run: m.id.clone() });
@@ -162,7 +162,7 @@ async fn tick(ctx: &Ctx<'_>) {
         let (html, keys) = match &t.what {
             What::Done { cards, into, cost_usd, .. } => {
                 let into = into.as_deref().map(|b| format!(" → <code>{}</code>", esc(b))).unwrap_or_default();
-                (format!("🏁 <b>{}</b> · {}\n{cards} {}{into}\n{} ${cost_usd:.2}", l.t("Run all is done", "Run all terminou"), esc(&t.name), l.t("card(s) in this round", "card(s) nesta rodada"), l.t("The delivery so far:", "A entrega até aqui:")), None)
+                (format!("🏁 <b>{}</b> · {}\n{cards} {}{into}\n{} ${cost_usd:.2}", l.t("Run all is done", "Run all terminou"), esc(&t.name), l.t("task(s) in this round", "tarefa(s) nesta rodada"), l.t("The delivery so far:", "A entrega até aqui:")), None)
             }
             What::NeedsKey { cards, why } => {
                 let list = cards.iter().map(|i| format!("#{i}")).collect::<Vec<_>>().join(", ");

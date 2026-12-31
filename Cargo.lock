@@ -2577,7 +2577,6 @@ dependencies = [
  "bitflags 2.13.4",
  "objc2",
  "objc2-core-foundation",
- "objc2-core-graphics",
  "objc2-foundation",
 ]
 
@@ -2852,10 +2851,6 @@ dependencies = [
  "base64 0.23.1",
  "cpal",
  "libc",
- "objc2",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-quartz-core",
  "pit-core",
  "portable-pty",
  "serde",

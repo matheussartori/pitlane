@@ -343,7 +343,7 @@ pub fn drop_hunk(repo: &Repo, branch: &str, base: &str, head: &str, file: &str, 
         anyhow::bail!("{branch} moved since this diff was read; read it again first");
     }
     if !g.run(&["status", "--porcelain", "--", file])?.is_empty() {
-        anyhow::bail!("{file} has uncommitted edits in the lane's worktree; commit or discard them first");
+        anyhow::bail!("{file} has uncommitted edits in the branch's worktree; commit or discard them first");
     }
     let diff = g.run(&["diff", "--no-color", "--no-ext-diff", &format!("{base}..{head}"), "--", file])?;
     let at = diff.find("\n@@").map(|i| i + 1).context("no change in that file")?;

@@ -201,7 +201,7 @@ pub(super) fn prepare(
         && !direct
         && let Some((lane, target, with)) = lane_to_join(&r, &c)
     {
-        note(format!("Working in #{with}'s lane {lane}: both change the same code"));
+        note(format!("Working in #{with}'s branch {lane}: both change the same code"));
         cards::update(&r, card, CardPatch { lane: Some(Some(lane.clone())), target: Some(target.clone()), ..Default::default() })?;
         c.lane = Some(lane);
         c.target = target;
@@ -238,9 +238,9 @@ pub(super) fn prepare(
                 ensure_into(&r, f, &note)?;
             }
             match from {
-                Some(f) => note(format!("Creating lane {branch} from {f}")),
+                Some(f) => note(format!("Creating branch {branch} from {f}")),
                 None => note(format!(
-                    "Creating lane {branch} from {}/{}",
+                    "Creating branch {branch} from {}/{}",
                     r.flow.flow.remote, r.flow.flow.base
                 )),
             }
@@ -338,7 +338,7 @@ pub(super) fn prepare(
                 Some(b)
             }
             Ok(_) => {
-                note("Nothing in the index matches this card; running without a map".into());
+                note("Nothing in the index matches this task; running without a map".into());
                 None
             }
             Err(e) => {
