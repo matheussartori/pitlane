@@ -680,6 +680,7 @@ impl Supervisor {
     /// flight, is ended: a session whose work is in never stays behind as a run that looks alive.
     fn close_when_idle(&self, id: &str, handed_off: bool, said: bool) {
         const GRACE: Duration = Duration::from_secs(2);
+        const DONE_GRACE: Duration = Duration::from_millis(250);
         const SAID_GRACE: Duration = Duration::from_secs(6);
         const BACKGROUND_WAIT: Duration = Duration::from_secs(15 * 60);
         let leave = Duration::from_millis(self.leave_ms.load(Ordering::Relaxed));
@@ -687,11 +688,18 @@ impl Supervisor {
         let (live, id) = (Arc::clone(&self.live), id.to_owned());
         tokio::spawn(async move {
             let since = tokio::time::Instant::now();
+            // Work handed in, or a one-answer session (the judge, an analysis), with nothing left
+            // running: no turn comes after it, and the next step need not wait.
+            let over = !said && live.lock().unwrap_or_else(PoisonError::into_inner).get(&id).is_some_and(|l| {
+                l.background == 0 && (handed_off || matches!(l.meta.kind, SessionKind::Judge | SessionKind::Analysis))
+            });
+            let mut grace = if over { DONE_GRACE } else { GRACE };
             if said {
                 tokio::time::sleep(SAID_GRACE - GRACE).await;
             }
             loop {
-                tokio::time::sleep(GRACE).await;
+                tokio::time::sleep(grace).await;
+                grace = GRACE;
                 let (stdin, pid) = {
                     let mut live = live.lock().unwrap_or_else(PoisonError::into_inner);
                     let Some(l) = live.get_mut(&id) else { return };

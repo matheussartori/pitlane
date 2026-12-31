@@ -82,9 +82,9 @@ function savedTab(): Tab {
   if (isTab(hash)) return hash;
   try {
     const t = localStorage.getItem(TAB_KEY);
-    return isTab(t) ? t : "lanes";
+    return isTab(t) ? t : "board";
   } catch {
-    return "lanes";
+    return "board";
   }
 }
 
