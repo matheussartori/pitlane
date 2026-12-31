@@ -561,7 +561,7 @@ export function RunAllSheet(props: {
           <option value={NEW_DELIVERY}>{t("New delivery…")}</option>
         </select>
         <Show when={props.deliveries.length > 0}>
-          <span class="field-help">{t("A delivery is the work aimed at one branch until you conclude it: join one to add these cards to it and to its report.")}</span>
+          <span class="field-help">{t("A delivery is the work aimed at one branch until you deliver it: join one to add these cards to it and to its report.")}</span>
         </Show>
       </div>
       <Show when={!joined()}>
@@ -657,7 +657,7 @@ export function RunAllSheet(props: {
           value={instructions()}
           onInput={(e) => setInstructions(e.currentTarget.value)}
         />
-        <span class="field-help">{t("Every agent reads this. What is for the end is done by one closing session when you conclude the delivery, from the Board.")}</span>
+        <span class="field-help">{t("Every agent reads this. What is for the end is done by one closing session when you deliver, from the Board.")}</span>
       </div>
       <p class="field-help">
         {t("Cards start in board order. One that builds on another waits for it to land; two that change the same engine or schema never run together.")}
@@ -754,20 +754,23 @@ export function ConcludeSheet(props: {
       sync: final() ? syncing() && props.stages.length > 1 : false,
     });
   };
-  const help = () => {
+  /** What pressing the button does, in order. */
+  const steps = (): { text: string; more?: string }[] => {
     const to = goesTo();
-    const n = merge() ? (pending()?.lanes ?? []).length : 0;
-    const parts: string[] = [];
-    if (n > 0) parts.push(t("Lanes still pending join {branch} first; Claude resolves what conflicts there.", { branch: own() }));
-    if (before().trim()) parts.push(t("Claude does what must pass first in {branch}'s worktree, fixing what fails and running it again until it all passes; if it cannot, nothing goes further.", { branch: own() }));
-    if (to.length > 0) parts.push(t("Then {branch} goes into {to}, in this order: a stage through the merge queue, merged and pushed; any other branch merged on this machine.", { branch: own(), to: to.join(", ") }));
-    if (instructions().trim()) parts.push(t("What is written for the end runs last, once it is all in."));
-    return parts.length ? parts.join(" ") : t("Nothing runs: the delivery is only concluded.");
+    const lanes = merge() ? (pending()?.lanes ?? []) : [];
+    const out: { text: string; more?: string }[] = [];
+    if (lanes.length) out.push({ text: plural(lanes.length, "{n} card branch joins {branch}", "{n} card branches join {branch}", { branch: own() }), more: lanes.map((l) => (l.card != null ? `#${l.card} ${l.title}` : l.branch)).join("\n") });
+    if (before().trim()) out.push({ text: t("Claude does this until it passes: {what}", { what: before().trim() }) });
+    for (const b of to) out.push({ text: isStage(b) ? t("{branch} goes into {to} and is pushed", { branch: own(), to: b }) : t("{branch} goes into {to}, on this computer", { branch: own(), to: b }) });
+    if (final() && cleaning()) out.push({ text: t("Its branches and worktrees are deleted; Lanes › Undo brings them back") });
+    if (final() && syncing() && props.stages.length > 1) out.push({ text: t("{to} is brought up to date with {from}", { from: production(), to: props.stages.slice(0, -1).join(", ") }) });
+    if (!sending() && instructions().trim()) out.push({ text: t("At the end, Claude does this: {what}", { what: instructions().trim() }) });
+    return out;
   };
 
   return (
     <Sheet
-      title={sending() ? t("Send the delivery to {stage}", { stage: sendTo() }) : t("Conclude delivery")}
+      title={sending() ? t("Send the delivery to {stage}", { stage: sendTo() }) : props.move === "close" ? t("Close the delivery") : t("Deliver")}
       onClose={props.onClose}
       dirty={() => !!before().trim() || instructions().trim() !== (picked()?.instructions ?? "").trim()}
       foot={
@@ -776,12 +779,13 @@ export function ConcludeSheet(props: {
             {t("Cancel")}
           </button>
           <button type="button" class="btn btn-primary" disabled={!ready()} onClick={conclude}>
-            <Icon name={goesTo().length ? (sending() ? "ship" : "play") : "done"} small />{" "}
-            {sending() ? t("Send to {stage}", { stage: sendTo() }) : goesTo().length ? t("Conclude into {to}", { to: goesTo().join(", ") }) : t("Conclude")}
+            <Icon name={props.move === "close" ? "done" : "ship"} small />{" "}
+            {sending() ? t("Send to {stage}", { stage: sendTo() }) : goesTo().length ? t("Deliver to {to}", { to: goesTo().join(", ") }) : t("Close the delivery")}
           </button>
         </>
       }
     >
+      <Show when={props.deliveries.length > 1}>
       <div class="field">
         <label class="field-label" for="conclude-delivery">
           {t("Delivery")}
@@ -796,6 +800,39 @@ export function ConcludeSheet(props: {
           </For>
         </select>
       </div>
+      </Show>
+      <Switch>
+        <Match when={pending.loading}>
+          <p class="field-help">
+            <Spinner /> {t("Looking for what is pending")}
+          </p>
+        </Match>
+        <Match when={pending.error}>
+          <ErrorLine>{msg(pending.error)}</ErrorLine>
+        </Match>
+        <Match when={true}>
+          <Show when={steps().length > 0} fallback={<p class="deliver-none">{t("Nothing left to merge: the delivery is only closed.")}</p>}>
+            <ol class="deliver-steps">
+              <For each={steps()}>
+                {(s) => (
+                  <li>
+                    <span>{s.text}</span>
+                    <Show when={s.more}><span class="deliver-more">{s.more}</span></Show>
+                  </li>
+                )}
+              </For>
+            </ol>
+          </Show>
+        </Match>
+      </Switch>
+      <p class="field-help">
+        {t("A conflict is resolved by Claude; if something fails, nothing goes further.")}{" "}
+        {sending()
+          ? t("The delivery stays open: Run all can add to it, and you can send it again.")
+          : t("Its report stops changing and Run all offers it no more. You can reopen it from Reports.")}
+      </p>
+      <details class="deliver-options">
+        <summary>{t("Options")}</summary>
       <div class="field">
         <span class="field-label">{t("Merge")}</span>
         <div class="seg" role="group" aria-label={t("Merge the pending branches")}>
@@ -825,10 +862,10 @@ export function ConcludeSheet(props: {
         />
         <span class="field-help">{t("It must pass before anything goes into the branches below; Claude keeps at it until it does.")}</span>
       </div>
-      <Show when={merge()}>
+      <Show when={merge() && !sending()}>
         <div class="field">
           <span class="field-label">{t("Into")}</span>
-          <div role="group" aria-label={t("Into")} hidden={sending()}>
+          <div role="group" aria-label={t("Into")}>
             <For each={rows()}>
               {(b) => (
                 <label class="pick">
@@ -841,7 +878,7 @@ export function ConcludeSheet(props: {
               )}
             </For>
           </div>
-          <Show when={!sending() && others().some((b) => !chosen().includes(b))}>
+          <Show when={others().some((b) => !chosen().includes(b))}>
             <select
               class="select input-mono"
               aria-label={t("Another branch")}
@@ -856,66 +893,6 @@ export function ConcludeSheet(props: {
               <For each={others().filter((b) => !chosen().includes(b))}>{(b) => <option value={b}>{b}</option>}</For>
             </select>
           </Show>
-          <Switch>
-            <Match when={pending.loading}>
-              <span class="field-help">
-                <Spinner /> {t("Looking for what is pending")}
-              </span>
-            </Match>
-            <Match when={pending.error}>
-              <ErrorLine>{msg(pending.error)}</ErrorLine>
-            </Match>
-            <Match when={pending()}>
-              {(c) => (
-                <Show
-                  when={c().lanes.length > 0 || c().to.length > 0}
-                  fallback={<span class="field-help">{targets().length ? t("{branch} is all in {to} already: nothing to merge.", { branch: own(), to: targets().join(", ") }) : t("Nothing pending: all of its work is in {to}.", { to: own() })}</span>}
-                >
-                  <Show when={(c().repos?.length ?? 0) > 1}>
-                    <ul class="conclude-repos">
-                      <For each={c().repos}>
-                        {(p) => (
-                          <li>
-                            <span class="conclude-repo">{p.name}</span>
-                            <span class="field-help">
-                              {[
-                                p.lanes.length ? plural(p.lanes.length, "{n} lane joins {branch}", "{n} lanes join {branch}", { branch: own() }) : "",
-                                p.to.length ? t("goes into {to}", { to: p.to.join(", ") }) : p.exists ? t("nothing new") : t("no {branch} here", { branch: own() }),
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </span>
-                          </li>
-                        )}
-                      </For>
-                    </ul>
-                  </Show>
-                  <ul class="run-all-repos">
-                    <For each={c().lanes}>
-                      {(p) => (
-                        <li>
-                          <span class="input-mono">{`${p.branch} → ${own()}`}</span>
-                          <Show when={p.card != null}>
-                            <span class="field-help">
-                              #{p.card} {p.title}
-                            </span>
-                          </Show>
-                        </li>
-                      )}
-                    </For>
-                    <For each={c().to}>
-                      {(to, i) => (
-                        <li>
-                          <span class="input-mono">{`${own()} → ${to}`}</span>
-                          <span class="field-help">{i() === 0 && before().trim() ? t("once what must pass first passes") : isStage(to) ? t("merge queue, pushed") : t("merged here")}</span>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                </Show>
-              )}
-            </Match>
-          </Switch>
         </div>
       </Show>
       <Show when={final()}>
@@ -958,12 +935,7 @@ export function ConcludeSheet(props: {
           onInput={(e) => setInstructions(e.currentTarget.value)}
         />
       </div>
-      <p class="field-help">{help()}</p>
-      <p class="field-help">
-        {sending()
-          ? t("The delivery stays open: Run all can add to it, and you send it again or conclude it into {stage}.", { stage: production() })
-          : t("Its report stops changing and Run all offers it no more. You can reopen it from Reports.")}
-      </p>
+      </details>
     </Sheet>
   );
 }

@@ -3,7 +3,7 @@
 import { For, Show, createEffect, createSignal, type JSX } from "solid-js";
 import { ProjectGraphView } from "./graph";
 import { DeliveryTracks, type DeliveryMove } from "./deliveries";
-import { isLive, isOpenJob, isStandingStop, type Lane, type Report, type RunMeta, type ShipJob, type Yard } from "./api";
+import { isLive, isOpenJob, isStandingStop, type Card, type Lane, type Report, type RunMeta, type ShipJob, type Yard } from "./api";
 import { ago, clock, elapsed } from "./format";
 import { Icon } from "./icons";
 import { group, groupOrder, groupTitle, laneView, next, pad2, shipTarget, stageNames, syncView, where, type Group } from "./lane";
@@ -13,6 +13,8 @@ import { lang, plural, t, tx } from "./i18n";
 import { keyLabel } from "./platform";
 
 interface LanesProps {
+  cards: Card[];
+  onOpenCard: (id: number) => void;
   /** The repository open: the graph reads its project. */
   repo: string | null;
   yard: Yard | null;
@@ -131,7 +133,7 @@ export function LanesView(props: LanesProps) {
       </Show>
 
       <Show when={props.repo && props.deliveries.length > 0 ? props.repo : null}>
-        {(r) => <DeliveryTracks repo={r()} deliveries={props.deliveries} concluding={props.concluding} busy={props.busy} version={props.yard} onMove={props.onDelivery} />}
+        {(r) => <DeliveryTracks repo={r()} cards={props.cards} onOpenCard={props.onOpenCard} deliveries={props.deliveries} concluding={props.concluding} busy={props.busy} version={props.yard} onMove={props.onDelivery} />}
       </Show>
 
       <Show when={view() === "graph" && props.repo ? props.repo : null} fallback={

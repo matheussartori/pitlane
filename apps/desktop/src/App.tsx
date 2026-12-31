@@ -27,7 +27,7 @@ import { SettingsScreen } from "./settings";
 import { ReportsView } from "./reports";
 import { loadPrefs, prefs } from "./prefs";
 import { CleanSheet, ConcludeSheet, NewLaneSheet, ProjectSheet, RunAllSheet, ShipSheet } from "./sheets";
-import { DeliveryTracks, type DeliveryMove } from "./deliveries";
+import { DeliveryTracks, shownDeliveries, type DeliveryMove } from "./deliveries";
 import { ScreenBoundary, Toasts, dismissable, installTips, toast } from "./ui";
 import { TOWER_W } from "./layout";
 import { plural, t } from "./i18n";
@@ -292,7 +292,7 @@ export default function App() {
     if (c.to.length || (c.merge && c.pending > 0) || c.before || c.instructions)
       toast({
         tone: "info",
-        title: c.keepOpen ? t("Sending {branch} to {to}", { branch, to }) : t("Concluding the delivery into {branch}", { branch }),
+        title: c.keepOpen ? t("Sending {branch} to {to}", { branch, to }) : t("Delivering {branch}", { branch }),
         body: c.before
           ? c.to.length
             ? t("Claude does what must pass first until it passes, then {branch} goes into {to}. Follow it in Terminal › Agents and Lanes.", { branch, to })
@@ -316,10 +316,10 @@ export default function App() {
         {
           tone: failed ? "fail" : "done",
           title: failed
-            ? t("Delivery concluded, the closing step did not finish")
+            ? t("Delivered, but the closing step did not finish")
             : went.length
-              ? t("Delivery concluded: {branch} is in {to}", { branch, to: went.join(", ") })
-              : t("Delivery concluded"),
+              ? t("Delivered: {branch} is in {to}", { branch, to: went.join(", ") })
+              : t("Delivery closed"),
           body:
             (merged > 0 ? plural(merged, "{n} branch merged into {to}.", "{n} branches merged into {to}.", { to: branch }) + " " : "") +
             `${branch} · ${plural(out.cards.length, "{n} card", "{n} cards")} · ${money(out.cost_usd)}`,
@@ -328,7 +328,7 @@ export default function App() {
         failed ? 0 : undefined,
       );
     } catch (e) {
-      toast({ tone: "fail", title: t("The delivery was not concluded"), body: msg(e) }, 0);
+      toast({ tone: "fail", title: t("The delivery did not go through"), body: msg(e) }, 0);
     } finally {
       setConcluding(null);
       void loadReports();
@@ -1073,7 +1073,9 @@ export default function App() {
                     reviewing={reviewing()}
                     onQueueAll={(ls, to) => void queueAll(ls, to)}
                     onDequeue={(id) => void dequeue(id)}
-                    deliveries={openDeliveries()}
+                    deliveries={shownDeliveries(reports() ?? [], now())}
+                    cards={cards() ?? []}
+                    onOpenCard={(id) => setSheet({ kind: "card", id })}
                     concluding={concluding()}
                     busy={phase() !== "idle"}
                     onDelivery={(r, move, stage) => setSheet({ kind: "conclude", id: r.id, move, stage })}
@@ -1115,11 +1117,13 @@ export default function App() {
                     repo={repo()}
                     onAgents={() => setTab("terminal")}
                     deliveries={
-                      <Show when={openDeliveries().length > 0 ? repo() : null}>
+                      <Show when={shownDeliveries(reports() ?? [], now()).length > 0 ? repo() : null}>
                         {(r) => (
                           <DeliveryTracks
                             repo={r()}
-                            deliveries={openDeliveries()}
+                            cards={cards() ?? []}
+                            onOpenCard={(id) => setSheet({ kind: "card", id })}
+                            deliveries={shownDeliveries(reports() ?? [], now())}
                             concluding={concluding()}
                             busy={phase() !== "idle"}
                             version={yard()}

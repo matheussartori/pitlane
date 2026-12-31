@@ -410,7 +410,7 @@ export function createRunAll(shell: Shell) {
           body:
             plural(n, "{n} card in this round.", "{n} cards in this round.") +
             " " +
-            t("The delivery into {branch} has {cards}, {cost}. Add more cards to it with Run all, or conclude it from the Board.", {
+            t("The delivery into {branch} has {cards}, {cost}. Add more cards to it with Run all, or deliver it from the Board.", {
               branch: c.into ?? "",
               cards: plural(r.cards.length, "{n} card", "{n} cards"),
               cost: money(r.cost_usd),

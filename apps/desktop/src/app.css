@@ -1795,6 +1795,35 @@ dialog.viewer:focus { outline: none; }
 .dtrack-stages .icon { color: var(--color-muted); }
 .dtrack-acts { display: flex; align-items: center; gap: var(--space-2xs); }
 .dtrack-busy { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); color: var(--color-muted); }
+.dtrack-toggle { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.dtrack-toggle:hover, .dtrack-toggle[aria-expanded="true"] { color: var(--color-ink); }
+.dtrack-toggle:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+.dtrack-toggle .icon { transition: transform var(--dur-micro) var(--ease-out); }
+.dtrack-toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.dtrack[data-out] .dtrack-line { column-gap: var(--space-xs); }
+.dtrack[data-out] { background: none; box-shadow: var(--ring); }
+.dtrack[data-out] .dtrack-title { font-weight: 510; color: var(--color-ink-2); }
+.dtrack[data-out] > .dtrack-line > .icon { color: var(--color-done); }
+.dtrack-pop { inset-inline-end: 0; min-width: 220px; }
+.dtrack-cards { display: grid; margin: var(--space-2xs) 0 0; padding: var(--space-2xs) 0 0; list-style: none; border-top: 1px solid var(--color-rule); max-height: 264px; overflow-y: auto; }
+.dtrack-card { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: var(--space-xs); width: 100%; min-height: 30px; padding: 0 var(--space-2xs); border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-ink); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
+.dtrack-card:hover:not(:disabled) { background: oklch(from var(--color-ink) l c h / 0.06); }
+.dtrack-card:disabled { cursor: default; }
+.dtrack-card:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.dtrack-card .card-id { color: var(--color-muted); }
+.dtrack-card-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dtrack-card-state { display: inline-flex; align-items: center; gap: var(--space-3xs); color: var(--color-ink-2); }
+.dtrack-card-state[data-ready] { color: var(--color-muted); }
+/* What delivering does, step by step. */
+.deliver-steps { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.deliver-steps li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 2px var(--space-xs); counter-increment: step; color: var(--color-ink); overflow-wrap: anywhere; }
+.deliver-steps li::before { content: counter(step); display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--color-paper-3); color: var(--color-ink-2); font-size: var(--text-xs); }
+.deliver-more { grid-column: 2; white-space: pre-line; font-size: var(--text-sm); color: var(--color-muted); max-height: 120px; overflow-y: auto; }
+.deliver-none { margin: 0; color: var(--color-ink); }
+.deliver-options { border-top: 1px solid var(--color-rule); padding-top: var(--space-sm); }
+.deliver-options > summary { cursor: pointer; color: var(--color-ink-2); font-size: var(--text-sm); width: fit-content; }
+.deliver-options[open] > summary { margin-bottom: var(--space-md); }
+.deliver-options > .field + .field { margin-top: var(--space-md); }
 .dtrack-loading { width: 280px; height: 18px; border-radius: var(--radius-sm); background: var(--color-paper-3); }
 
 /* Concluding: what each repository of the project does. */

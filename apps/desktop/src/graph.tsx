@@ -80,7 +80,7 @@ function DeliveryGraph(props: { d: GraphDelivery; g: ProjectGraph }) {
       <header class="dgraph-head">
         <span class="dgraph-branch">{props.d.node.name}</span>
         <span class="chip" data-state={props.d.open ? "running" : "done"}>
-          {props.d.open ? tx("Open", "delivery") : t("Concluded {when}", { when: ago(Date.now() - (props.d.closed_at ?? 0) * 1000) })}
+          {props.d.open ? tx("Open", "delivery") : t("Delivered {when}", { when: ago(Date.now() - (props.d.closed_at ?? 0) * 1000) })}
         </span>
         <span class="dgraph-meta">
           {plural(lanes().length, "{n} card lane", "{n} card lanes")}
@@ -232,7 +232,7 @@ export function ProjectGraphView(props: { repo: string; version: unknown }) {
             </Show>
             <Show when={closed().length > 0}>
               <h2 class="group-head">
-                <span class="group-title">{t("Concluded lately")}</span>
+                <span class="group-title">{t("Delivered lately")}</span>
                 <span class="count">{closed().length}</span>
               </h2>
               <For each={closed()}>{(d) => <DeliveryGraph d={d} g={g()} />}</For>

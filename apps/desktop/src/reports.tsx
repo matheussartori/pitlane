@@ -340,7 +340,7 @@ export function ReportsView(props: { reports: Report[] | null; now: number; onCh
                   </Show>
                   <Show when={isOpen(r()) && r().delivery?.shipped}>
                     <p class="report-shipped">
-                      <Icon name="done" small /> {t("{branch} is in {to} already.", { branch: r().into ?? "", to: r().delivery!.shipped! })} {t("Conclude it from the Board.")}
+                      <Icon name="done" small /> {t("{branch} is in {to} already.", { branch: r().into ?? "", to: r().delivery!.shipped! })} {t("Close it from the Board.")}
                     </p>
                   </Show>
 

@@ -451,7 +451,11 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       await new Promise((r) => setTimeout(r, 1200));
       return { analyzed: (args as { ids: number[] }).ids.map((card) => ({ card, questions: 0, notes: 1 })) } as T;
     case "reports_list":
-      return reportFixture() as T;
+      return [...reportFixture(), ...reportFixture().map((r) => ({
+        ...r, id: "sent-1", into: "feat/invites", cards: r.cards.slice(0, 3), suggestions: [], ended_at: now() - 7200,
+        delivery: { ...r.delivery, report: "sent-1", branch: "feat/invites", closed_at: now() - 7200, shipped: null },
+        finish: { run: null, ok: true, summary: "Merged three lanes into main.", cost_usd: 0.2, before: "", shipped: ["dev", "main"] },
+      }))] as T;
     case "delivery_pending":
       await new Promise((r) => setTimeout(r, 400));
       return {
