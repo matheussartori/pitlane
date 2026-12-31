@@ -435,6 +435,26 @@ export function CardSheet(props: {
       >
         {/* The sheet opens with focus here, not on the close button (which drew its ring). */}
         <div class="cs-main" tabindex="-1" autofocus>
+          {/* What it asks comes first: it is why you opened the card. */}
+          <Show when={open().length > 0}>
+            <section class="cs-section">
+              <h3 class="cs-label">
+                {t("Open questions")} <span class="count count-hot">{open().length}</span>
+              </h3>
+              <For each={open()}>
+                {(q) => (
+                  <div class="sheet-question">
+                    <LiveMark q={q} />
+                    <p class="inbox-q">{inline(q.text)}</p>
+                    <QuestionAbout q={q} card={false} />
+                    <QuestionBlock q={q} selected={false} busy={busy() || talking(props.repo, q.card.id, q.id)} onAnswer={(a) => void answer(q.id, a)} />
+                    <QuestionTalk repo={props.repo} card={q.card} q={q.id} talk={q.talk} onChanged={props.onChanged} />
+                  </div>
+                )}
+              </For>
+            </section>
+          </Show>
+
           <section class="cs-section">
             <div class="field-head">
               <label class="cs-label" for="card-body">
@@ -480,25 +500,6 @@ export function CardSheet(props: {
           </section>
 
           <CardImages repo={props.repo} card={props.card} onChanged={props.onChanged} ref={(add) => (addImages = add)} />
-
-          <Show when={open().length > 0}>
-            <section class="cs-section">
-              <h3 class="cs-label">
-                {t("Open questions")} <span class="count count-hot">{open().length}</span>
-              </h3>
-              <For each={open()}>
-                {(q) => (
-                  <div class="sheet-question">
-                    <LiveMark q={q} />
-                    <p class="inbox-q">{inline(q.text)}</p>
-                    <QuestionAbout q={q} card={false} />
-                    <QuestionBlock q={q} selected={false} busy={busy() || talking(props.repo, q.card.id, q.id)} onAnswer={(a) => void answer(q.id, a)} />
-                    <QuestionTalk repo={props.repo} card={q.card} q={q.id} talk={q.talk} onChanged={props.onChanged} />
-                  </div>
-                )}
-              </For>
-            </section>
-          </Show>
 
           <section class="cs-section">
             <div class="field-head">

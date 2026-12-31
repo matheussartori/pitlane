@@ -1,29 +1,28 @@
 /* Pitlane tokens. Single source of truth for the desktop app, the CLI's HTML views and the docs.
  * Dark is the default rendering; light is re-derived (never inverted). Grounds are neutral charcoal (hue 255, near-zero chroma), lifted off black as Warp's are: layers alternate (frame darkest, panel, sunk wells and terminals), never one flat block.
- * Accent: signal orange, hue 58. It means "your move" and nothing else. */
+ * Accent: lime, hue 122. It means "your move" and nothing else. */
 :root {
   color-scheme: dark;
 
   /* Ground: charcoal, never near-black, small elevation steps, one sunk step for terminals and wells. */
-  --color-paper: oklch(22% 0.003 255);
-  --color-paper-2: oklch(25.5% 0.003 255);
-  --color-paper-3: oklch(30% 0.004 255);
-  --color-paper-sunk: oklch(19% 0.002 255);
-  --color-frame: oklch(16.5% 0.002 255); /* the window around the content panel, darkest */
-  --color-rule: oklch(29.5% 0.004 255); /* felt, not seen (Linear 2026): one notch softer */
-  --color-rule-strong: oklch(39% 0.005 255);
+  --color-paper: oklch(14.5% 0 0);
+  --color-paper-2: oklch(19.5% 0 0);
+  --color-paper-3: oklch(25% 0 0);
+  --color-paper-sunk: oklch(11.5% 0 0);
+  --color-frame: oklch(14.5% 0 0); /* the window around the content panel, darkest */
+  --color-rule: oklch(24% 0 0); /* felt, not seen (Linear 2026): one notch softer */
+  --color-rule-strong: oklch(36% 0 0);
 
   /* Ink. */
-  --color-ink: oklch(95% 0.002 90);
-  --color-ink-2: oklch(83% 0.002 255);
-  --color-muted: oklch(70% 0.003 255);
+  --color-ink: oklch(98% 0 0);
+  --color-ink-2: oklch(82% 0 0);
+  --color-muted: oklch(64% 0 0);
   --color-term-ink: oklch(90.5% 0.003 90); /* terminal and agent text: a step under UI ink, as bright as Warp's (about #dededd) */
   --color-term-code: oklch(79% 0.1 268); /* code and links in the agent's words: Claude Code's lavender */
   --color-term-paper: var(--color-paper-sunk); /* what the terminal and the agent's log sit on */
   --color-term-select: oklch(37% 0.006 255);
-  /* Reading text (the terminal, the agent log, a diff) is drawn as Warp draws it: the stroke a little fuller with a soft edge, the "slight blur" that
-   * rests the eye. A half-pixel bloom in the text's own colour; never on UI labels (24 nov 2026). */
-  --text-soft: 0 0 0.55px color-mix(in oklab, currentColor 62%, transparent);
+  /* Reading text (the terminal, the agent log, a diff) is drawn crisp, with no bloom (31 dec 2026): the glow read as blur beside Warp. */
+  --text-soft: none;
   /* The terminal's 16 colours, as Warp tunes them: calm, each normal and bright one distinct. */
   --ansi-black: oklch(45% 0.004 255); --ansi-bright-black: oklch(62% 0.004 255);
   --ansi-red: oklch(72% 0.15 25); --ansi-bright-red: oklch(80% 0.11 25);
@@ -35,11 +34,11 @@
   --ansi-white: oklch(86% 0.002 90); --ansi-bright-white: oklch(97% 0.002 90);
 
   /* Accent: your move. Primary action, focus, selection, "needs you". Under 5% of any screen. */
-  --color-accent: oklch(74% 0.15 58);
-  --color-accent-ink: oklch(20% 0.035 58);
-  --color-accent-text: oklch(78% 0.13 60);
-  --color-accent-wash: oklch(28% 0.035 58);
-  --color-focus: oklch(76% 0.15 58);
+  --color-accent: oklch(90% 0.21 122);
+  --color-accent-ink: oklch(20% 0.05 124);
+  --color-accent-text: oklch(90% 0.2 122);
+  --color-accent-wash: oklch(28% 0.05 124);
+  --color-focus: oklch(90% 0.21 122);
 
   /* Agent states. Never colour alone: every state also has an icon and a word. */
   --color-run: oklch(80% 0.07 235);
@@ -63,36 +62,36 @@
   --code-comment: var(--color-muted);
 
   /* Type. One family at small sizes: Geist (UI), Geist Mono (code, terminal, figures). A dense tool, not a page. */
-  --font-display: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-body: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Mona Wide", "Mona Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Mona Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --font-outlier: "Hack", "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace; /* Hack, the terminal's face (Warp's), is the one mono everywhere since 24 nov 2026: a branch name, a diff and the shell read alike */
   --font-mono: var(--font-outlier);
 
   /* Scale (revised 24 nov 2026, the reading pass): every step half a pixel up and nothing under 12.5, so the small text that fills
    * a dense screen (meta, sub-lines, labels) reads without leaning in; nothing in the app is larger than 20. Prose reads at --text-lg. */
-  --text-xs: 0.78125rem;  /* 12.5: meta, kbd, figures under a row */
-  --text-sm: 0.84375rem;  /* 13.5: secondary rows, labels */
-  --text-md: 0.90625rem;  /* 14.5: UI default */
-  --text-lg: 0.96875rem;  /* 15.5: prose (specs, walkthroughs) */
-  --text-xl: 1.0625rem;   /* 17: sheet and panel titles */
-  --text-2xl: 1.1875rem;  /* 19: screen titles */
+  --text-xs: 0.75rem;  /* 12.5: meta, kbd, figures under a row */
+  --text-sm: 0.8125rem;  /* 13.5: secondary rows, labels */
+  --text-md: 0.875rem;  /* 14.5: UI default */
+  --text-lg: 1rem;  /* 15.5: prose (specs, walkthroughs) */
+  --text-xl: 1.375rem;   /* 17: sheet and panel titles */
+  --text-2xl: 1.75rem;  /* 19: screen titles */
   --text-3xl: 0.84375rem; /* 13.5: lane numbers, in mono */
-  --text-display: 1.25rem; /* 20: an empty state's head */
-  --weight-regular: 430; --weight-strong: 540; --weight-display: 640; /* Geist is variable: a little fuller than 400/500/600, as Warp's text is; Hack has 400 and 700 only, so bold mono is written as 700 */
+  --text-figure: 2.75rem; --text-display: 2rem; /* 20: an empty state's head */
+  --weight-regular: 420; --weight-strong: 560; --weight-display: 640; /* Geist is variable: a little fuller than 400/500/600, as Warp's text is; Hack has 400 and 700 only, so bold mono is written as 700 */
   --leading-tight: 1.2; --leading-ui: 1.5; --leading-prose: 1.6;
-  --tracking-display: -0.011em;
+  --tracking-display: -0.022em;
 
   /* Space: 4px grid. */
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px;
   --space-lg: 24px; --space-xl: 32px; --space-2xl: 48px; --space-3xl: 64px; --space-4xl: 96px;
 
   /* Sizes. Desktop: controls 28 (default) and 32 (prominent), rows 32. */
-  --control-h: 28px; --control-h-lg: 32px; --row-h: 32px; --bar-h: 44px;
+  --control-h: 32px; --control-h-lg: 40px; --row-h: 32px; --bar-h: 52px;
   --tower-w: 264px; --rail-w: 220px; --measure: 72ch;
-  --container: 1280px; --gutter: 24px;
+  --container: 1280px; --gutter: 28px;
 
   /* Radius: small and concentric. No pills: --radius-pill stays only for round marks (switches, meters). */
-  --radius-sm: 3px; --radius-md: 5px; --radius-lg: 7px; --radius-pill: 999px;
+  --radius-sm: 5px; --radius-md: 9px; --radius-lg: 14px; --radius-pill: 999px;
   --rule-hair: 1px;
 
   /* Depth: lightness and an inset hairline on dark; no drop shadows. */
@@ -112,16 +111,16 @@
  * Applied by an explicit [data-mode|data-theme="light"], or by the OS when no mode is set. */
 :root[data-mode="light"], :root[data-theme="light"] {
   color-scheme: light;
-  --color-paper: oklch(99.6% 0 0);
-  --color-paper-2: oklch(96.6% 0.001 255);
-  --color-paper-3: oklch(93.2% 0.002 255);
-  --color-paper-sunk: oklch(97.4% 0.001 255);
-  --color-frame: oklch(93.8% 0.002 255); /* the window around the content panel */
-  --color-rule: oklch(90.5% 0.002 255);
-  --color-rule-strong: oklch(83% 0.003 255);
-  --color-ink: oklch(17% 0.003 255);
-  --color-ink-2: oklch(33% 0.003 255);
-  --color-muted: oklch(45% 0.004 255);
+  --color-paper: oklch(100% 0 0);
+  --color-paper-2: oklch(96.8% 0 0);
+  --color-paper-3: oklch(92.5% 0 0);
+  --color-paper-sunk: oklch(97.8% 0 0);
+  --color-frame: oklch(100% 0 0); /* the window around the content panel */
+  --color-rule: oklch(91.5% 0 0);
+  --color-rule-strong: oklch(82% 0 0);
+  --color-ink: oklch(15% 0 0);
+  --color-ink-2: oklch(36% 0 0);
+  --color-muted: oklch(48% 0 0);
   --color-term-ink: oklch(19% 0.003 255);
   --color-term-paper: oklch(100% 0 0); /* Warp's light ground: pure white */
   --color-term-select: oklch(89% 0.004 255);
@@ -134,11 +133,11 @@
   --ansi-magenta: oklch(50% 0.16 320); --ansi-bright-magenta: oklch(57% 0.14 320);
   --ansi-cyan: oklch(52% 0.1 205); --ansi-bright-cyan: oklch(58% 0.09 205);
   --ansi-white: oklch(64% 0.003 255); --ansi-bright-white: oklch(74% 0.003 255);
-  --color-accent: oklch(70% 0.175 55);
-  --color-accent-ink: oklch(20% 0.04 55);
-  --color-accent-text: oklch(51% 0.16 48);
-  --color-accent-wash: oklch(96.5% 0.025 62);
-  --color-focus: oklch(58% 0.19 50);
+  --color-accent: oklch(84% 0.2 124);
+  --color-accent-ink: oklch(20% 0.05 124);
+  --color-accent-text: oklch(48% 0.13 128);
+  --color-accent-wash: oklch(95.5% 0.06 122);
+  --color-focus: oklch(55% 0.15 128);
   --color-run: oklch(47% 0.1 240);
   --color-done: oklch(49% 0.13 152);
   --color-fail: oklch(52% 0.19 25);
@@ -157,16 +156,16 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-mode]):not([data-theme]) {
     color-scheme: light;
-    --color-paper: oklch(99.6% 0 0);
-    --color-paper-2: oklch(96.6% 0.001 255);
-    --color-paper-3: oklch(93.2% 0.002 255);
-    --color-paper-sunk: oklch(97.4% 0.001 255);
-    --color-frame: oklch(93.8% 0.002 255); /* the window around the content panel */
-    --color-rule: oklch(90.5% 0.002 255);
-    --color-rule-strong: oklch(83% 0.003 255);
-    --color-ink: oklch(17% 0.003 255);
-    --color-ink-2: oklch(33% 0.003 255);
-    --color-muted: oklch(45% 0.004 255);
+    --color-paper: oklch(100% 0 0);
+    --color-paper-2: oklch(96.8% 0 0);
+    --color-paper-3: oklch(92.5% 0 0);
+    --color-paper-sunk: oklch(97.8% 0 0);
+    --color-frame: oklch(100% 0 0); /* the window around the content panel */
+    --color-rule: oklch(91.5% 0 0);
+    --color-rule-strong: oklch(82% 0 0);
+    --color-ink: oklch(15% 0 0);
+    --color-ink-2: oklch(36% 0 0);
+    --color-muted: oklch(48% 0 0);
   --color-term-ink: oklch(19% 0.003 255);
   --color-term-paper: oklch(100% 0 0); /* Warp's light ground: pure white */
   --color-term-select: oklch(89% 0.004 255);
@@ -179,11 +178,11 @@
     --ansi-magenta: oklch(50% 0.16 320); --ansi-bright-magenta: oklch(57% 0.14 320);
     --ansi-cyan: oklch(52% 0.1 205); --ansi-bright-cyan: oklch(58% 0.09 205);
     --ansi-white: oklch(64% 0.003 255); --ansi-bright-white: oklch(74% 0.003 255);
-    --color-accent: oklch(70% 0.175 55);
-    --color-accent-ink: oklch(20% 0.04 55);
-    --color-accent-text: oklch(51% 0.16 48);
-    --color-accent-wash: oklch(96.5% 0.025 62);
-    --color-focus: oklch(58% 0.19 50);
+    --color-accent: oklch(84% 0.2 124);
+    --color-accent-ink: oklch(20% 0.05 124);
+    --color-accent-text: oklch(48% 0.13 128);
+    --color-accent-wash: oklch(95.5% 0.06 122);
+    --color-focus: oklch(55% 0.15 128);
     --color-run: oklch(47% 0.1 240);
     --color-done: oklch(49% 0.13 152);
     --color-fail: oklch(52% 0.19 25);

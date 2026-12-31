@@ -1,6 +1,6 @@
 import { render } from "solid-js/web";
 // Bundled fonts: the app works offline.
-import "@fontsource-variable/geist";
+import "@fontsource-variable/mona-sans";
 import "@fontsource-variable/geist-mono";
 import "hack-font/build/web/hack.css";
 // The design system is the single source: design/ at the repo root.

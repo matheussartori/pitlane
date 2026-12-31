@@ -69,7 +69,7 @@ flowchart TB
     R -- Approve --> M["<b>Merge queue</b><br/>into dev,<br/>then main"]
   end
   plan --> work
-  classDef you stroke:#f08c2e,stroke-width:2px
+  classDef you stroke:#8fb800,stroke-width:2px
   class I,R you
 ```
 

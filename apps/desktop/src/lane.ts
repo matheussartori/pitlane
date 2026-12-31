@@ -144,7 +144,7 @@ export function group(l: Lane): Group {
 
 // ---------------------------------------------------------------- the track
 
-/** off: not there · on: there · next: your move takes it here (the only orange) · ahead/behind: a count to settle · gone: deleted on the remote · fail: wrong. */
+/** off: not there · on: there · next: your move takes it here (the only lime) · ahead/behind: a count to settle · gone: deleted on the remote · fail: wrong. */
 type NodeState = "off" | "on" | "next" | "count" | "gone" | "fail";
 interface TrackNode {
   stage: string;

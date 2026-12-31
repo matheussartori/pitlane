@@ -585,7 +585,7 @@ function make(info: TermInfo, run?: string): Live {
     fontSize: st.font,
     fontWeight: "normal",
     fontWeightBold: "bold",
-    lineHeight: 1, // the face's own line, as Warp sets it: 13px Hack on rows of about 15.5px
+    lineHeight: 1.22, // air between the rows: output reads as text, not as a block
     cursorStyle: "bar",
     cursorWidth: 2,
     cursorInactiveStyle: "outline",

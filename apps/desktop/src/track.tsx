@@ -47,3 +47,20 @@ export function LaneTrack(props: { branch: string | undefined; yard: Yard | null
     </Show>
   );
 }
+
+/** The one thing about a card's lane worth saying on its tile ("mixed in dev", "next: main"), or nothing. */
+export function LaneWord(props: { card: Card; yard: Yard | null; now: number }) {
+  const stops = () => {
+    const l = props.card.lane ? props.yard?.lanes.find((x) => x.branch === props.card.lane) : undefined;
+    return l && props.yard ? track(l, props.yard, props.now) : null;
+  };
+  return (
+    <Show when={stops() && stopNote(stops()!)}>
+      {(note) => (
+        <span class="lane-word" data-bad={stops()?.some((n) => n.state === "fail") ? "" : undefined}>
+          {note().replace(/^(\d+)([↑↓])$/, (_, n, dir) => (dir === "↑" ? t("{n} to push", { n }) : t("{n} to pull", { n })))}
+        </span>
+      )}
+    </Show>
+  );
+}

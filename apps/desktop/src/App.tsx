@@ -18,7 +18,6 @@ import { Icon, type IconName } from "./icons";
 import { LanesView, Tower, queuedGroup } from "./lanes";
 import { TerminalScreen, openTerminal, startTerminals, terminalAt, terminalsWanting } from "./terminals";
 import { st as termFold, toggleFold } from "./terminals/model";
-import { AgentDock } from "./agents";
 import { agentSessions, agentsWanting, agentsWorking, kindLabel, selectAgent, setAgentsRepo, startAgents } from "./store/agents";
 import { setAnalysisAsker } from "./store/analysis";
 import { PreviewScreen } from "./preview";
@@ -28,7 +27,7 @@ import { SettingsScreen } from "./settings";
 import { ReportsView } from "./reports";
 import { loadPrefs, prefs } from "./prefs";
 import { CleanSheet, ConcludeSheet, NewLaneSheet, ProjectSheet, RunAllSheet, ShipSheet } from "./sheets";
-import type { DeliveryMove } from "./deliveries";
+import { DeliveryTracks, type DeliveryMove } from "./deliveries";
 import { ScreenBoundary, Toasts, dismissable, installTips, toast } from "./ui";
 import { TOWER_W } from "./layout";
 import { plural, t } from "./i18n";
@@ -921,37 +920,23 @@ export default function App() {
               </div>
             </Show>
           </div>
-          {/* The command center, as in VS Code and Zed: where ⌘K lives, for those who don't know the key yet. */}
-          <button type="button" class="strip-search" onClick={() => setPalette(true)} aria-keyshortcuts="Meta+K">
-            <Icon name="search" small />
-            <span class="strip-search-text">{current() ? t("Search {name}", { name: current()!.name }) : t("Search")}</span>
-            <span class="strip-search-keys">{keyLabel("⌘K")}</span>
-          </button>
-      </div>
-      <nav class="navrail" aria-label="Pitlane">
-        <div class="navrail-items">
-          <RailItem icon="inbox" label="Inbox" keys="⌥1" current={here("inbox")} onClick={() => setTab("inbox")} count={asking()} hot />
-          <RailItem icon="board" label="Board" keys="⌥2" current={here("board")} onClick={() => setTab("board")} />
-          <RailItem icon="lanes" label="Lanes" keys="⌥3" current={here("lanes")} onClick={() => setTab("lanes")} count={needs()} hot />
-          <RailItem
-            icon="term"
+        <nav class="nav" aria-label="Pitlane">
+          <NavItem label="Inbox" keys="⌥1" current={here("inbox")} onClick={() => setTab("inbox")} count={asking()} />
+          <NavItem label="Board" keys="⌥2" current={here("board")} onClick={() => setTab("board")} />
+          <NavItem label="Lanes" keys="⌥3" current={here("lanes")} onClick={() => setTab("lanes")} count={needs()} />
+          <NavItem
             label="Terminal"
             keys="⌥4 · ⌘T new"
             current={here("terminal")}
             onClick={() => setTab("terminal")}
             count={terminalsWanting() + agentsWanting()}
-            hot
             live={agentsWorking() > 0}
             liveLabel={plural(agentsWorking(), "{n} agent working", "{n} agents working")}
           />
-          <RailItem icon="code" label="Code" keys="⌥5" current={here("code")} onClick={() => setTab("code")} />
-          <RailItem icon="preview" label="Preview" keys="⌥6" current={here("preview")} onClick={() => setTab("preview")} />
-          <div class="navrail-sep" />
-          <RailItem icon="ledger" label="Ledger" keys="⌥7" current={here("ledger")} onClick={() => setTab("ledger")} />
-          <RailItem icon="note" label="Reports" keys="⌥8" current={here("reports")} onClick={() => setTab("reports")} />
-          <RailItem icon="gauge" label="Performance" keys="⌥9" current={here("performance")} onClick={() => setTab("performance")} />
-        </div>
-        <div class="navrail-foot">
+          <NavItem label="Code" keys="⌥5" current={here("code")} onClick={() => setTab("code")} />
+        </nav>
+        <span class="spacer" data-tauri-drag-region />
+        <div class="nav-tools">
           <Show when={quota() && quota()!.events.length > 0 ? quota() : null}>
             {(qa) => (
               <button
@@ -976,15 +961,16 @@ export default function App() {
               </button>
             )}
           </Show>
-          <Show
-            when={sideFolds()}
-            fallback={<RailItem icon="tower" label={towerOpen() ? "Hide the Tower" : "Show the Tower"} keys="⌘\" current={towerOpen()} onClick={toggleTower} />}
-          >
-            <RailItem icon={termFold.fold ? "side-open" : "side-close"} label={termFold.fold ? "Show the sidebar" : "Hide the sidebar"} keys="⌘\" current={!termFold.fold} onClick={toggleSide} />
-          </Show>
-          <RailItem icon="settings" label="Settings" keys="⌘," current={tab() === "settings"} onClick={() => setTab("settings")} />
+          <NavTool icon="search" label="Search" keys="⌘K" onClick={() => setPalette(true)} />
+          <NavTool
+            icon={(sideFolds() ? termFold.fold : !towerOpen()) ? "side-open" : "side-close"}
+            label={(sideFolds() ? termFold.fold : !towerOpen()) ? "Show the sidebar" : "Hide the sidebar"}
+            keys="⌘\\"
+            onClick={toggleSide}
+          />
+          <NavMore tab={tab()} setTab={setTab} />
         </div>
-      </nav>
+      </div>
 
       {/* On Lanes the screen is the Tower at full width, so the docked one folds away. */}
       <div class="panel">
@@ -1127,6 +1113,21 @@ export default function App() {
                   <div class="board-scroll">
                   <BoardView
                     repo={repo()}
+                    onAgents={() => setTab("terminal")}
+                    deliveries={
+                      <Show when={openDeliveries().length > 0 ? repo() : null}>
+                        {(r) => (
+                          <DeliveryTracks
+                            repo={r()}
+                            deliveries={openDeliveries()}
+                            concluding={concluding()}
+                            busy={phase() !== "idle"}
+                            version={yard()}
+                            onMove={(d, move, stage) => setSheet({ kind: "conclude", id: d.id, move, stage })}
+                          />
+                        )}
+                      </Show>
+                    }
                     onChanged={() => void loadCards()}
                     cards={cards()}
                     problems={problems()}
@@ -1164,13 +1165,6 @@ export default function App() {
                     }}
                   />
                   </div>
-                  <AgentDock
-                    onOpen={(id) => {
-                      selectAgent(id);
-                      setTab("terminal");
-                    }}
-                    onOpenAll={() => setTab("terminal")}
-                  />
                   </div>
                 </Match>
                 <Match when={tab() === "reports"}>
@@ -1343,26 +1337,79 @@ export default function App() {
   );
 }
 
-/** One screen in the rail: its icon, a count when something waits, its name and key on hover. */
-function RailItem(props: { icon: IconName; label: string; keys?: string; current: boolean; onClick: () => void; count?: number; hot?: boolean; live?: boolean; liveLabel?: string }) {
+/** One of the five screens in the bar, by name; its figure says how many things there wait on you. */
+function NavItem(props: { label: string; keys: string; current: boolean; onClick: () => void; count?: number; live?: boolean; liveLabel?: string }) {
   return (
     <button
       type="button"
-      class="navrail-item"
+      class="nav-item"
       aria-current={props.current ? "page" : undefined}
       aria-label={[t(props.label), props.count ? t("{n} waiting", { n: props.count }) : "", props.live ? props.liveLabel ?? t("working") : ""].filter(Boolean).join(", ")}
-      data-tip={[props.keys ? `${t(props.label)}  ${keyLabel(t(props.keys))}` : t(props.label), props.live ? props.liveLabel : ""].filter(Boolean).join(" · ")}
+      data-tip={[keyLabel(t(props.keys)), props.live ? props.liveLabel : ""].filter(Boolean).join(" · ")}
       onClick={props.onClick}
     >
-      <Icon name={props.icon} />
-      <Show when={props.live && !props.count}>
-        <span class="navrail-live" />
-      </Show>
-      <Show when={props.count}>
-        <span class="navrail-count" data-hot={props.hot ? "" : undefined}>
-          {props.count! > 9 ? "9+" : props.count}
-        </span>
+      {t(props.label)}
+      <Show when={props.count} fallback={<Show when={props.live}><span class="nav-live" aria-hidden="true" /></Show>}>
+        <span class="nav-count" aria-hidden="true">{props.count! > 9 ? "9+" : props.count}</span>
       </Show>
     </button>
+  );
+}
+
+function NavTool(props: { icon: IconName; label: string; keys: string; onClick: () => void }) {
+  return (
+    <button type="button" class="nav-tool" aria-label={t(props.label)} data-tip={`${t(props.label)}  ${keyLabel(props.keys)}`} onClick={props.onClick}>
+      <Icon name={props.icon} />
+    </button>
+  );
+}
+
+const MORE: { to: Tab; icon: IconName; label: string; keys: string }[] = [
+  { to: "preview", icon: "preview", label: "Preview", keys: "⌥6" },
+  { to: "ledger", icon: "ledger", label: "Ledger", keys: "⌥7" },
+  { to: "reports", icon: "note", label: "Reports", keys: "⌥8" },
+  { to: "performance", icon: "gauge", label: "Performance", keys: "⌥9" },
+  { to: "settings", icon: "settings", label: "Settings", keys: "⌘," },
+];
+
+/** The screens you open now and then, by name, behind one button. */
+function NavMore(props: { tab: Tab; setTab: (t: Tab) => void }) {
+  const [open, setOpen] = createSignal(false);
+  let box: HTMLDivElement | undefined;
+  const away = (e: PointerEvent) => !box?.contains(e.target as Node) && setOpen(false);
+  createEffect(() => {
+    if (!open()) return;
+    window.addEventListener("pointerdown", away);
+    onCleanup(() => window.removeEventListener("pointerdown", away));
+  });
+  const go = (to: Tab) => (setOpen(false), props.setTab(to));
+  return (
+    <div class="anchor" ref={box} onKeyDown={(e) => e.key === "Escape" && open() && (e.stopPropagation(), setOpen(false))}>
+      <button
+        type="button"
+        class="nav-tool"
+        aria-haspopup="menu"
+        aria-expanded={open()}
+        aria-current={MORE.some((m) => m.to === props.tab) ? "page" : undefined}
+        aria-label={t("More screens")}
+        data-tip={open() ? undefined : t("More screens")}
+        onClick={() => setOpen(!open())}
+      >
+        <Icon name="more" />
+      </button>
+      <Show when={open()}>
+        <div class="pop nav-more" role="menu">
+          <For each={MORE}>
+            {(m) => (
+              <div class="menu-item" role="menuitem" tabindex="0" aria-current={props.tab === m.to} onClick={() => go(m.to)} onKeyDown={(e) => e.key === "Enter" && go(m.to)}>
+                <Icon name={m.icon} small />
+                {t(m.label)}
+                <span class="menu-keys">{keyLabel(m.keys)}</span>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
+    </div>
   );
 }

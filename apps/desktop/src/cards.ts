@@ -113,7 +113,7 @@ export function movesFor(card: Card, live: boolean): Move[] {
   }
 }
 
-interface Placement {
+export interface Placement {
   column: Column;
   chip: ChipState;
   icon: IconName;

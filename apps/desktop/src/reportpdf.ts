@@ -19,7 +19,7 @@ const INK = "#17191c";
 const INK_2 = "#41464d";
 const MUTED = "#80868f";
 const RULE = "#e3e5e8";
-const ACCENT = "#d9692b";
+const ACCENT = "#5b7a00";
 const DONE = "#2f7d52";
 const FAIL = "#b3372b";
 

@@ -1,15 +1,15 @@
 // Board: cards grouped by who acts next. A card linked to a lane carries that lane's track.
 import { isLanding } from "./store/repo";
-import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { api, isLive, type Card, type Plan, type RunMeta, type Verification, type Yard } from "./api";
-import { columnEmpty, columnIcon, columnTitle, columns, holdNote, latestRun, movesFor, onItsWay, place, reviewSummary, unblockActions, type Column, type Move, works, cardsOf } from "./cards";
+import { columnEmpty, columnTitle, columns, holdNote, latestRun, movesFor, onItsWay, place, reviewSummary, unblockActions, type Column, type Move, type Placement, works, cardsOf } from "./cards";
 import { Icon } from "./icons";
 import { Dictate } from "./dictate";
 import { attachImages, imagesIn } from "./images";
 import { Linked } from "./links";
-import { refreshAgents } from "./store/agents";
+import { agentsWorking, refreshAgents } from "./store/agents";
 import { analyseCards, analysing, stopAnalysing } from "./store/analysis";
-import { MiniTrack } from "./track";
+import { LaneWord } from "./track";
 import { ForgetSheet, deleteCard, hasMemory, unblockCard } from "./cardactions";
 import { ErrorLine, Sheet, Spinner, toast } from "./ui";
 import { plural, t } from "./i18n";
@@ -87,7 +87,7 @@ function BoardAsk(props: { repo: string }) {
       requestAnimationFrame(fit);
       // The session appears in the dock as soon as the daemon starts it.
       for (const ms of [800, 2500, 6000]) setTimeout(() => void refreshAgents(), ms);
-      toast({ tone: "info", title: t("Claude is on it"), body: t("New cards show up here as it writes them. Follow it in the Agents dock.") });
+      toast({ tone: "info", title: t("Claude is on it"), body: t("New cards show up here as it writes them. Follow it in Terminal.") });
     } catch (e) {
       toast({ tone: "fail", title: t("Claude did not get it"), body: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -162,7 +162,14 @@ async function deleteCards(repo: string, cards: Card[], onChanged: () => void) {
   );
 }
 
+/** A card with nothing to tell: where it sits says it all ("New" in the Backlog, "Queued" in Queued). */
+const plain = (card: Card, p: Placement) => card.held == null && p.chip === "queued" && p.icon === "queued" && (p.column === "backlog" || p.column === "queued");
+
 export function BoardView(props: {
+  /** Opens the sessions at work. */
+  onAgents: () => void;
+  /** The open deliveries, over the columns. */
+  deliveries?: JSX.Element;
   cards: Card[] | null;
   problems: string[];
   yard: Yard | null;
@@ -245,7 +252,6 @@ export function BoardView(props: {
     });
   }, []);
   const byColumn = (col: string) => placed().filter((x) => x.p.column === col);
-  const needs = () => byColumn("needs").length;
   const backlog = () => byColumn("backlog").filter(({ card }) => !liveRun(card.id) && card.state !== "done");
   /** Backlog cards a run may take: not held. */
   const takeable = () => backlog().filter(({ card }) => card.held == null);
@@ -540,24 +546,8 @@ export function BoardView(props: {
 
   return (
     <div class="board-screen">
-      <header class="screen-head">
-        <h1 class="title">{t("Board")}</h1>
-        <Show when={(props.cards?.length ?? 0) > 0}>
-          <p class="summary">
-            {plural(props.cards!.length, "{n} card", "{n} cards")},{" "}
-            <Show when={needs() > 0} fallback={t("nothing needs you.")}>
-              <b>{plural(needs(), "{n} needs you.", "{n} need you.")}</b>
-            </Show>
-          </p>
-        </Show>
-        <span class="spacer" />
-        <button type="button" class="btn btn-primary" data-tip={`${t("New card")} · C`} onClick={props.onNew}>
-          <Icon name="plus" small />
-          {t("New card")}
-        </button>
-      </header>
-
-      <Show when={props.repo}>{(r) => <BoardAsk repo={r()} />}</Show>
+      <h1 class="visually-hidden">{t("Board")}</h1>
+      {props.deliveries}
 
       <For each={props.problems}>{(p) => <ErrorLine>{p}</ErrorLine>}</For>
       <Show when={forgetting() && props.repo}>
@@ -588,9 +578,8 @@ export function BoardView(props: {
               {(col) => (
                 <section class="col" aria-label={t(columnTitle[col])} ref={(el) => (columnEls[col] = el)} data-drop={dropMark(col)}>
                   <h2 class="col-head" data-hot={col === "needs" && byColumn(col).length > 0 ? "" : undefined}>
-                    <Icon name={columnIcon[col]} small />
                     {t(columnTitle[col])}
-                    <span class={col === "needs" && byColumn(col).length > 0 ? "count count-hot" : "count"}>
+                    <span class={col === "needs" && byColumn(col).length > 0 ? "count count-hot" : "count"} data-none={byColumn(col).length === 0 ? "" : undefined}>
                       {byColumn(col).length}
                     </span>
                     <Show when={col === "backlog" && showAnalyse()}>
@@ -728,10 +717,12 @@ export function BoardView(props: {
                             <Show
                               when={p.column !== "needs" && liveRun(card.id)}
                               fallback={
-                                <span class="chip" data-state={p.chip}>
-                                  <Icon name={p.icon} small />
-                                  {p.label}
-                                </span>
+                                <Show when={!plain(card, p)}>
+                                  <span class="chip" data-state={p.chip}>
+                                    <Icon name={p.icon} small />
+                                    {p.label}
+                                  </span>
+                                </Show>
                               }
                             >
                               {(r) => (
@@ -744,11 +735,6 @@ export function BoardView(props: {
                             <Show when={p.column === "backlog" || p.column === "queued"}>
                               <Show
                                 when={!card.analyzed && !liveRun(card.id) && props.repo}
-                                fallback={
-                                  <span class="card-analysis" data-on={card.analyzed ? "" : undefined} title={card.analyzed ? t("Analysed {at}", { at: card.analyzed }) : t("Not analysed: Run all reads it first")}>
-                                    {card.analyzed ? t("Analysed") : t("Not analysed")}
-                                  </span>
-                                }
                               >
                                 <Show
                                   when={isReading(card.id)}
@@ -764,7 +750,7 @@ export function BoardView(props: {
                                         analyseOne(card.id);
                                       }}
                                     >
-                                      <span class="card-analyse-idle">{t("Not analysed")}</span>
+                                      <span class="card-analyse-idle">{t("Analyse")}</span>
                                       <span class="card-analyse-go">
                                         <Icon name="search" small />
                                         {t("Analyse")}
@@ -818,18 +804,25 @@ export function BoardView(props: {
                                 )}
                               </For>
                             </Show>
+                            <Show
+                              when={col === "needs"}
+                              fallback={<LaneWord card={card} yard={props.yard} now={props.now} />}
+                            >
+                              {/* The first one is where to begin, so it alone takes the accent. */}
+                              <button
+                                type="button"
+                                class={i() === 0 ? "btn btn-primary card-cta" : "btn card-cta"}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onKeyDown={(e) => e.stopPropagation()}
+                                onClick={(e) => (e.stopPropagation(), props.onOpen(card.id))}
+                              >
+                                {card.state === "review" ? t("Review") : (card.questions ?? []).some((q) => q.answer == null) ? t("Answer") : liveRun(card.id) ? t("Decide") : t("Open")}
+                              </button>
+                            </Show>
                           </div>
                           <div class="card-title"><Linked text={card.title} /></div>
                           <Show when={p.why}>
                             <div class="card-why"><Linked text={p.why ?? ""} /></div>
-                          </Show>
-                          <Show when={card.lane}>
-                            <div class="card-foot">
-                              <span class="lane-tag">{card.lane}</span>
-                              <span class="spacer">
-                                <MiniTrack card={card} yard={props.yard} now={props.now} />
-                              </span>
-                            </div>
                           </Show>
                         </article>
                       )}
@@ -842,6 +835,20 @@ export function BoardView(props: {
           </div>
         </Show>
       </Show>
+      <div class="board-bar">
+        <Show when={props.repo} fallback={<span class="spacer" />}>{(r) => <BoardAsk repo={r()} />}</Show>
+        {/* Every session at work, an analysis or a delivery included: one click from here, never out of sight. */}
+        <Show when={agentsWorking() > 0}>
+          <button type="button" class="btn board-agents" onClick={props.onAgents}>
+            <span class="nav-live" aria-hidden="true" />
+            {plural(agentsWorking(), "{n} agent working", "{n} agents working")}
+          </button>
+        </Show>
+        <button type="button" class="btn" data-tip={`${t("New card")} · C`} onClick={props.onNew}>
+          <Icon name="plus" small />
+          {t("New card")}
+        </button>
+      </div>
     </div>
   );
 }

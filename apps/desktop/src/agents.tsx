@@ -1,16 +1,14 @@
 // Every Claude Code session Pitlane starts (runs, Run all's analyses, judges), live, grouped by
-// card, with the subagents each one opens. Shown in the Terminal screen and in a dock on the
-// Board. You can write to a session while it works and stop it with Ctrl+C. A session closes
+// card, with the subagents each one opens. Shown in the Terminal screen. You can write to a session while it works and stop it with Ctrl+C. A session closes
 // itself a moment after it ends, unless you talked to it.
 import { cardNumbers } from "./cards";
-import { For, Show, createSignal, onMount, type JSX } from "solid-js";
+import { For, Show, onMount, type JSX } from "solid-js";
 import { api, type BackgroundTask, type RunMeta } from "./api";
 import { ensureTimeline, timelineOf } from "./store/timelines";
-import { agentGroups, agentSessions, backgroundOf, agentsWanting, agentsWorking, closeAll, keep, kindLabel, lastLine, live, look, refreshAgents, selectAgent, selected, sessions, since, stopAllAgents, subagentsOf, type Look, type Subagent } from "./store/agents";
+import { agentGroups, agentSessions, backgroundOf, agentsWorking, closeAll, keep, kindLabel, lastLine, live, look, refreshAgents, selectAgent, selected, sessions, since, stopAllAgents, subagentsOf, type Look, type Subagent } from "./store/agents";
 import { Icon, type IconName } from "./icons";
-import { plural, t } from "./i18n";
+import { t } from "./i18n";
 import { toast } from "./ui";
-import { Grip, registerSize, type Size } from "./layout";
 import { AgentConsole } from "./console";
 import { money, msg } from "./format";
 
@@ -301,101 +299,3 @@ export function AgentPane(props: { onOpenRun: (id: string) => void; onContinue?:
   );
 }
 
-// ---------------------------------------------------------------- the dock on the Board
-
-const DOCK_KEY = "pitlane.agents.dock";
-const [dockOpen, setDockOpen] = createSignal(readDock());
-function readDock(): boolean {
-  try {
-    return localStorage.getItem(DOCK_KEY) !== "closed";
-  } catch {
-    return true;
-  }
-}
-
-const DOCK_H_KEY = "pitlane.agents.dock.h";
-const DOCK_H = { min: 64, def: 132 };
-const dockMax = () => Math.round(window.innerHeight * 0.6);
-const [dockH, setDockH] = createSignal(readDockH());
-registerSize(DOCK_H_KEY, () => setDockH(DOCK_H.def));
-function readDockH(): number {
-  try {
-    const v = Number(localStorage.getItem(DOCK_H_KEY));
-    return Number.isFinite(v) && v >= DOCK_H.min ? v : DOCK_H.def;
-  } catch {
-    return DOCK_H.def;
-  }
-}
-function saveDockH(h: number) {
-  const v = Math.round(Math.max(DOCK_H.min, Math.min(dockMax(), h)));
-  setDockH(v);
-  try {
-    localStorage.setItem(DOCK_H_KEY, String(v));
-  } catch {
-    /* fine */
-  }
-}
-
-/** The dock's height as the divider on its top edge sets it. */
-const DOCK_SIZE: Size = { get: dockH, set: saveDockH, reset: () => saveDockH(DOCK_H.def), min: DOCK_H.min, max: dockMax, def: () => DOCK_H.def };
-
-export function AgentDock(props: { onOpen: (id: string) => void; onOpenAll: () => void }) {
-  const toggle = () => {
-    setDockOpen(!dockOpen());
-    try {
-      localStorage.setItem(DOCK_KEY, dockOpen() ? "open" : "closed");
-    } catch {
-      /* fine */
-    }
-  };
-  return (
-    <Show when={agentSessions().length > 0}>
-      <section class="ag-dock" aria-label={t("Agents")} data-open={dockOpen() ? "" : undefined}>
-        <Grip size={DOCK_SIZE} edge="top" label={t("Resize the agents dock")} class="ag-dock-grip" cursor="ns-resize" bare onGrab={() => !dockOpen() && setDockOpen(true)} />
-        <div class="ag-dock-head">
-          <button type="button" class="ag-dock-toggle" aria-expanded={dockOpen()} onClick={toggle}>
-            <Icon name="chev" small class={dockOpen() ? "ag-chev-open" : undefined} />
-            <span class="terms-title">{t("Agents")}</span>
-            <span class="ag-working">
-              {agentsWorking() > 0 ? t("{n} working", { n: agentsWorking() }) : t("all ended")}
-              {agentsWanting() > 0 ? ` · ${t("{n} need you", { n: agentsWanting() })}` : ""}
-            </span>
-          </button>
-          <span class="ag-bar-fill" />
-          <CloseEnded />
-          <StopAll />
-          <button type="button" class="btn btn-ghost" onClick={props.onOpenAll}>
-            <Icon name="term" small /> {t("Open in Terminal")}
-          </button>
-        </div>
-        <Show when={dockOpen()}>
-          <div class="ag-dock-list" style={{ height: `${Math.min(dockH(), dockMax())}px` }}>
-            <For each={agentSessions()}>
-              {(m) => {
-                onMount(() => void ensureTimeline(m.id));
-                const subs = () => subagentsOf(m).filter((s) => s.state === "work").length;
-                const bg = () => backgroundOf(m).length;
-                return (
-                  <button type="button" class="ag-cell" data-ended={live(m) ? undefined : ""} onClick={() => props.onOpen(m.id)}>
-                    <span class="ag-cell-head">
-                      <StateMark s={look(m).s} icon={look(m).icon} word={look(m).word} />
-                      <span class="ag-num">{cardNumbers(m)}</span>
-                      <span class="ag-cell-kind">{kindLabel(m)}</span>
-                      <span class="ag-bar-fill" />
-                    </span>
-                    <span class="ag-cell-title">{m.card_title}</span>
-                    <span class="ag-cell-last">
-                      {subs() > 0 ? `${plural(subs(), "{n} subagent", "{n} subagents")} · ` : ""}
-                      {bg() > 0 ? `${t("{n} in the background", { n: bg() })} · ` : ""}
-                      {lastLine(m)}
-                    </span>
-                  </button>
-                );
-              }}
-            </For>
-          </div>
-        </Show>
-      </section>
-    </Show>
-  );
-}
