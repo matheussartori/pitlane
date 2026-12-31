@@ -181,6 +181,7 @@ impl Supervisor {
         });
         self.emit(id, runs::RunEvent::Exited { code, state });
         self.live().remove(id);
+        self.room.notify_waiters();
     }
 
     /// One line of the agent's stream-json: kept raw, then turned into the record's changes and

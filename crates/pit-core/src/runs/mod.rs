@@ -122,6 +122,10 @@ pub struct RunMeta {
     pub pid: Option<u32>,
     pub state: RunState,
     pub started_at: u64,
+    /// When a session that had ended was picked back up (the Board assistant): its clock counts
+    /// from here, not from the first thing you ever asked it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resumed_at: Option<u64>,
     #[serde(default)]
     pub ended_at: Option<u64>,
     #[serde(default)]
@@ -199,6 +203,10 @@ pub struct RunMeta {
     /// This round fixes what the checks and the judge found: the judge then reads only the fix.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fix: bool,
+    /// Rounds in a row that brought its target branch in to resolve a conflict: counted apart from
+    /// the rounds of fixes, so a branch that moves a lot never uses those up.
+    #[serde(default, skip_serializing_if = "crate::time::is_zero")]
+    pub conflicts: u32,
     /// The judge is reading its work: its agent is gone, so it takes no agent's place meanwhile.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub judging: bool,

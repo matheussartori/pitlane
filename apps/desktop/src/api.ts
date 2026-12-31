@@ -506,6 +506,8 @@ export interface RunMeta {
   pid: number | null;
   state: RunState;
   started_at: number;
+  /** When an ended session was picked back up (the Board assistant): its clock counts from here. */
+  resumed_at?: number;
   ended_at: number | null;
   cost_usd: number | null;
   duration_ms: number | null;

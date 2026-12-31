@@ -10,6 +10,10 @@ use pit_core::runs::{RunEvent, RunMeta, RunState};
 use super::{StartOpts, Supervisor};
 use super::verify::fix_request;
 
+/// Conflict rounds in a row before a card waits for you: a branch that moved under it this many
+/// times needs a look.
+const MAX_CONFLICTS: u32 = 5;
+
 /// Times a run that ran out of turns goes on in the same session.
 const MAX_EXTENSIONS: u32 = 2;
 
@@ -244,8 +248,9 @@ impl Supervisor {
         }
     }
 
-    /// A Run all card whose lane conflicts with its Into branch: its agent brings the branch in and
-    /// resolves the conflicts itself, then the card lands as usual. Past the last round it waits.
+    /// A card whose lane conflicts with the branch it lands in: its agent brings the branch in and
+    /// resolves the conflicts itself, then the card lands as usual. That is never yours to do; only
+    /// a conflict that comes back `MAX_CONFLICTS` times in a row waits for you.
     pub(super) fn conflict_round(self: &Arc<Self>, job: &pit_core::queue::ShipJob, files: &[String]) {
         let Some(card) = job.card else { return };
         let board_repo = job.card_repo.clone().unwrap_or_else(|| job.repo.clone());
@@ -255,14 +260,15 @@ impl Supervisor {
         let Some(last) = self.latest_run(&r.root, card) else {
             return;
         };
-        if !last.autopilot {
+        // A stage (dev, main) is never merged into a lane: Lanes ships there, and says what conflicts.
+        if self.repo(&job.repo).is_ok_and(|rr| rr.flow.flow.is_trunk(&job.target)) {
             return;
         }
         // The cards that were landing: one of the session's that stayed behind is not in this.
         let through = in_review(&r, &last);
         let card = through.first().map_or(card, |c| c.id);
-        if last.round >= rounds(&r, card) {
-            let text = format!("{} conflicts with {} in {}; out of rounds, so it waits for you.", job.branch, job.target, files.join(", "));
+        if last.conflicts >= MAX_CONFLICTS {
+            let text = format!("{} still conflicts with {} in {} after {MAX_CONFLICTS} tries in a row; it waits for you.", job.branch, job.target, files.join(", "));
             let stopped = if through.is_empty() { cards::get(&r, card).into_iter().collect() } else { through };
             for c in &stopped {
                 let _ = cards::note(&r, c.id, "pitlane", &text);
@@ -288,8 +294,9 @@ impl Supervisor {
             job.target
         );
         let opts = StartOpts {
-            autopilot: true,
-            round: last.round + 1,
+            autopilot: last.autopilot,
+            round: last.round,
+            conflicts: last.conflicts + 1,
             message: Some(msg),
             ..Default::default()
         };
@@ -385,7 +392,10 @@ impl Supervisor {
 
     /// A run you started, finished and in review: another round on what was found, like Run all
     /// does, instead of stopping for you while rounds are left.
-    pub(super) fn after_review(self: &Arc<Self>, id: &str) {
+    /// With nothing left to fix, checked, and all its cards done, it is approved for you: approving
+    /// never ships to a stage, so there is nothing to decide. What nobody checked, and what still
+    /// fails, waits for your look.
+    pub(super) async fn after_review(self: &Arc<Self>, id: &str) {
         let Ok(m) = self.get(id) else { return };
         if m.autopilot || m.state != RunState::Done || m.all_blocked() {
             return;
@@ -395,7 +405,20 @@ impl Supervisor {
             return;
         }
         let next = StartOpts { round: m.round, ..Default::default() };
-        let _ = self.fix_round(id, &m, &r, next);
+        if !matches!(self.fix_round(id, &m, &r, next), Round::NotNeeded) {
+            return;
+        }
+        let checked = (m.proofs_ok == Some(true) || r.flow.verify.commands.is_empty()) && (m.verdict.is_some() || !r.flow.verify.judge);
+        let nothing = r.flow.verify.commands.is_empty() && !r.flow.verify.judge;
+        if nothing || !checked || m.cards().any(|c| m.status_of(c) != Some("done")) {
+            return;
+        }
+        for c in in_review(&r, &m) {
+            let _ = cards::note(&r, c.id, "pitlane", "It passed its verification, so it finished by itself.");
+            if let Err(e) = self.review(m.repo.clone(), c.id, super::ReviewAction::Approve, None).await {
+                let _ = cards::note(&r, c.id, "pitlane", &format!("It could not finish by itself ({e:#}): approve it in Review."));
+            }
+        }
     }
 }
 

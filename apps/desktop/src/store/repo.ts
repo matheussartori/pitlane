@@ -95,6 +95,8 @@ export async function loadRuns() {
 
 // The merge queue: polled while something is in line; a job that finishes refreshes the lanes.
 export const [jobs, setJobs] = createSignal<ShipJob[]>([]);
+/** Its lane is in line to land, or landing right now: Pitlane's to finish, not yours. */
+export const isLanding = (c: { lane?: string | null }) => c.lane != null && jobs().some((j) => isOpenJob(j) && j.branch === c.lane);
 let jobsGen = 0;
 // Run all's reports, read when the screen opens and when a batch ends.
 export const [reports, setReports] = createSignal<Report[] | null>(null);

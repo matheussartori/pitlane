@@ -46,6 +46,35 @@ pub struct NewOptions {
     pub setup: bool,
 }
 
+/// Where a lane's git config says its worktree's setup command has not run to its end yet.
+fn setup_key(branch: &str) -> String {
+    format!("branch.{branch}.pitSetup")
+}
+
+/// Leaves the setup command of a lane just made for later (`run_setup`), noted on the lane: a
+/// run stopped meanwhile leaves it due, and the lane's next run does it.
+pub fn defer_setup(repo: &Repo, branch: &str) -> Result<()> {
+    if repo.flow.worktree.setup.is_some() {
+        repo.git.config_set(&setup_key(branch), "due")?;
+    }
+    Ok(())
+}
+
+/// The setup command still due in `branch`'s worktree, if any.
+pub fn setup_due(repo: &Repo, branch: &str) -> Option<String> {
+    let due = repo.git.config_get(&setup_key(branch)).ok().flatten()?;
+    (due == "due").then(|| repo.flow.worktree.setup.clone()).flatten()
+}
+
+/// Runs the setup command left for later: whether it passed, and the end of what it printed.
+/// Killed (stopped, or out of time) it is an error and stays due; failed, it is not tried again.
+pub fn run_setup(repo: &Repo, branch: &str, worktree: &Path) -> Result<(bool, String)> {
+    let Some(cmd) = setup_due(repo, branch) else { return Ok((true, String::new())) };
+    let ran = shell(&cmd, worktree)?;
+    repo.git.config_set(&setup_key(branch), "done")?;
+    Ok((ran.ok, ran.tail))
+}
+
 #[derive(Debug, Serialize)]
 pub struct NewReport {
     pub branch: String,
@@ -85,7 +114,7 @@ pub fn new_lane_from(repo: &Repo, branch: &str, opts: NewOptions, from: Option<&
         bail!("branch {branch} already exists");
     }
     if opts.fetch {
-        repo.fetch()?;
+        repo.fetch_shared()?;
     }
     // A branch that already exists on the remote is checked out tracking it, never restarted from base.
     let existing = repo.remote_sha(branch)?;

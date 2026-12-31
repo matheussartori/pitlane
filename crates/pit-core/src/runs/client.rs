@@ -264,6 +264,12 @@ impl Client {
         Ok(v.get("text").and_then(Value::as_str).unwrap_or_default().to_owned())
     }
 
+    /// Waits for the setup of the run's worktree; how it went, in words for the agent.
+    pub fn setup_wait(&mut self, run: &str) -> Result<String> {
+        let v = self.request(&Request::SetupWait { run: run.into() })?;
+        Ok(v.get("text").and_then(Value::as_str).unwrap_or_default().to_owned())
+    }
+
     /// Performance as the daemon's governor sees it.
     pub fn perf(&mut self) -> Result<Value> {
         self.request(&Request::Perf)

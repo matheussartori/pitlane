@@ -164,6 +164,8 @@ pub enum Request {
         input: Value,
         tool_use_id: Option<String>,
     },
+    /// Waits until the setup of the run's worktree has ended, and says how it went.
+    SetupWait { run: String },
     /// A call a run asks you while it works (its `ask` tool); the answer is what the agent reads.
     Consult {
         run: String,
@@ -293,6 +295,7 @@ impl Request {
             Self::Continue { .. } => "continue",
             Self::Ask { .. } => "ask",
             Self::Consult { .. } => "consult",
+            Self::SetupWait { .. } => "setup_wait",
             Self::Presence => "presence",
             Self::PresenceSet { .. } => "presence_set",
             Self::Telegram => "telegram",
@@ -321,6 +324,7 @@ impl Request {
             // A card an agent adds gets its summary too: one short call, queued one at a time.
             | Self::Describe { .. }
             | Self::Consult { .. }
+            | Self::SetupWait { .. }
             // A card's run tells a peer card's agent what its work changes for it.
             | Self::Tell { .. }
             | Self::Presence => true,

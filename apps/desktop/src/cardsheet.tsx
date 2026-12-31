@@ -1,4 +1,5 @@
 // The one-card view (its notes, its questions, its runs) and Run all's questions, asked one at a time.
+import { isLanding } from "./store/repo";
 import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { api, isLive, type Card, type RunMeta, type Yard } from "./api";
 import { columnIcon, columnTitle, movesFor, noteBy, openQuestions, place, runStateView, unblockActions, type Move } from "./cards";
@@ -228,7 +229,7 @@ export function CardSheet(props: {
   const live = () => props.runs.find((r) => isLive(r.state));
   const answered = () => (props.card.questions ?? []).filter((q) => q.answer != null);
   const notes = () => props.card.notes ?? [];
-  const where = () => place(props.card, props.yard);
+  const where = () => place(props.card, props.yard, isLanding(props.card));
 
   // The spec grows with its text, so a long spec reads without a second scroll.
   const fit = (el: HTMLTextAreaElement) => {

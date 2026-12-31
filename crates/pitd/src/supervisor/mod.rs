@@ -24,6 +24,7 @@ mod record;
 mod route;
 mod run;
 mod session;
+mod setup;
 mod side;
 mod unblock;
 mod verify;
@@ -72,6 +73,8 @@ pub struct StartOpts {
     pub extensions: u32,
     /// The round fixes what the checks and the judge found (see `RunMeta::fix`).
     pub fix: bool,
+    /// Conflict rounds in a row, with this one (see `RunMeta::conflicts`).
+    pub conflicts: u32,
     /// Start over: do not resume the session of the card's stopped run.
     pub fresh: bool,
     /// Run all: the cards that could start now too; those that fit share this session.
@@ -119,6 +122,8 @@ struct Live {
     /// `timeline.jsonl`, open to append to.
     timeline: Option<fs::File>,
     tx: broadcast::Sender<(usize, RunEvent)>,
+    /// The worktree's setup, while it runs beside the agent and once it ended (`setup`).
+    setup: Option<setup::Watch>,
     /// Rules allowed "for this run".
     rules: Vec<String>,
     /// It hit a usage limit: when it ends, the route continues the card elsewhere.
@@ -134,6 +139,8 @@ pub struct Supervisor {
     /// The merge queue, shipped one job at a time by `run_queue`.
     queue: Mutex<Vec<pit_core::queue::ShipJob>>,
     queue_wake: tokio::sync::Notify,
+    /// A place may be free (a session ended, or its judge took over): runs waiting look again.
+    room: tokio::sync::Notify,
     /// Bumped by Stop all: work queued before it (analyses waiting for a slot) never starts.
     epoch: AtomicU64,
     /// Cards being started (routing can take a while): a second start of the same card waits out.
@@ -201,6 +208,7 @@ impl Supervisor {
             quota: Mutex::new(HashMap::new()),
             queue: Mutex::new(queue),
             queue_wake: tokio::sync::Notify::new(),
+            room: tokio::sync::Notify::new(),
             epoch: AtomicU64::new(0),
             starting: Mutex::new(Default::default()),
             analysis_gate: Arc::new(tokio::sync::Semaphore::new(ANALYSES_AT_ONCE)),

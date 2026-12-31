@@ -327,7 +327,7 @@ export const STEP: Record<StepWhat, string> = {
 
 export function since(m: RunMeta): string {
   const end = live(m) ? now() : endedMs(m);
-  const s = Math.max(0, Math.round(end / 1000 - m.started_at));
+  const s = Math.max(0, Math.round(end / 1000 - (m.resumed_at ?? m.started_at)));
   return s >= 3600 ? `${Math.floor(s / 3600)}h${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 

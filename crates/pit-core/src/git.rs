@@ -192,7 +192,15 @@ impl Git {
     }
 
     pub fn config_set(&self, key: &str, value: &str) -> Result<()> {
-        self.run(&["config", key, value]).map(drop)
+        // Lanes made side by side write the same file, and git refuses while another holds it.
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            match self.run(&["config", key, value]) {
+                Err(e) if tries < 20 && format!("{e:#}").contains("could not lock config") => std::thread::sleep(std::time::Duration::from_millis(50)),
+                r => return r.map(drop),
+            }
+        }
     }
 }
 

@@ -31,6 +31,8 @@ pub(super) struct Prepared {
     pub(super) images: Vec<(&'static str, Vec<u8>)>,
     /// The same branch in the project's related repositories.
     pub(super) related: Vec<pit_core::related::RelatedLane>,
+    /// The setup commands still due in its worktrees: they run beside the agent.
+    pub(super) setups: Vec<super::setup::Due>,
     /// The repository keeps its runs' commands in the sandbox (`[run] sandbox`).
     pub(super) sandbox: bool,
     /// More folders the sandbox lets the agent write to (`[run] write`).
@@ -248,10 +250,11 @@ pub(super) fn prepare(
                 &branch,
                 NewOptions {
                     fetch: true,
-                    setup: true,
+                    setup: false,
                 },
                 from,
             )?;
+            actions::defer_setup(&r, &branch)?;
             cards::update(
                 &r,
                 card,
@@ -281,22 +284,25 @@ pub(super) fn prepare(
             }
             None => note(format!("Checking out {branch} from {}", r.flow.flow.remote)),
         }
-        actions::new_lane_from(
+        let path = actions::new_lane_from(
             &r,
             &branch,
             NewOptions {
                 fetch: true,
-                setup: true,
+                setup: false,
             },
             from,
         )?
-        .path
+        .path;
+        actions::defer_setup(&r, &branch)?;
+        path
     };
     note(format!("Working in {}", worktree.display()));
     let mut tools: Vec<String> = RUN_BASE_TOOLS.iter().map(|s| s.to_string()).collect();
     tools.push("mcp__pitlane_run__note".into());
     tools.push("mcp__pitlane_run__ask".into());
     tools.push("mcp__pitlane_run__tell".into());
+    tools.push("mcp__pitlane_run__setup".into());
     tools.push("mcp__pitlane_run__decisions".into());
     tools.extend(r.flow.run.allow.iter().cloned());
     let the_card = cards::get(&r, card)?;
@@ -319,6 +325,7 @@ pub(super) fn prepare(
         the_card.direct(),
         &note,
     );
+    let setups = super::setup::due(&r, &branch, &worktree, &related);
     // Where to look, from the index. A failure here never stops the run; it runs without the map.
     let map = if brief && r.flow.run.brief {
         match pit_core::brief::compile(&r, home, &about, pit_core::brief::DEFAULT_BUDGET) {
@@ -347,6 +354,7 @@ pub(super) fn prepare(
     Ok(Prepared {
         images: group.iter().flat_map(|c| cards::image_bytes(&r, c)).collect(),
         related: related.clone(),
+        setups: setups.clone(),
         branch,
         worktree: worktree.clone(),
         brief: map.as_ref().map(|b| b.stats.clone()),
@@ -362,6 +370,9 @@ pub(super) fn prepare(
             }
             if let Some(m) = &map {
                 add_to_briefing(&mut b, &format!("\n{}", m.text));
+            }
+            if !setups.is_empty() {
+                add_to_briefing(&mut b, &super::setup::briefing(&setups));
             }
             if let Some((prev, words)) = continues {
                 let g = pit_core::git::Git::new(&worktree);

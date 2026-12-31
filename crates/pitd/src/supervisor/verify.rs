@@ -1,4 +1,4 @@
-//! Checking finished work: the repository's proofs, then the judge.
+//! Checking finished work: the repository's proofs and the judge, side by side.
 
 use std::fs;
 use std::path::Path;
@@ -25,9 +25,11 @@ const JUDGE_TOOLS: &str = "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(
 const JUDGE_MAX_TURNS: &str = "30";
 /// How long the judge may take.
 const JUDGE_LIMIT: Duration = Duration::from_secs(20 * 60);
+/// Why a judge has no verdict when a check failed while it read.
+const CHECK_FAILED: &str = "it stopped because a check failed";
 
 impl Supervisor {
-    /// Proofs, then the judge, on the run's lane. The run stays live (state `verifying`) meanwhile,
+    /// Proofs and the judge, side by side, on the run's lane. The run stays live (state `verifying`) meanwhile,
     /// so everyone following it sees each step. Failures here are recorded, never fatal.
     pub(super) async fn verify(self: &Arc<Self>, id: &str, card: u32) {
         let meta = match self.get(id) {
@@ -52,49 +54,22 @@ impl Supervisor {
             ..Default::default()
         };
 
-        for cmd in &cfg.commands {
-            self.emit(
-                id,
-                RunEvent::Note {
-                    text: format!("Checking: {cmd}"),
-                },
-            );
-            if self.stop_requested(id) {
-                break;
+        // Side by side: the wait is the longer of the two, not their sum. A check that fails ends
+        // the judge, whose word would only add to a round of fixes that is due anyway.
+        let (failed, failing) = tokio::sync::watch::channel(false);
+        let checks = async {
+            let proofs = self.checks(id, &meta.worktree, &cfg.commands, &failed).await;
+            // Its agent and its checks are done: only the judge reads, which takes no agent's place.
+            if cfg.judge && !*failed.borrow() {
+                self.update(id, |m| m.judging = true);
+                self.room.notify_waiters();
             }
-            let (wt, c, me, rid) = (
-                meta.worktree.clone(),
-                cmd.clone(),
-                Arc::clone(self),
-                id.to_owned(),
-            );
-            let proof = tokio::task::spawn_blocking(move || {
-                pit_core::verify::run_proof(&wt, &c, &|| me.stop_requested(&rid))
-            })
-            .await
-            .unwrap_or_else(|e| pit_core::verify::Proof {
-                command: cmd.clone(),
-                ok: false,
-                code: None,
-                duration_ms: 0,
-                tail: e.to_string(),
-            });
-            self.emit(
-                id,
-                RunEvent::Proof {
-                    command: proof.command.clone(),
-                    ok: proof.ok,
-                    duration_ms: proof.duration_ms,
-                },
-            );
-            v.proofs.push(proof);
-        }
-        if !v.proofs.is_empty() {
-            let ok = v.proofs_ok();
-            self.update(id, move |m| m.proofs_ok = Some(ok));
-        }
-
-        if cfg.judge && !self.stop_requested(id) {
+            proofs
+        };
+        let judging = async {
+            if !cfg.judge || self.stop_requested(id) {
+                return None;
+            }
             let model = cfg.judge_model.clone();
             self.emit(
                 id,
@@ -105,8 +80,16 @@ impl Supervisor {
                     ),
                 },
             );
-            self.update(id, |m| m.judging = true);
-            let judge = self.judge(&meta, &r, &v.proofs, model.clone()).await;
+            Some(self.judge(&meta, &r, &cfg.commands, model, failing).await)
+        };
+        let (proofs, judge) = tokio::join!(checks, judging);
+        v.proofs = proofs;
+        if !v.proofs.is_empty() {
+            let ok = v.proofs_ok();
+            self.update(id, move |m| m.proofs_ok = Some(ok));
+        }
+
+        if let Some(judge) = judge {
             if let Some(j) = &judge.judgement {
                 let (verdict, summary, n) = (j.verdict, j.summary.clone(), j.findings.len());
                 self.update(id, move |m| m.verdict = Some(verdict));
@@ -122,7 +105,7 @@ impl Supervisor {
                 self.emit(
                     id,
                     RunEvent::Note {
-                        text: format!("The judge could not finish: {e}"),
+                        text: if e == CHECK_FAILED { "A check failed, so the judge stopped: it reads the work once the checks pass.".into() } else { format!("The judge could not finish: {e}") },
                     },
                 );
             }
@@ -138,6 +121,33 @@ impl Supervisor {
             self.dir(id).join("verify.json"),
             serde_json::to_string_pretty(&v).unwrap_or_default(),
         );
+    }
+
+    /// The repository's checks, one after the other, once the worktree's setup has ended. The
+    /// first that fails is told to `failed` at once; the rest still run, so a fix round hears of
+    /// every one.
+    async fn checks(self: &Arc<Self>, id: &str, worktree: &Path, commands: &[String], failed: &tokio::sync::watch::Sender<bool>) -> Vec<pit_core::verify::Proof> {
+        let mut out = Vec::new();
+        if commands.is_empty() {
+            return out;
+        }
+        self.setup_wait(id).await;
+        for cmd in commands {
+            if self.stop_requested(id) {
+                break;
+            }
+            self.emit(id, RunEvent::Note { text: format!("Checking: {cmd}") });
+            let (wt, c, me, rid) = (worktree.to_owned(), cmd.clone(), Arc::clone(self), id.to_owned());
+            let proof = tokio::task::spawn_blocking(move || pit_core::verify::run_proof(&wt, &c, &|| me.stop_requested(&rid)))
+                .await
+                .unwrap_or_else(|e| pit_core::verify::Proof { command: cmd.clone(), ok: false, code: None, duration_ms: 0, tail: e.to_string() });
+            self.emit(id, RunEvent::Proof { command: proof.command.clone(), ok: proof.ok, duration_ms: proof.duration_ms });
+            if !proof.ok {
+                failed.send_replace(true);
+            }
+            out.push(proof);
+        }
+        out
     }
 
     /// The judge's questions, put to you as the run's own are (Presence): asked while you are
@@ -187,11 +197,12 @@ impl Supervisor {
     /// The judge: a fresh Claude Code session, read-only, on the same account as the run. It gets
     /// the spec, the decisions and the diff; nothing the working agent said.
     async fn judge(
-        &self,
+        self: &Arc<Self>,
         meta: &RunMeta,
         r: &Repo,
-        proofs: &[pit_core::verify::Proof],
+        checks: &[String],
         model: Option<String>,
+        mut failing: tokio::sync::watch::Receiver<bool>,
     ) -> pit_core::verify::JudgeRun {
         let mut out = pit_core::verify::JudgeRun {
             model: model.clone(),
@@ -224,7 +235,7 @@ impl Supervisor {
             let (d, kept, total) = cards::decisions_for(r, c, cards::DECISIONS_BUDGET);
             let decisions = if kept < total { format!("The {kept} of the project's {total} decisions nearest this card (the decisions tool finds the others).\n\n{d}") } else { d };
             Ok(pit_core::verify::judge_prompt(
-                &group, &decisions, &diff, proofs, earlier.as_ref(),
+                &group, &decisions, &diff, checks, earlier.as_ref(),
             ))
         })();
         let prompt = match prompt {
@@ -284,7 +295,26 @@ impl Supervisor {
             resume: false,
             fork: None,
         };
-        match self.side_session(side).await {
+        let session = match self.open_side(&side) {
+            Ok(s) => s,
+            Err(e) => {
+                out.error = Some(format!("the judge {e:#}"));
+                return out;
+            }
+        };
+        let read = self.drive_side(session.clone(), side);
+        tokio::pin!(read);
+        let ended = tokio::select! {
+            r = &mut read => r,
+            // The value it hands back is let go of here: it may not be held while the judge ends.
+            _ = async { drop(failing.wait_for(|f| *f).await) } => {
+                let _ = self.stop(&session);
+                let _ = read.await;
+                out.error = Some(CHECK_FAILED.into());
+                return out;
+            }
+        };
+        match ended {
             Ok(stdout) => match pit_core::verify::read_judge(&stdout) {
                 Ok((j, cost, dur)) => {
                     out.judgement = Some(j);

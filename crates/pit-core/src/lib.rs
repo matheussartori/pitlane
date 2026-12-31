@@ -36,6 +36,9 @@ use anyhow::{Context, Result};
 use crate::flow::FlowFile;
 use crate::git::Git;
 
+/// How long one fetch answers for the lanes made right after it.
+const FETCH_SHARED: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// One repository as Pitlane sees it.
 #[derive(Debug, Clone)]
 pub struct Repo {
@@ -147,6 +150,22 @@ impl Repo {
         self.git
             .run(&["fetch", "--prune", "--quiet", &self.flow.flow.remote])
             .map(drop)
+    }
+
+    /// `fetch`, shared by lanes made at the same moment: Run all starts several cards together,
+    /// and each would ask the remote the same thing in turn. One asks; the others wait for it
+    /// and take its answer while it is still `FETCH_SHARED` fresh.
+    pub fn fetch_shared(&self) -> Result<()> {
+        type Last = std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>;
+        static LAST: std::sync::Mutex<std::collections::BTreeMap<PathBuf, Last>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+        let last = LAST.lock().unwrap_or_else(|e| e.into_inner()).entry(self.root.clone()).or_default().clone();
+        let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| t.elapsed() < FETCH_SHARED) {
+            return Ok(());
+        }
+        self.fetch()?;
+        *last = Some(std::time::Instant::now());
+        Ok(())
     }
 }
 

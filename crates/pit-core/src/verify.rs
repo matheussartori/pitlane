@@ -404,14 +404,14 @@ the decisions or the code already settle what is right (a bug, a broken build, a
 it is big; `decide` only when the right change depends on a choice nothing settles yet (accept a gap or build more, which \
 of two behaviours), with the question, its options and the one you recommend. Read the decisions first: a point they \
 settle is a fix, never a question. Approve when only nits are left. \
-Judge by reading: the agent already ran the tests and the build, and any checks of the repository are listed as run. Never \
+Judge by reading: the agent already ran the tests and the build, and Pitlane runs the repository's checks itself. Never \
 run a test suite, a build, a type check, a linter or a server. One narrow test, by file or by name, is fine only to settle a \
 specific doubt that reading cannot.";
 
 /// The judge's prompt: the spec, the decisions and the diff. Nothing the working agent said.
 /// `cards`: the ones the change is for, one or several worked together.
 /// `earlier`: what the judge said last round, when `diff` is only the fix for it.
-pub fn judge_prompt(cards: &[Card], project_decisions: &str, diff: &LaneDiff, proofs: &[Proof], earlier: Option<&Judgement>) -> String {
+pub fn judge_prompt(cards: &[Card], project_decisions: &str, diff: &LaneDiff, checks: &[String], earlier: Option<&Judgement>) -> String {
     let mut p = String::new();
     if cards.len() > 1 {
         p.push_str(&format!("This change works {} cards together; judge it against each of them, and say which card a finding is about.\n\n", cards.len()));
@@ -422,10 +422,10 @@ pub fn judge_prompt(cards: &[Card], project_decisions: &str, diff: &LaneDiff, pr
     if !project_decisions.trim().is_empty() {
         p.push_str(&format!("\n## Project decisions\n\n{}\n", project_decisions.trim()));
     }
-    if !proofs.is_empty() {
-        p.push_str("\n## Checks already run\n\n");
-        for pr in proofs {
-            p.push_str(&format!("- `{}`: {}\n", pr.command, if pr.ok { "passed" } else { "failed" }));
+    if !checks.is_empty() {
+        p.push_str("\n## The repository's checks\n\nPitlane runs them beside you and reports a failure itself:\n\n");
+        for c in checks {
+            p.push_str(&format!("- `{c}`\n"));
         }
     }
     if let Some(j) = earlier {

@@ -60,6 +60,7 @@ export default {
   "Checks fail": "Verificações falham",
   "In {name}": "Em {name}",
   "In a lane": "Em uma lane",
+  "Landing": "Integrando",
   "checks pass": "as verificações passam",
   "a check fails": "uma verificação falha",
   "the judge approves": "o juiz aprova",

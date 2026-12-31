@@ -1225,7 +1225,7 @@ async fn proofs_and_a_judge_then_your_review() {
     git(&fx.repo, &["fetch", "-q", "origin"]);
     let flow = fs::read_to_string(fx.repo.join(".pitlane/flow.toml")).unwrap().replace(
         "[verify]\njudge = false\n",
-        "[verify]\ncommands = [\"test -f README.md\", \"echo two failing >&2; false\"]\njudge = true\njudge_model = \"sonnet\"\nmax_rounds = 1\n",
+        "[verify]\ncommands = [\"test -f README.md\", \"sleep 2; echo two failing >&2; false\"]\njudge = true\njudge_model = \"sonnet\"\nmax_rounds = 1\n",
     );
     fs::write(fx.repo.join(".pitlane/flow.toml"), flow).unwrap();
     let id = card(&fx, "Refuse SVG avatars");
@@ -2136,6 +2136,7 @@ async fn the_board_assistant_ends_after_answering_and_a_message_picks_it_back_up
     let second = ends_within(&s, &id, 20).await;
     assert_eq!(second.state, RunState::Done, "{:?}", second.error);
     assert_eq!(second.session_id, first.session_id);
+    assert!(first.resumed_at.is_none() && second.resumed_at >= first.ended_at, "its clock starts again");
     assert!(second.ended_at.is_some() && second.cost_usd > first.cost_usd);
 
     s.assist(fx.repo.clone(), "A third one.".into()).await.unwrap();
@@ -2294,8 +2295,9 @@ async fn a_partial_run_can_ask_for_your_look_before_the_card_goes_on() {
     assert!(cards::wants_recheck(&a.card));
     assert!(s.recheck(fx.repo.clone(), id).unwrap());
     let c = cards::get(&r, id).unwrap();
-    assert_eq!((c.state, c.blocked.is_none()), (CardState::Ready, true), "on at once, nothing read again");
-    assert_eq!(c.paused.as_deref(), Some(meta.id.as_str()), "the next run resumes the session");
+    assert_eq!((c.state, c.blocked.is_none()), (CardState::Running, true), "on at once: nobody presses Run, nothing is read again");
+    let next = s.list(None).unwrap().into_iter().find(|m| m.id != meta.id).expect("its next run started by itself");
+    wait_end(&s, &next.id).await;
 }
 
 /// Under Run all the stage it finished lands first; then, instead of going back to the queue,
@@ -2353,7 +2355,10 @@ async fn run_all_lands_a_stage_then_waits_for_the_look_it_asked_for() {
 
     cards::answer(&r, id, c.questions[0].id, "0").unwrap();
     assert!(s.recheck(fx.repo.clone(), id).unwrap());
-    assert_eq!(card_state(&fx, id).0, CardState::Queued, "back in Run all's queue");
+    assert_eq!(card_state(&fx, id).0, CardState::Running, "on by itself with the answer");
+    let next = s.list(None).unwrap().into_iter().find(|m| m.id != run.id).expect("its next run started by itself");
+    assert!(next.autopilot, "still Run all's");
+    wait_end(&s, &next.id).await;
 }
 
 #[tokio::test]
@@ -2566,6 +2571,13 @@ async fn a_shared_session_stopped_goes_on_with_all_its_cards() {
     for id in &ids {
         settles(&fx, *id, CardState::Running).await;
     }
+    // In progress from the start: the agent itself comes up a moment later.
+    for _ in 0..200 {
+        if s.get(&m.id).unwrap().pid.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     tokio::time::sleep(Duration::from_millis(300)).await;
     s.stop(&m.id).unwrap();
     assert_eq!(wait_end(&s, &m.id).await.state, RunState::Stopped);
@@ -2641,4 +2653,162 @@ async fn the_judge_reads_only_the_fix_and_holds_no_place() {
     assert!(prompts[0].contains("tiers = 6") && !prompts[0].contains("round of fixes"));
     assert!(prompts[1].contains("Tier six is missing.") && prompts[1].contains("fixed = true"));
     assert!(!prompts[1].contains("tiers = 6"), "what was read already is left out");
+}
+
+/// A flow.toml of the fixture's repository with `from` replaced by `to`.
+fn reflow(fx: &Fx, from: &str, to: &str) {
+    let path = fx.repo.join(".pitlane/flow.toml");
+    let flow = fs::read_to_string(&path).unwrap();
+    assert!(flow.contains(from), "{flow}");
+    fs::write(path, flow.replace(from, to)).unwrap();
+}
+
+fn notes_of(s: &Arc<Supervisor>, run: &str) -> Vec<String> {
+    s.read_timeline(run, 0).into_iter().filter_map(|(_, e)| match e { RunEvent::Note { text } => Some(text), _ => None }).collect()
+}
+
+/// A card with no lane yet: its run makes the worktree, and so runs its setup.
+fn laneless(fx: &Fx, title: &str) -> u32 {
+    let r = Repo::open(&fx.repo, fx.home.parent().unwrap(), &fx.home).unwrap();
+    cards::add(&r, NewCard { title: title.into(), body: "Do the thing.".into(), ..Default::default() }).unwrap().id
+}
+
+fn with_origin(fx: &Fx) {
+    let origin = fx.home.parent().unwrap().join("origin.git");
+    git(fx.home.parent().unwrap(), &["init", "-q", "--bare", "-b", "main", origin.to_str().unwrap()]);
+    git(&fx.repo, &["remote", "add", "origin", origin.to_str().unwrap()]);
+    git(&fx.repo, &["push", "-q", "origin", "main"]);
+    git(&fx.repo, &["fetch", "-q", "origin"]);
+}
+
+/// A check that fails while the judge still reads ends the judge: the round of fixes is due anyway.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failing_check_ends_the_judge() {
+    let (fx, _, id) = judged(r#"{"verdict":"approve","summary":"Fine.","findings":[]}"#, 0);
+    reflow(&fx, "[verify]\n", "[verify]\ncommands = [\"false\", \"true\"]\n");
+    let wrapper = fx.home.join("judge.sh");
+    let script = fs::read_to_string(&wrapper).unwrap().replace("export FAKE_JUDGE=", "export FAKE_JUDGE_SLOW=1\nexport FAKE_JUDGE=");
+    fs::write(&wrapper, script).unwrap();
+    let s = Supervisor::new(Config { home: fx.home.clone(), claude_bin: wrapper.to_string_lossy().into_owned(), pit_bin: None });
+    let run = s.start(fx.repo.clone(), id, None, Default::default()).unwrap().id;
+    let end = wait_end(&s, &run).await;
+    assert_eq!((end.proofs_ok, end.verdict, end.judging), (Some(false), None, false));
+    let v: pit_core::verify::Verification = serde_json::from_str(&fs::read_to_string(fx.home.join("runs").join(&run).join("verify.json")).unwrap()).unwrap();
+    assert_eq!(v.proofs.len(), 2, "the checks after it still run");
+    assert!(v.judge.unwrap().judgement.is_none());
+    let judge = s.sessions(None).unwrap().into_iter().find(|m| m.kind == pit_core::runs::SessionKind::Judge).expect("a judge started beside the checks");
+    assert_eq!(judge.state, RunState::Stopped, "{:?}", judge.error);
+}
+
+/// The agent starts while the setup still runs, waits for it with its tool, and the checks wait too.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_agent_starts_beside_the_setup_and_the_checks_wait_for_it() {
+    let fx = fx();
+    with_origin(&fx);
+    reflow(&fx, "[worktree]\n", "[worktree]\nsetup = \"sleep 2; touch installed\"\n");
+    reflow(&fx, "[verify]\n", "[verify]\ncommands = [\"test -f installed\"]\n");
+    let id = laneless(&fx, "Set me up");
+    let s = sup(&fx);
+    let run = s.start(fx.repo.clone(), id, None, Default::default()).unwrap().id;
+    let mut early = false;
+    for _ in 0..200 {
+        let m = s.get(&run).unwrap();
+        if m.pid.is_some() {
+            early = !m.worktree.join("installed").exists();
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(early, "the agent did not wait for the setup");
+    let told = s.setup_wait(&run).await;
+    assert!(told.contains("finished"), "{told}");
+    let end = wait_end(&s, &run).await;
+    assert_eq!((end.state, end.proofs_ok), (RunState::Done, Some(true)), "{:?}", notes_of(&s, &run));
+    let briefing = fs::read_to_string(fx.home.join("runs").join(&run).join("briefing.md")).unwrap();
+    assert!(briefing.contains("The setup is still running") && briefing.contains("touch installed"), "{briefing}");
+    assert_eq!(s.setup_wait(&run).await, "No setup is running: go on.");
+}
+
+/// A run stopped during the setup ends it, and the lane's next run does it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_setup_cut_short_is_due_again() {
+    let fx = fx();
+    with_origin(&fx);
+    reflow(&fx, "[worktree]\n", "[worktree]\nsetup = \"sleep 3; touch installed\"\n");
+    let id = laneless(&fx, "Cut short");
+    let s = sup(&fx);
+    let run = s.start(fx.repo.clone(), id, None, Default::default()).unwrap().id;
+    for _ in 0..200 {
+        if s.get(&run).unwrap().pid.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    s.stop(&run).unwrap();
+    let first = wait_end(&s, &run).await;
+    assert_eq!(first.state, RunState::Stopped);
+    assert!(!first.worktree.join("installed").exists());
+    let r = Repo::open(&fx.repo, fx.home.parent().unwrap(), &fx.home).unwrap();
+    assert!(pit_core::actions::setup_due(&r, &first.branch).is_some());
+    let next = s.start(fx.repo.clone(), id, None, Default::default()).unwrap().id;
+    let _ = s.setup_wait(&next).await;
+    let end = wait_end(&s, &next).await;
+    assert_eq!(end.state, RunState::Done, "{:?}", end.error);
+}
+
+/// Checked, with nothing left to fix, a card you started finishes by itself: it never comes back
+/// only to be approved.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_that_passes_its_checks_finishes_by_itself() {
+    let fx = fx();
+    reflow(&fx, "[verify]\n", "[verify]\ncommands = [\"true\"]\n");
+    let id = card(&fx, "Passes");
+    let s = sup(&fx);
+    let run = s.start(fx.repo.clone(), id, None, Default::default()).unwrap().id;
+    assert_eq!(card_state(&fx, id).0, CardState::Running, "in progress from the start, while its lane is made");
+    assert_eq!(wait_end(&s, &run).await.state, RunState::Done);
+    wait_note(&fx, id, "finished by itself").await;
+    for _ in 0..100 {
+        if card_state(&fx, id).0 == CardState::Done {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the card is {:?}", card_state(&fx, id));
+}
+
+/// A conflict is its agent's to resolve, also on a card you started yourself. This agent never
+/// resolves it, so it is asked a few times in a row and only then does the card wait for you.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conflict_goes_to_the_agent_before_it_ever_reaches_you() {
+    let fx = fx();
+    with_origin(&fx);
+    reflow(&fx, "[verify]\n", "[verify]\ncommands = [\"true\"]\n");
+    let id = card(&fx, "Clashes");
+    aim(&fx, id, "epic");
+    for (branch, text) in [("feat/x", "mine\n"), ("epic", "theirs\n")] {
+        git(&fx.repo, &["switch", "-q", branch]);
+        fs::write(fx.repo.join("same.txt"), text).unwrap();
+        git(&fx.repo, &["add", "same.txt"]);
+        git(&fx.repo, &["commit", "-qm", branch]);
+    }
+    git(&fx.repo, &["switch", "-q", "main"]);
+    let s = sup(&fx);
+    s.start_queue();
+    s.start(fx.repo.clone(), id, None, Default::default()).unwrap();
+    for _ in 0..800 {
+        if card_state(&fx, id).0 == CardState::Blocked {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let r = Repo::open(&fx.repo, fx.home.parent().unwrap(), &fx.home).unwrap();
+    let c = cards::get(&r, id).unwrap();
+    assert_eq!(c.blocked.as_ref().map(|b| b.reason), Some(cards::BlockReason::Conflict), "{:?} {:?}", c.state, c.notes.last());
+    let runs = s.list(None).unwrap();
+    let mut tries: Vec<u32> = runs.iter().filter(|m| m.card == id).map(|m| m.conflicts).collect();
+    tries.sort_unstable();
+    assert_eq!(tries, [0, 1, 2, 3, 4, 5]);
+    assert!(runs.iter().all(|m| m.round == 0), "none of them used up a round of fixes");
+    assert!(fs::read_to_string(runs[0].worktree.join(".briefing-seen")).unwrap().contains("git merge epic"));
 }

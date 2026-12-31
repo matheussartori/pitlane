@@ -33,7 +33,7 @@ import { ScreenBoundary, Toasts, dismissable, installTips, toast } from "./ui";
 import { TOWER_W } from "./layout";
 import { plural, t } from "./i18n";
 import { money, msg, tilde } from "./format";
-import { cards, dropCardPoll, dropLoads, error, fetchedAt, fetching, jobs, load, loadCards, loadQueue, loadReports, loadRuns, problems, queueAll, dequeue, quota, reports, repo, runs, setCards, setError, setFetchedAt, setFetching, setJobs, setProblems, setQuota, setRepo, setReports, setRuns, setYard, yard } from "./store/repo";
+import { cards, dropCardPoll, dropLoads, error, fetchedAt, fetching, isLanding, jobs, load, loadCards, loadQueue, loadReports, loadRuns, problems, queueAll, dequeue, quota, reports, repo, runs, setCards, setError, setFetchedAt, setFetching, setJobs, setProblems, setQuota, setRepo, setReports, setRuns, setYard, yard } from "./store/repo";
 import { createRunAll, batchIds, phaseIn, agentShare } from "./runall";
 import { shortcuts } from "./shortcuts";
 import { inTerminal, isMac, keyLabel, onlyMod } from "./platform";
@@ -752,7 +752,7 @@ export default function App() {
       });
     // Cards: the ones that need you first, then in progress and the Backlog; landed ones only when searched for.
     const order = { needs: 0, progress: 1, queued: 2, backlog: 3, landed: 4 } as const;
-    const placed = (cards() ?? []).map((c) => ({ c, p: place(c, yard()) })).sort((x, y) => order[x.p.column] - order[y.p.column]);
+    const placed = (cards() ?? []).map((c) => ({ c, p: place(c, yard(), isLanding(c)) })).sort((x, y) => order[x.p.column] - order[y.p.column]);
     for (const { c, p } of placed) {
       const last = lastRun(c.id);
       out.push({

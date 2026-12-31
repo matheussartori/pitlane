@@ -10,7 +10,7 @@ impl Supervisor {
     /// One per repository: what you ask next goes to the repository's assistant (it keeps what
     /// was said before), instead of a new Claude Code each time. Once it has answered it ends
     /// like any session, and the next message picks its session back up. Stopped by the
-    /// person, or failed, the next one starts afresh.
+    /// person, failed, or quiet for a while (`ASSIST_REMEMBERS`), the next one starts afresh.
     pub async fn assist(self: &Arc<Self>, repo: PathBuf, text: String) -> Result<()> {
         let r = self.repo(&repo)?;
         let last = self
@@ -21,7 +21,7 @@ impl Supervisor {
             let stopping = self.live().get(&m.id).map(|l| l.stop_requested);
             let goes_on = match stopping {
                 Some(stopped) => !stopped,
-                None => m.state == RunState::Done,
+                None => m.state == RunState::Done && m.ended_at.is_some_and(|t| now_secs().saturating_sub(t) < ASSIST_REMEMBERS),
             };
             if goes_on && self.resume_assist(&m.id, &text).await.is_ok() {
                 return Ok(());
@@ -83,6 +83,7 @@ impl Supervisor {
         let side = assist_side(&r, m.account.clone(), config_dir, text.to_owned(), true);
         let meta = RunMeta {
             state: RunState::Running,
+            resumed_at: Some(now_secs()),
             ended_at: None,
             error: None,
             pid: None,
@@ -181,6 +182,11 @@ impl Supervisor {
         crate::peer::session_of(peer, &pids).and_then(|pid| assistants.get(&pid).cloned())
     }
 }
+
+/// How long after its last answer the Board's box goes on with the same assistant, in seconds.
+/// Past the hour Claude Code's cache is gone: picking it up would read everything ever said to it
+/// again, slowly and at full price, for a list of cards that is new anyway.
+const ASSIST_REMEMBERS: u64 = 60 * 60;
 
 const NEEDS_PIT: &str = "the board assistant needs the pit executable for its board tools";
 

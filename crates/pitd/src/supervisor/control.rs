@@ -139,9 +139,15 @@ impl Supervisor {
                 self.perf.set_waiting(id, true);
                 self.emit(id, RunEvent::Note { text: format!("Waiting for room: Performance lets {allowed} card(s) work at once right now. It starts as soon as one ends or there is room.") });
             }
-            tokio::time::sleep(Duration::from_secs(2)).await;
+            self.room_or(Duration::from_secs(2)).await;
         }
         self.perf.set_waiting(id, false);
+    }
+
+    /// Waits until a place may be free, `at_most` this long (memory and Stop free nothing by
+    /// themselves, so they are looked at again anyway).
+    pub(super) async fn room_or(&self, at_most: Duration) {
+        let _ = tokio::time::timeout(at_most, self.room.notified()).await;
     }
 
     /// A message to the agent while it works: it reads it after its current step.

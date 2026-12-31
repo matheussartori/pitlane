@@ -280,7 +280,7 @@ async fn connection<R: tokio::io::AsyncRead + Unpin>(sup: Arc<Supervisor>, pid: 
         // An approval or a question waits for a person, maybe long: when the asker hangs up
         // meanwhile (Claude Code cancelled it, or its session ended), the wait is dropped so it
         // leaves your list. Its clients send one request per connection, so nothing else comes.
-        let waits = matches!(req, Request::Ask { .. } | Request::Consult { .. });
+        let waits = matches!(req, Request::Ask { .. } | Request::Consult { .. } | Request::SetupWait { .. });
         let answer = if waits {
             tokio::select! {
                 r = handle(&sup, req) => r,
@@ -439,6 +439,7 @@ pub(crate) async fn handle(sup: &Arc<Supervisor>, req: Request) -> Result<Value>
         Request::TelegramPair => sup.telegram.pair().await,
         Request::Tell { run, card, text } => reply(protocol::Relayed { run: sup.tell(run_arg(&run)?, card, &text).await? }),
         Request::Consult { run, question, costly } => Ok(json!({ "text": sup.consult(run_arg(&run)?, question, costly).await })),
+        Request::SetupWait { run } => Ok(json!({ "text": sup.setup_wait(run_arg(&run)?).await })),
         Request::StopAnalyses => reply(Stopped { stopped: sup.stop_where(|m| m.kind == pit_core::runs::SessionKind::Analysis) }),
         // Taken by the connection itself, which answers only once everything has stopped.
         Request::Shutdown => ok(),

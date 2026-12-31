@@ -65,11 +65,20 @@ pub fn open(r: &Repo, root: &Path) -> Result<Repo> {
 /// Makes sure `branch` exists in `rr` with a worktree: the remote's if it has one, else from
 /// `from` (when that branch exists there) or the flow's base, freshly fetched.
 pub fn ensure_branch(rr: &Repo, branch: &str, from: Option<&str>) -> Result<PathBuf> {
+    ensure_branch_with(rr, branch, from, true)
+}
+
+/// `ensure_branch`; without `setup`, a new worktree's setup command is left due.
+fn ensure_branch_with(rr: &Repo, branch: &str, from: Option<&str>, setup: bool) -> Result<PathBuf> {
     if rr.git.rev_parse(&format!("refs/heads/{branch}"))?.is_some() {
         return actions::ensure_worktree(rr, branch);
     }
     let from = from.filter(|f| rr.git.rev_parse(&format!("refs/heads/{f}")).ok().flatten().is_some());
-    Ok(actions::new_lane_from(rr, branch, NewOptions { fetch: true, setup: true }, from)?.path)
+    let path = actions::new_lane_from(rr, branch, NewOptions { fetch: true, setup }, from)?.path;
+    if !setup {
+        actions::defer_setup(rr, branch)?;
+    }
+    Ok(path)
 }
 
 /// Where `stage` is in related repository `rr`, to ship `branch` into it: its remote branch,
@@ -101,7 +110,8 @@ pub fn stage_for(rr: &Repo, branch: &str, stage: &str) -> Result<Option<String>>
 
 /// The run's branch in every related repository. `into` is Run all's Into branch: it is made in
 /// each repository too (from a fresh base) when missing, so the lane can start from and land in
-/// it. `direct` works in `into` itself. A repository that fails is reported and skipped.
+/// it. `direct` works in `into` itself. A new worktree's setup is left due, for the run to do
+/// beside its agent. A repository that fails is reported and skipped.
 pub fn prepare(r: &Repo, branch: &str, into: Option<&str>, direct: bool, note: &dyn Fn(String)) -> Vec<RelatedLane> {
     let mut out: Vec<RelatedLane> = Vec::new();
     for root in roots(r) {
@@ -113,7 +123,7 @@ pub fn prepare(r: &Repo, branch: &str, into: Option<&str>, direct: bool, note: &
                 note(format!("Creating {t} in {} from {}/{}", rr.name, rr.flow.flow.remote, rr.flow.flow.base));
                 ensure_branch(&rr, t, None)?;
             }
-            let worktree = if direct { ensure_branch(&rr, branch, None)? } else { ensure_branch(&rr, branch, into)? };
+            let worktree = ensure_branch_with(&rr, branch, if direct { None } else { into }, false)?;
             let base_sha = rr.git.rev_parse(&format!("refs/heads/{branch}"))?;
             Ok(RelatedLane { name: rr.name.clone(), root: rr.root.clone(), branch: branch.to_owned(), worktree, base_sha })
         })();

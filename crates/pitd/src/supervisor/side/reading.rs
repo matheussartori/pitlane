@@ -1,11 +1,11 @@
 //! A blocked card read again: are its answers enough to go on, or what would get its agent going?
 
 use super::*;
+use crate::supervisor::StartOpts;
 
 impl Supervisor {
     /// A card blocked on its questions, all answered now: a read-only Claude Code session reads it
-    /// again with the answers. Nothing left open: the card goes back to the Backlog (its next Run
-    /// resumes the agent's session with the answers). Something still open: the new questions go
+    /// again with the answers. Nothing left open: the card goes on by itself. Something still open: the new questions go
     /// on the card, which keeps waiting for you. Returns at once; the reading goes on behind.
     pub fn recheck(self: &Arc<Self>, repo: PathBuf, id: u32) -> Result<bool> {
         let r = self.repo(&repo)?;
@@ -16,16 +16,26 @@ impl Supervisor {
         // Its agent asked for your look and you gave it: nothing to read again, the next run
         // hears your answer in its own session.
         if card.blocked.as_ref().is_some_and(|b| b.reason == cards::BlockReason::Check) {
-            let batch = self.latest_run(&r.root, id).is_some_and(|m| m.autopilot);
-            cards::update(&r, id, CardPatch { state: Some(if batch { CardState::Queued } else { CardState::Ready }), ..Default::default() })?;
-            let _ = cards::note(&r, id, "pitlane", if batch {
-                "You answered the agent's check, so the card is back in the queue. Its next run picks up the agent's session with your answer."
-            } else {
-                "You answered the agent's check, so the card is back in the Backlog. Its next run picks up the agent's session with your answer."
-            });
+            self.go_on(&r, id);
+            return Ok(true);
+        }
+        // Its own session is there to resume: the agent that asked hears the answers itself, and
+        // asks again if something is still open. Nobody has to read them first.
+        if card.paused.is_some() {
+            self.go_on(&r, id);
             return Ok(true);
         }
         self.reread(r, id, Reading::Recheck)
+    }
+
+    /// A card you answered goes on by itself, in its agent's session: you never press Run for it.
+    /// When nothing can start now it goes where its next run takes it from, and says why.
+    fn go_on(self: &Arc<Self>, r: &Repo, id: u32) {
+        let Err(e) = self.start(r.root.clone(), id, None, StartOpts::default()) else { return };
+        let batch = self.latest_run(&r.root, id).is_some_and(|m| m.autopilot);
+        let (state, place) = if batch { (CardState::Queued, "the queue") } else { (CardState::Ready, "the Backlog") };
+        let _ = cards::update(r, id, CardPatch { state: Some(state), ..Default::default() });
+        let _ = cards::note(r, id, "pitlane", &format!("You answered, but the card could not go on now ({e:#}): it is in {place}, and its next run picks up the agent's session with your answers."));
     }
 
     /// A card whose agent stopped blocked without asking: a read-only session turns what stopped
@@ -78,14 +88,8 @@ impl Supervisor {
             };
             match (kind, out) {
                 (Reading::Recheck, Ok(true)) => {
-                    // A Run all card goes back to the queue, where the batch takes it again.
-                    let batch = me.latest_run(&r.root, id).is_some_and(|m| m.autopilot);
-                    note(if batch {
-                        "Read again with your answers: nothing else is open, so the card is back in the queue. Its next run picks up the agent's session with the answers."
-                    } else {
-                        "Read again with your answers: nothing else is open, so the card is back in the Backlog. Its next run picks up the agent's session with the answers."
-                    });
-                    let _ = cards::update(&r, id, CardPatch { state: Some(if batch { CardState::Queued } else { CardState::Ready }), ..Default::default() });
+                    note("Read again with your answers: nothing else is open, so the card goes on.");
+                    me.go_on(&r, id);
                 }
                 // Questions to answer: from here it is a card blocked on questions like any other.
                 (_, Ok(false)) => {

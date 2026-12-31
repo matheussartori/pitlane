@@ -204,6 +204,7 @@ impl Supervisor {
                 background: 0,
                 stop_requested: false,
                 admitted: false,
+                setup: None,
                 events,
                 timeline,
                 tx,

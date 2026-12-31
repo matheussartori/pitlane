@@ -136,10 +136,14 @@ impl Supervisor {
             autopilot: opts.autopilot,
             extensions: opts.extensions,
             fix: opts.fix,
+            conflicts: opts.conflicts,
             with,
             ..RunMeta::new(id.clone(), r.root.clone(), card, SessionKind::Run, now)
         };
         self.register(meta.clone())?;
+        // In progress from here, while its lane is made and its agent comes up: a card that sat in
+        // the Backlog, or in review between two rounds, never shows there meanwhile.
+        let _ = set_card_state(&meta, CardState::Running, &self.cfg.home);
         if let (true, Some(_), Some(text)) = (opts.said, &resume, &opts.message) {
             self.emit(&id, RunEvent::Said { text: text.clone() });
         }
@@ -323,9 +327,11 @@ impl Supervisor {
                 said = true;
                 self.emit(&id, RunEvent::Note { text: format!("#{other} is already working in {}; this card starts when it ends.", prep.worktree.display()) });
             }
-            tokio::time::sleep(Duration::from_secs(2)).await;
+            self.room_or(Duration::from_secs(2)).await;
         }
         let mut prep = prep;
+        // The worktree is this run's now: its setup goes on while the agent starts and reads.
+        let setup = self.begin_setup(&id, std::mem::take(&mut prep.setups));
         if let Some(i) = instructions
             .as_deref()
             .map(str::trim)
@@ -370,6 +376,10 @@ impl Supervisor {
         let _ = set_card_state(&self.get(&id)?, CardState::Running, &self.cfg.home);
 
         let ended = self.read_to_end(&id, child).await?;
+        // The checks need what the setup installs; any other end leaves it due for the next run.
+        if ended.ok != Some(true) || self.stop_requested(&id) {
+            setup.cancel().await;
+        }
         let (status, tail, finished_ok) = (ended.status, ended.stderr, ended.ok);
         let stopped = self.stop_requested(&id);
         // A window that refused it mid-run does not undo a session that went on (extra usage, a
@@ -452,7 +462,7 @@ impl Supervisor {
         if self.get(&id).is_ok_and(|m| m.autopilot) {
             self.autopilot(&id).await;
         } else {
-            self.after_review(&id);
+            self.after_review(&id).await;
         }
         Ok(())
     }

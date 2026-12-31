@@ -169,7 +169,8 @@ impl Supervisor {
                     last.ok_or_else(|| anyhow::anyhow!(why)),
                 )
             }
-            Ok(Err(e)) => (RunState::Failed, None, Err(e)),
+            // Stopped as it came up, it can end before it read its first message.
+            Ok(Err(e)) => (if stopped { RunState::Stopped } else { RunState::Failed }, None, Err(e)),
             Err(_) => {
                 if let Some(pid) = self.get(&id).ok().and_then(|m| m.pid) {
                     end_group(pid);

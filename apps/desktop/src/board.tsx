@@ -1,4 +1,5 @@
 // Board: cards grouped by who acts next. A card linked to a lane carries that lane's track.
+import { isLanding } from "./store/repo";
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js";
 import { api, isLive, type Card, type Plan, type RunMeta, type Verification, type Yard } from "./api";
 import { columnEmpty, columnIcon, columnTitle, columns, holdNote, latestRun, movesFor, onItsWay, place, reviewSummary, unblockActions, type Column, type Move, works, cardsOf } from "./cards";
@@ -231,14 +232,14 @@ export function BoardView(props: {
     };
     return sorted().map((c) => {
       const asking = props.runs.find((r) => works(r, c.id) && isLive(r.state) && r.waiting.length > 0);
-      if (c.state === "review" && !asking) {
+      if (c.state === "review" && !asking && !isLanding(c)) {
         const last = latestRun(props.runs, c.id);
         const r = reviewSummary(last, last ? verdicts.latest?.get(last.id) : null);
-        return same({ card: c, p: { ...place(c, props.yard), chip: r.chip, icon: r.icon, label: r.label, why: r.text } });
+        return same({ card: c, p: { ...place(c, props.yard, isLanding(c)), chip: r.chip, icon: r.icon, label: r.label, why: r.text } });
       }
       const p = asking
-        ? { ...place(c, props.yard), column: "needs" as const, chip: "needs" as const, icon: "needs" as const, label: asking.waiting[0]!.tool === "Bash" ? t("Wants to run") : t("Wants {tool}", { tool: asking.waiting[0]!.tool }), why: t("Asks to run {detail}", { detail: asking.waiting[0]!.detail }) }
-        : place(c, props.yard);
+        ? { ...place(c, props.yard, isLanding(c)), column: "needs" as const, chip: "needs" as const, icon: "needs" as const, label: asking.waiting[0]!.tool === "Bash" ? t("Wants to run") : t("Wants {tool}", { tool: asking.waiting[0]!.tool }), why: t("Asks to run {detail}", { detail: asking.waiting[0]!.detail }) }
+        : place(c, props.yard, isLanding(c));
       const note = props.phase === "working" && props.queued.includes(c.id) ? holdNote(c.id, props.cards ?? [], busy, moving) : null;
       return same({ card: c, p: note && p.column === "queued" ? { ...p, why: note } : p });
     });

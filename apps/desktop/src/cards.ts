@@ -129,7 +129,8 @@ function laneOf(card: Card, yard: Yard | null): Lane | undefined {
   return yard?.lanes.find((l) => l.branch === card.lane);
 }
 
-export function place(card: Card, yard: Yard | null): Placement {
+/** `landing`: its lane is in the merge queue, or shipping. */
+export function place(card: Card, yard: Yard | null, landing = false): Placement {
   const lane = laneOf(card, yard);
   const open = card.questions?.filter((q) => q.answer == null) ?? [];
 
@@ -137,16 +138,20 @@ export function place(card: Card, yard: Yard | null): Placement {
     return { column: "needs", chip: "needs", icon: "needs", label: plural(open.length, "{n} question", "{n} questions"), why: open[0]!.text };
   if (card.state === "blocked") {
     const b = card.blocked;
-    // Answered: Pitlane reads it again, and it goes back to the Backlog on its own when nothing else is open.
-    if (b?.checking) return { column: "needs", chip: "running", icon: "verify", label: t(b.reason === "stuck" ? "Working out what it needs" : "Rereading with your answers"), why: b.detail || about(card) };
+    // Answered: Pitlane reads it again, and it goes on by itself when nothing else is open.
+    if (b?.checking) return { column: "progress", chip: "running", icon: "verify", label: t(b.reason === "stuck" ? "Working out what it needs" : "Rereading with your answers"), why: b.detail || about(card) };
     const why = b?.detail || about(card);
     // Pitlane tries it again by itself: say when.
     if (b?.retry_at) {
       const at = timeOfDay(b.retry_at);
-      return { column: "needs", chip: "queued", icon: "refresh", label: t("Tries again at {time}", { time: at }), why };
+      return { column: "queued", chip: "queued", icon: "refresh", label: t("Tries again at {time}", { time: at }), why };
     }
     return { column: "needs", chip: "needs", icon: "blocked", label: t(blockLabel[b?.reason ?? "other"]), why };
   }
+  // At work, whatever its lane says meanwhile: what an agent has in hand never waits on you.
+  if (card.state === "running") return { column: "progress", chip: "running", icon: "run", label: t("Running") };
+  if (card.state === "verifying") return { column: "progress", chip: "running", icon: "verify", label: t("Checking") };
+  if (landing && card.state === "review") return { column: "progress", chip: "running", icon: "run", label: t("Landing") };
   // Landed in the branch it was asked for (Run all's Into): done, whatever its own lane waits on.
   if (card.target && (card.state === "done" || card.state === "in-dev"))
     return { column: "landed", chip: "done", icon: "done", label: t("In {name}", { name: card.target }) };
@@ -163,7 +168,6 @@ export function place(card: Card, yard: Yard | null): Placement {
   }
   if (card.state === "review")
     return { column: "needs", chip: "needs", icon: "review", label: t("Ready to review") };
-  if (card.state === "verifying") return { column: "progress", chip: "running", icon: "verify", label: t("Checking") };
   if (card.state === "done" || lane?.in_production)
     return { column: "landed", chip: "done", icon: "done", label: t("In {name}", { name: card.target ?? yard?.production ?? "main" }) };
   if (card.state === "in-dev" || lane?.in_stages.length)
@@ -174,8 +178,7 @@ export function place(card: Card, yard: Yard | null): Placement {
       ? { column: "queued", chip: "queued", icon: "pause", label: t("Paused"), why: about(card) }
       : { column: "queued", chip: "queued", icon: "queued", label: t("Queued"), why: about(card) };
   // Ready or inbox with a lane: sent back to the backlog (from Blocked, say); its next run goes on in that lane.
-  if (card.state === "running" || (lane && card.state !== "ready" && card.state !== "inbox"))
-    return { column: "progress", chip: "running", icon: "run", label: card.state === "running" ? t("Running") : t("In a lane") };
+  if (lane && card.state !== "ready" && card.state !== "inbox") return { column: "progress", chip: "running", icon: "run", label: t("In a lane") };
   // Held by you: Analyse and Start leave it out.
   if (card.held != null) return { column: "backlog", chip: "queued", icon: "pause", label: t("On hold"), why: card.held || about(card) };
   // Stopped mid-work: its next run resumes the session, with all the agent did and said.

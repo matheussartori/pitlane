@@ -72,6 +72,10 @@ pub fn serve_approver(run: String) -> Result<()> {
                     "query": { "type": "string", "description": "Words, or a decision id." } },
                     "required": ["query"] }
             }, {
+                "name": "setup",
+                "description": "Waits until the setup of your worktree (installing dependencies, say) has ended and tells how it went. Pitlane runs it beside you when the briefing says so: call this before the first test, build or script that needs it. It answers at once when nothing is left to wait for.",
+                "inputSchema": { "type": "object", "properties": {} }
+            }, {
                 "name": "tell",
                 "description": TELL_TOOL,
                 "inputSchema": { "type": "object", "properties": {
@@ -118,6 +122,28 @@ pub fn serve_approver(run: String) -> Result<()> {
                         Err(e) => json!({ "content": [{ "type": "text", "text": format!("Pitlane could not ask anyone ({e:#}): go with your recommendation and record it with the note tool.") }] }),
                     };
                     // A cancelled request gets no answer.
+                    if waits.close(&id) {
+                        send(&out, json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+                    }
+                });
+                continue;
+            }
+            ("tools/call", "setup") => {
+                let (out, run, waits) = (out.clone(), run.clone(), waits.clone());
+                waits.open(&id);
+                std::thread::spawn(move || {
+                    let waited = (|| {
+                        let (_, home) = pit_core::default_homes();
+                        let mut c = pit_core::runs::Client::connect(&home, None)?;
+                        if !waits.attach(&id, &c) {
+                            bail!("cancelled");
+                        }
+                        c.setup_wait(&run)
+                    })();
+                    let result = match waited {
+                        Ok(text) => json!({ "content": [{ "type": "text", "text": text }] }),
+                        Err(e) => json!({ "content": [{ "type": "text", "text": format!("{e:#}") }], "isError": true }),
+                    };
                     if waits.close(&id) {
                         send(&out, json!({ "jsonrpc": "2.0", "id": id, "result": result }));
                     }
