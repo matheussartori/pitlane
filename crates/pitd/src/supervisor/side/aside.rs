@@ -51,6 +51,7 @@ impl Supervisor {
         }
         let side = Side {
             kind: SessionKind::Aside,
+            yours: true,
             repo: m.repo.clone(),
             cwd: m.worktree.clone(),
             card: m.card,

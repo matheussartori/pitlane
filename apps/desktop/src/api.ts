@@ -933,7 +933,7 @@ export interface PerfSample {
 }
 export interface PerfEvent {
   t: number;
-  kind: "full" | "light" | "away" | "back" | "paused_mode" | "paused_memory" | "paused_heat" | "resumed" | "paused_you" | "resumed_you";
+  kind: "full" | "light" | "away" | "back" | "paused_mode" | "paused_memory" | "parked" | "paused_heat" | "resumed" | "paused_you" | "resumed_you";
   card?: number;
   title?: string;
   n?: number;

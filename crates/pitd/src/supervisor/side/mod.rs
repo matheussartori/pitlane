@@ -50,6 +50,8 @@ const GATE_LIMIT: Duration = Duration::from_secs(4 * 60 * 60);
 /// (without the stream-json ones, which `side_command` adds).
 pub(super) struct Side {
     pub(super) kind: SessionKind,
+    /// You opened it and are waiting on it: it never waits for room.
+    pub(super) yours: bool,
     pub(super) repo: PathBuf,
     pub(super) cwd: PathBuf,
     pub(super) card: u32,
@@ -129,6 +131,14 @@ impl Supervisor {
 
     /// Runs a recorded side session's Claude Code to its end and records how it ended.
     pub(super) async fn drive_side(&self, id: String, side: Side) -> Result<String> {
+        // Its time starts once it is in.
+        if !side.yours {
+            self.wait_room(&id).await;
+            if self.stop_requested(&id) {
+                self.end_session(&id, RunState::Stopped, None, |m| m.error = Some("was stopped".into()));
+                anyhow::bail!("was stopped");
+            }
+        }
         let mut cmd = self.side_command(&id, &side)?;
         let work = async {
             let first = runs::claude_user_line_with(&self.in_their_language(&side.prompt), &side.images);

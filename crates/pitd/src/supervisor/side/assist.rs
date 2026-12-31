@@ -211,6 +211,7 @@ fn assist_side(r: &Repo, account: String, config_dir: Option<PathBuf>, text: Str
     ];
     Side {
         kind: SessionKind::Assist,
+        yours: true,
         repo: r.root.clone(),
         cwd: r.root.clone(),
         card: 0,

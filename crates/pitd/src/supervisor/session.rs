@@ -106,6 +106,7 @@ impl Supervisor {
             live.get_mut(id).is_some_and(|l| {
                 l.stdin = stdin;
                 l.turn = true;
+                l.up_since = pit_core::time::now_secs();
                 l.meta.state = runs::RunState::Running;
                 l.stop_requested
             })

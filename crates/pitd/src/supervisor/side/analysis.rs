@@ -245,6 +245,7 @@ impl Supervisor {
         }
         let side = Side {
             kind: SessionKind::Analysis,
+            yours: false,
             repo: repo.to_owned(),
             cwd: repo.to_owned(),
             card: card.id,

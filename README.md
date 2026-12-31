@@ -136,7 +136,7 @@ flowchart TB
 | **Preview** | ⌥6 | A lane's dev server inside the app. The URL is detected from terminal output. |
 | **Ledger** | ⌥7 | Runs, accounts, models, tokens and cost. |
 | **Reports** | ⌥8 | One report per delivery, growing with every card that lands in its branch, and what its conclusion merged and did. Exportable to PDF. |
-| **Performance** | ⌥9 | Resource use of the daemon and its agents. |
+| **Performance** | ⌥9 | What the agents take of this machine, and how it is shared: a session starts only when what it usually takes fits in the free memory; when memory gets tight the newest one leaves at the end of a step and goes on, in the same conversation, once there is room. Setups and checks take turns. |
 
 Also included:
 

@@ -136,11 +136,18 @@ impl Supervisor {
             if self.stop_requested(id) {
                 break;
             }
-            self.emit(id, RunEvent::Note { text: format!("Checking: {cmd}") });
             let (wt, c, me, rid) = (worktree.to_owned(), cmd.clone(), Arc::clone(self), id.to_owned());
-            let proof = tokio::task::spawn_blocking(move || pit_core::verify::run_proof(&wt, &c, &|| me.stop_requested(&rid)))
-                .await
-                .unwrap_or_else(|e| pit_core::verify::Proof { command: cmd.clone(), ok: false, code: None, duration_ms: 0, tail: e.to_string() });
+            let proof = tokio::task::spawn_blocking(move || {
+                let stopped = || me.stop_requested(&rid);
+                let note = |text: String| me.emit(&rid, RunEvent::Note { text });
+                let _turn = me.heavy.turn(&|| me.perf.slack(), &stopped, || note(format!("Waiting its turn to check: {c}")))?;
+                note(format!("Checking: {c}"));
+                Some(pit_core::verify::run_proof(&wt, &c, &stopped))
+            })
+            .await
+            .unwrap_or_else(|e| Some(pit_core::verify::Proof { command: cmd.clone(), ok: false, code: None, duration_ms: 0, tail: e.to_string() }));
+            // Stopped while it waited its turn.
+            let Some(proof) = proof else { break };
             self.emit(id, RunEvent::Proof { command: proof.command.clone(), ok: proof.ok, duration_ms: proof.duration_ms });
             if !proof.ok {
                 failed.send_replace(true);
@@ -279,6 +286,7 @@ impl Supervisor {
         }
         let side = Side {
             kind: SessionKind::Judge,
+            yours: false,
             repo: meta.repo.clone(),
             cwd: meta.worktree.clone(),
             card: meta.card,

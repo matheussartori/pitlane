@@ -5,9 +5,9 @@ export default {
   "Agents’ language": "Idioma dos agentes",
   "Run all": "Run all",
   "Agents at once": "Agentes ao mesmo tempo",
-  "How many cards Claude works at the same time. Each one runs its own tests and builds.": "Quantos cards o Claude trabalha ao mesmo tempo. Cada um roda os próprios testes e builds.",
+  "The most cards worked at the same time. Fewer work when the memory does not fit them all.": "O máximo de cards trabalhados ao mesmo tempo. São menos quando não cabem todos na memória.",
   "Fit to this Mac": "Ajustar a este Mac",
-  "Start fewer while the Mac is loaded (CPU or memory) and more again once it has room.": "Começa menos enquanto o Mac está carregado (CPU ou memória) e volta a subir quando houver folga.",
+  "An agent starts only when it fits in the free memory. When memory gets tight, the newest one leaves at the end of a step and comes back by itself.": "Um agente só começa quando cabe na memória livre. Quando ela aperta, o mais novo sai no fim de um passo e volta sozinho.",
   "What Claude writes for you: questions, notes, replies, summaries. Code and commits keep the repository’s style. From the next session on.":
     "O que o Claude escreve para você: perguntas, notas, respostas, resumos. Código e commits seguem o estilo do repositório. Vale a partir da próxima sessão.",
   "System default": "Padrão do sistema",

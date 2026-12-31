@@ -17,6 +17,7 @@ mod autopilot;
 mod card;
 mod consult;
 mod control;
+mod heavy;
 mod launch;
 mod moves;
 mod queue;
@@ -118,6 +119,15 @@ struct Live {
     /// Let through `wait_room` and about to start its process: counted as working already, so
     /// runs leaving the wait together never take more room than there is.
     admitted: bool,
+    /// Tools it called whose result has not come: with none, it is between two steps.
+    tools: std::collections::HashSet<String>,
+    /// When its process came up.
+    up_since: u64,
+    /// Performance wants its memory: it is ended at the end of its current step.
+    parking: bool,
+    /// Ended to free memory, and picked up again once there is room. What was said to it
+    /// meanwhile waits here.
+    parked: Option<Vec<String>>,
     events: usize,
     /// `timeline.jsonl`, open to append to.
     timeline: Option<fs::File>,
@@ -141,6 +151,10 @@ pub struct Supervisor {
     queue_wake: tokio::sync::Notify,
     /// A place may be free (a session ended, or its judge took over): runs waiting look again.
     room: tokio::sync::Notify,
+    /// The sessions waiting for room, in the order they go in.
+    line: Mutex<Vec<control::InLine>>,
+    /// The turns of the setups and checks Pitlane runs.
+    heavy: heavy::Heavy,
     /// Bumped by Stop all: work queued before it (analyses waiting for a slot) never starts.
     epoch: AtomicU64,
     /// Cards being started (routing can take a while): a second start of the same card waits out.
@@ -209,6 +223,8 @@ impl Supervisor {
             queue: Mutex::new(queue),
             queue_wake: tokio::sync::Notify::new(),
             room: tokio::sync::Notify::new(),
+            line: Mutex::default(),
+            heavy: heavy::Heavy::default(),
             epoch: AtomicU64::new(0),
             starting: Mutex::new(Default::default()),
             analysis_gate: Arc::new(tokio::sync::Semaphore::new(ANALYSES_AT_ONCE)),

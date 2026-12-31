@@ -83,15 +83,19 @@ impl Supervisor {
             tokio::task::spawn_blocking(move || {
                 let (watcher, run) = (Arc::clone(&me), id.clone());
                 let cancelled = Arc::new(move || ended.load(Ordering::SeqCst) || watcher.stop_requested(&run));
-                let said = pit_core::procs::watched(cancelled, || setups.iter().map(|d| me.set_up(&id, d)).collect::<Vec<_>>());
+                let said = pit_core::procs::watched(cancelled.clone(), || setups.iter().map(|d| me.set_up(&id, d, &*cancelled)).collect::<Vec<_>>());
                 let _ = tx.send(Some(said.join("\n\n")));
             });
         }
         Running { over, done }
     }
 
-    fn set_up(&self, id: &str, d: &Due) -> String {
+    fn set_up(&self, id: &str, d: &Due, cancelled: &dyn Fn() -> bool) -> String {
         let note = |text: String| self.emit(id, RunEvent::Note { text });
+        let wait = || note(format!("The setup of {} waits its turn", d.name));
+        let Some(_turn) = self.heavy.turn(&|| self.perf.slack(), cancelled, wait) else {
+            return format!("`{}` did not start in {}: the run ended.", d.command, d.name);
+        };
         note(format!("Setting up {} beside the agent: {}", d.name, d.command));
         let t = std::time::Instant::now();
         let ran = Repo::open(&d.root, &super::home_dir(), &self.cfg.home).and_then(|r| actions::run_setup(&r, &d.branch, &d.worktree));

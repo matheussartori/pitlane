@@ -50,15 +50,18 @@ impl Supervisor {
                     .values()
                     .map(|l| crate::perf::LiveSession {
                         meta: l.meta.clone(),
+                        up_since: l.up_since,
                     })
                     .collect();
                 let m = Arc::clone(&me);
-                let notes = tokio::task::spawn_blocking(move || m.perf.tick(&sessions))
+                let step = tokio::task::spawn_blocking(move || m.perf.tick(&sessions))
                     .await
                     .unwrap_or_default();
-                for (id, text) in notes {
+                for (id, text) in step.notes {
                     me.emit(&id, RunEvent::Note { text });
                 }
+                step.park.iter().for_each(|id| me.park(id, true));
+                step.keep.iter().for_each(|id| me.park(id, false));
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
         });
@@ -97,15 +100,56 @@ impl Supervisor {
         }
     }
 
-    /// A card's run waits here, before its agent starts, while the mode or the memory has no
-    /// room for one more. Stop ends the wait.
+    /// Asks a card's session to leave at the end of its current step, to free what it holds (or,
+    /// memory being back, lets it stay). `drive` picks it up again when there is room.
+    pub fn park(&self, id: &str, on: bool) {
+        if let Some(l) = self.live().get_mut(id) {
+            l.parking = on && l.meta.kind == SessionKind::Run;
+        }
+    }
+
+    /// Between two steps, a session asked to leave leaves: no tool is running, nothing it left in
+    /// the background would be lost and nobody is being waited for. Claude Code has its
+    /// conversation saved up to here, so nothing of the work is.
+    pub(super) fn leave_between_steps(&self, id: &str) {
+        let pid = {
+            let mut live = self.live();
+            let Some(l) = live.get_mut(id) else { return };
+            if !l.parking || l.stop_requested || l.parked.is_some() || !l.tools.is_empty() || l.background > 0 || !l.pending.is_empty() {
+                return;
+            }
+            let Some(pid) = l.meta.pid else { return };
+            l.parking = false;
+            l.parked = Some(Vec::new());
+            pid
+        };
+        signal(pid, pit_core::sys::SIGINT);
+        let (live, run) = (Arc::clone(&self.live), id.to_owned());
+        tokio::spawn(async move {
+            tokio::time::sleep(STOP_GRACE).await;
+            let same = live.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&run).is_some_and(|l| l.meta.pid == Some(pid));
+            if same {
+                end_group(pid);
+            }
+        });
+    }
+
+    /// A session waits here, before its process starts, while the mode or the memory has no room
+    /// for one more. You never wait for what you open yourself (`Side::yours`). What finishes work already begun (a judge, a round of fixes, a session that
+    /// left to free memory) goes first, then the others as they came. Stop ends the wait.
     pub(super) async fn wait_room(&self, id: &str) {
         if !self.perf.enabled() {
             return;
         }
+        let Ok(m) = self.get(id) else { return };
+        let back = self.live().get(id).is_some_and(|l| l.parked.is_some());
         // A round of fixes goes on from work already begun, whose place another card may have taken
         // while the judge read: it goes in over the limit, one at most.
-        let extra = u32::from(self.get(id).is_ok_and(|m| m.fix));
+        let extra = u32::from(m.fix);
+        let new = crate::perf::Need { id: id.to_owned(), repo: m.repo.clone(), kind: m.kind };
+        let after = !(back || m.fix || m.kind == SessionKind::Judge);
+        let _line = Leaving(self, id);
+        self.line.lock().unwrap().push(InLine { id: id.to_owned(), after, by_count: false });
         let mut said = false;
         loop {
             if self.stop_requested(id) {
@@ -114,8 +158,9 @@ impl Supervisor {
             // Read before taking the list: Performance's own lock is never taken under it.
             let held = self.perf.held_ids();
             let allowed = self.perf.allowed() + extra;
-            {
-                // Counted and claimed under one lock: runs waiting together never all go in.
+            let room = self.perf.room();
+            let by_count = {
+                // Counted and claimed under one lock: sessions waiting together never all go in.
                 let mut live = self.live();
                 let working = live
                     .values()
@@ -127,17 +172,39 @@ impl Supervisor {
                             && !held.contains(&l.meta.id)
                     })
                     .count() as u32;
-                if working < allowed {
-                    if let Some(l) = live.get_mut(id) {
-                        l.admitted = true;
-                    }
-                    break;
+                let by_count = m.kind == SessionKind::Run && working >= allowed;
+                let mut line = self.line.lock().unwrap();
+                let at = line.iter().position(|w| w.id == id).unwrap_or_default();
+                if let Some(w) = line.get_mut(at) {
+                    w.by_count = by_count;
                 }
-            }
+                // Who is ahead and waits only for a card's place holds back no one else.
+                let my_turn = !line.iter().enumerate().any(|(i, w)| w.id != id && !w.by_count && (!w.after && after || w.after == after && i < at));
+                drop(line);
+                if !by_count && my_turn {
+                    let others: Vec<crate::perf::Need> = live
+                        .values()
+                        .filter(|l| l.meta.id != id && (l.meta.pid.is_some() || l.admitted))
+                        .map(|l| crate::perf::Need { id: l.meta.id.clone(), repo: l.meta.repo.clone(), kind: l.meta.kind })
+                        .collect();
+                    if room.fits(&others, &new) {
+                        if let Some(l) = live.get_mut(id) {
+                            l.admitted = true;
+                        }
+                        break;
+                    }
+                }
+                by_count
+            };
             if !said {
                 said = true;
                 self.perf.set_waiting(id, true);
-                self.emit(id, RunEvent::Note { text: format!("Waiting for room: Performance lets {allowed} card(s) work at once right now. It starts as soon as one ends or there is room.") });
+                let text = if by_count {
+                    format!("Waiting for room: Performance lets {allowed} card(s) work at once right now. It starts as soon as one ends or there is room.")
+                } else {
+                    "Waiting for memory: it starts as soon as what it usually takes fits in what is free.".to_owned()
+                };
+                self.emit(id, RunEvent::Note { text });
             }
             self.room_or(Duration::from_secs(2)).await;
         }
@@ -157,6 +224,13 @@ impl Supervisor {
             let l = live
                 .get_mut(id)
                 .with_context(|| format!("run {id} is not running; resume it to continue"))?;
+            // Away to free memory: it reads this as soon as it is back.
+            if let Some(kept) = l.parked.as_mut() {
+                kept.push(text.to_owned());
+                drop(live);
+                self.emit(id, RunEvent::Said { text: text.to_owned() });
+                return Ok(());
+            }
             if !l.stdin.is_open() {
                 bail!("the agent already finished this session; resume it to continue");
             }
@@ -373,6 +447,23 @@ impl Supervisor {
             }
         });
         Ok(())
+    }
+}
+
+/// A session waiting for room.
+pub(super) struct InLine {
+    id: String,
+    /// It starts something new: what finishes work already begun goes first.
+    after: bool,
+    /// It waits for a card's place, not for memory.
+    by_count: bool,
+}
+
+/// Leaves the line of the sessions waiting for room when dropped.
+struct Leaving<'a>(&'a Supervisor, &'a str);
+impl Drop for Leaving<'_> {
+    fn drop(&mut self) {
+        self.0.line.lock().unwrap().retain(|w| w.id != self.1);
     }
 }
 

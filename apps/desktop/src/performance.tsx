@@ -98,7 +98,7 @@ export function PerformanceView(props: { onOpen: (id: string) => void }) {
       const v = s.temps?.[p];
       if (v != null && levelOf(p, v) === "critical") parts.push(t("{part} is too hot ({v}).", { part: partName(p), v: celsius(v) }));
     }
-    if (s.tight) parts.push(s.critical ? t("Memory is critical: fewer agents until it eases.") : t("Memory is tight: one fewer agent until it eases."));
+    if (s.tight) parts.push(s.critical ? t("Memory is critical: agents leave at the end of a step and come back by themselves.") : t("Memory is tight: the newest agent leaves at the end of a step and comes back by itself."));
     if (s.hot) parts.push(s.hot_critical ? t("The Mac is overheating: one agent until it cools.") : t("The Mac is too warm: one fewer agent until it cools."));
     return parts.join(" ");
   };
@@ -255,7 +255,7 @@ function ModeCard(props: { snap: PerfSnapshot; onSet: (p: Parameters<typeof api.
                   {t("Background priority")}
                 </label>
               </li>
-              <li class="muted">{t("Pauses early when memory gets tight")}</li>
+              <li class="muted">{t("Frees memory early, before the Mac slows down")}</li>
             </>
           ),
         },
@@ -266,7 +266,7 @@ function ModeCard(props: { snap: PerfSnapshot; onSet: (p: Parameters<typeof api.
             <>
               <li><span class="perf-fig">{max()}</span> {t("cards at once")}</li>
               <li>{t("Full priority, the Mac stays awake")}</li>
-              <li class="muted">{t("Pauses only when memory runs out")}</li>
+              <li class="muted">{t("Frees memory only when it runs out")}</li>
             </>
           ),
         },
@@ -804,6 +804,8 @@ function eventText(e: PerfEvent): string {
       return t("Paused {card}: the mode lets {n} at once", { card, n: plural(n, "{n} card", "{n} cards") });
     case "paused_memory":
       return t("Paused {card}: memory is tight ({n}% free)", { card, n });
+    case "parked":
+      return t("{card} left for now to free memory", { card });
     case "paused_heat":
       return n ? t("Paused {card}: the Mac is overheating") : t("Paused {card}: the Mac is too warm");
     case "resumed":

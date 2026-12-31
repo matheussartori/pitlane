@@ -43,6 +43,7 @@ impl Supervisor {
         let side = Side {
             // An analysis to everything that counts sessions: it reads, it is no run.
             kind: SessionKind::Analysis,
+            yours: true,
             repo: r.root.clone(),
             cwd: r.root.clone(),
             card: id,

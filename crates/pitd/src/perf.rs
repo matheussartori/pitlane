@@ -7,11 +7,19 @@
 //!
 //! Every 2 s the governor samples the Mac (memory pressure, free memory, swap, CPU, macOS's
 //! thermal pressure) and each agent's process tree (memory as Activity Monitor counts it,
-//! `phys_footprint`). When more cards work than the mode, the memory or the heat allows, it
-//! pauses the newest (for memory the largest, for heat the busiest) with SIGSTOP on its whole
-//! tree and resumes it with SIGCONT when there is room. CPU alone never pauses a card: a busy
-//! Mac is the point of Full, and Light already keeps agents off the performance cores.
-//! A pause loses nothing: the process, its conversation, its context and the command it was
+//! `phys_footprint`). It looks at trees, never at what the agent is: any CLI counts the same.
+//!
+//! **Memory** decides who comes in: a session starts when what it usually takes in its
+//! repository (`Typical`, measured) fits in what is free, beside what the ones at work may still
+//! grow to. "Agents at once" is only the ceiling. When memory gets tight all the same, the newest
+//! card's session is ended at the end of its current step and picked up again, in the same
+//! conversation, once there is room (`Tick::park`): a paused process would keep all it holds.
+//!
+//! **The mode and the heat** pause instead: when more cards work than they allow, the newest (for
+//! heat the busiest) gets SIGSTOP on its whole tree and SIGCONT when there is room. The same
+//! holds back, when memory is critical, a session whose step does not end. CPU alone never pauses
+//! a card: a busy Mac is the point of Full, and Light already keeps agents off the performance
+//! cores. A pause loses nothing: the process, its conversation, its context and the command it was
 //! running are frozen in place, and Claude Code's stream watchdog retries a request that went
 //! quiet meanwhile (`CLAUDE_STREAM_IDLE_TIMEOUT_MS`, raised for runs). Stop on a paused run
 //! resumes it first so it can end cleanly.
@@ -131,6 +139,104 @@ struct Event {
     n: Option<u64>,
 }
 
+/// A session that is at work or wants to be, as memory sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Need {
+    pub id: String,
+    pub repo: PathBuf,
+    pub kind: SessionKind,
+}
+
+/// What a session of each kind took in each repository, its last few times, in MB.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Typical(HashMap<String, Vec<u64>>);
+
+const MB: u64 = 1024 * 1024;
+/// Sessions a repository's usual size is read from.
+const TYPICAL_OF: usize = 8;
+
+impl Typical {
+    fn key(repo: &Path, kind: SessionKind) -> String {
+        format!("{}|{}", repo.display(), serde_json::to_value(kind).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default())
+    }
+
+    /// The middle of what was measured; before any measure, a cautious guess.
+    fn bytes(&self, n: &Need) -> u64 {
+        let mut seen = self.0.get(&Self::key(&n.repo, n.kind)).cloned().unwrap_or_default();
+        if seen.is_empty() {
+            return MB * if matches!(n.kind, SessionKind::Run | SessionKind::Finish) { 1200 } else { 450 };
+        }
+        seen.sort_unstable();
+        seen[seen.len() / 2] * MB
+    }
+
+    /// Takes in one ended session: what it held nine tenths of the time, so a build that peaked
+    /// for a second does not speak for the whole session. Too short a session says nothing.
+    fn learn(&mut self, n: &Need, mut samples: Vec<u64>) -> bool {
+        if samples.len() < 5 {
+            return false;
+        }
+        samples.sort_unstable();
+        let seen = self.0.entry(Self::key(&n.repo, n.kind)).or_default();
+        seen.push((samples[(samples.len() - 1) * 9 / 10] / MB).max(1));
+        if seen.len() > TYPICAL_OF {
+            seen.remove(0);
+        }
+        true
+    }
+}
+
+fn typical_path(home: &Path) -> PathBuf {
+    home.join("footprints.json")
+}
+
+/// The memory there is, as the last sample saw it: who may start is read from this.
+#[derive(Debug, Clone, Default)]
+pub struct Room {
+    /// False when memory holds nobody back: no sample yet, or "Fit to this Mac" is off.
+    governed: bool,
+    free: u64,
+    /// Kept free for you.
+    reserve: u64,
+    /// Tight now, or it was a moment ago.
+    unsettled: bool,
+    mem: HashMap<String, u64>,
+    typical: Typical,
+}
+
+impl Room {
+    /// Whether `new` fits beside `others` (at work, or let in and about to be). With nobody else
+    /// at work it always does: something always moves.
+    pub fn fits(&self, others: &[Need], new: &Need) -> bool {
+        if !self.governed || others.is_empty() {
+            return true;
+        }
+        if self.unsettled {
+            return false;
+        }
+        // The ones at work may not have grown to their usual size yet.
+        let coming: u64 = others.iter().map(|o| self.typical.bytes(o).saturating_sub(self.mem.get(&o.id).copied().unwrap_or(0))).sum();
+        self.free >= self.reserve + coming + self.typical.bytes(new)
+    }
+}
+
+/// What a governor step decided, for the supervisor to carry out.
+#[derive(Debug, Default)]
+pub struct Tick {
+    /// Notes for the runs it paused or resumed.
+    pub notes: Vec<(String, String)>,
+    /// End these at the end of their current step, to free their memory.
+    pub park: Vec<String>,
+    /// Memory came back before their step ended: they stay.
+    pub keep: Vec<String>,
+}
+
+/// Seconds a session asked to leave may take to end its step before critical memory pauses it.
+const STEP_PATIENCE: u64 = 60;
+/// A session just started or picked up again works at least this long before memory ends it.
+const PARK_AFTER: u64 = 120;
+
 #[derive(Default)]
 struct State {
     cfg: PerfConfig,
@@ -143,6 +249,16 @@ struct State {
     throttled: HashSet<i32>,
     tight_streak: u32,
     calm_streak: u32,
+    /// Samples in a row with memory tight, and with it easy.
+    mem_tight_streak: u32,
+    mem_calm_streak: u32,
+    room: Room,
+    cpu: f64,
+    /// Sessions asked to end at their next step, and since when.
+    asked: HashMap<String, u64>,
+    last_park: u64,
+    /// What each live session's tree held, sample by sample.
+    sizes: HashMap<String, (Need, Vec<u64>)>,
     /// Heat cut the cards since they were last all back: a warm Mac waits longer to resume.
     cooling: bool,
     last_cap: u32,
@@ -171,6 +287,8 @@ struct Proc {
 /// What a governor tick needs from the supervisor.
 pub struct LiveSession {
     pub meta: RunMeta,
+    /// When its process came up (each time, for one picked up again).
+    pub up_since: u64,
 }
 
 impl Perf {
@@ -181,6 +299,10 @@ impl Perf {
             cfg,
             allowed: desktop_limits(home).0,
             snapshot: json!(null),
+            room: Room {
+                typical: std::fs::read_to_string(typical_path(home)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
+                ..Default::default()
+            },
             ..Default::default()
         };
         Self {
@@ -276,6 +398,27 @@ impl Perf {
         self.state.lock().unwrap().holds.keys().cloned().collect()
     }
 
+    /// The memory there is, read in one go (for callers that then take other locks).
+    pub fn room(&self) -> Room {
+        self.state.lock().unwrap().room.clone()
+    }
+
+    /// Whether the Mac has room for a second heavy command (tests, a build, an install) beside
+    /// the one running. Without a governor nothing says it has not.
+    pub fn slack(&self) -> bool {
+        if !self.enabled() {
+            return true;
+        }
+        let s = self.state.lock().unwrap();
+        !s.room.governed && s.cpu < 60.0 || !s.room.unsettled && s.cpu < 60.0 && s.room.free >= s.room.reserve + 3 * 1024 * MB
+    }
+
+    /// Logs a session that left to free memory, or that came back after `secs`.
+    pub fn log_parked(&self, card: u32, title: &str, back_after: Option<u64>) {
+        let mut s = self.state.lock().unwrap();
+        push_event(&mut s, Event { kind: if back_after.is_some() { "resumed" } else { "parked" }, card: Some(card), title: Some(title.to_owned()), n: back_after, ..Default::default() });
+    }
+
     pub fn set_waiting(&self, id: &str, on: bool) {
         let mut s = self.state.lock().unwrap();
         if on {
@@ -349,15 +492,16 @@ impl Perf {
         }
     }
 
-    /// One governor step. Returns notes for the runs it paused or resumed.
-    pub fn tick(&self, sessions: &[LiveSession]) -> Vec<(String, String)> {
+    /// One governor step.
+    pub fn tick(&self, sessions: &[LiveSession]) -> Tick {
         let procs = processes();
         let sys = system(&procs);
         let temps = crate::temps::read();
         let (max, adaptive) = desktop_limits(&self.home);
         let idle = idle_seconds();
-        let mut notes = Vec::new();
-        let mut s = self.state.lock().unwrap();
+        let mut out = Tick::default();
+        let mut guard = self.state.lock().unwrap();
+        let s = &mut *guard;
 
         // Which mode.
         let mode = if s.cfg.auto {
@@ -381,7 +525,7 @@ impl Perf {
                     ..Default::default()
                 },
             };
-            push_event(&mut s, ev);
+            push_event(s, ev);
             s.effective = mode;
         }
 
@@ -402,8 +546,8 @@ impl Perf {
         // apps to cut work, critical where the Mac must cool down. Fair asks nothing yet.
         let hot_critical = adaptive && temps.thermal == Some("critical");
         let hot = hot_critical || (adaptive && temps.thermal == Some("serious"));
-        let critical = mem_critical || hot_critical;
-        let tight = mem_tight || hot;
+        // How many cards work at once goes by the heat alone: memory ends sessions, further down.
+        let (critical, tight) = (hot_critical, hot);
         if hot {
             s.cooling = true;
         }
@@ -413,6 +557,13 @@ impl Perf {
         } else {
             s.calm_streak += 1;
             s.tight_streak = 0;
+        }
+        if mem_tight {
+            s.mem_tight_streak += 1;
+            s.mem_calm_streak = 0;
+        } else {
+            s.mem_calm_streak += 1;
+            s.mem_tight_streak = 0;
         }
         let target = if critical {
             1
@@ -465,6 +616,32 @@ impl Perf {
             agents.push((l, pids, mem, cpu));
         }
 
+        // What each session takes: now, and usually (learnt once it is over).
+        for (l, _, mem, _) in &agents {
+            if *mem > 0 {
+                let m = &l.meta;
+                let e = s.sizes.entry(m.id.clone()).or_insert_with(|| (Need { id: m.id.clone(), repo: m.repo.clone(), kind: m.kind }, Vec::new()));
+                e.1.push(*mem);
+            }
+        }
+        let over: Vec<String> = s.sizes.keys().filter(|id| !live_ids.contains(id.as_str())).cloned().collect();
+        let mut learnt = false;
+        for id in over {
+            if let Some((need, sizes)) = s.sizes.remove(&id) {
+                learnt |= s.room.typical.learn(&need, sizes);
+            }
+        }
+        if learnt && let Ok(t) = serde_json::to_string(&s.room.typical) {
+            let _ = pit_core::fsutil::write_atomic(&typical_path(&self.home), t);
+        }
+        s.cpu = sys.cpu;
+        s.room.governed = adaptive && sys.mem_total > 0;
+        s.room.free = sys.mem_total.saturating_sub(sys.mem_used);
+        s.room.reserve = (sys.mem_total as f64 * tight_free / 100.0) as u64;
+        // Easy for 16 s before anyone comes in again: ending a session takes a moment to show.
+        s.room.unsettled = mem_tight || (s.last_park > 0 && s.mem_calm_streak < 8);
+        s.room.mem = agents.iter().filter(|a| a.2 > 0).map(|a| (a.0.meta.id.clone(), a.2)).collect();
+
         // Pause what does not fit; resume what does.
         let cards: Vec<&(&LiveSession, Vec<i32>, u64, f64)> = agents
             .iter()
@@ -477,19 +654,11 @@ impl Perf {
         if self.enabled() && working.len() as u32 > allowed {
             let over = working.len() - allowed as usize;
             let by_mode = working.len() as u32 > cap;
-            // Memory first: running out of it gets processes killed, heat only slows the Mac.
-            let why = if by_mode {
-                Why::Mode
-            } else if mem_tight {
-                Why::Memory
-            } else {
-                Why::Heat
-            };
+            let why = if by_mode { Why::Mode } else { Why::Heat };
             let mut pick: Vec<_> = working.clone();
             match why {
-                Why::Mode => pick.sort_by_key(|a| std::cmp::Reverse(a.0.meta.started_at)),
                 Why::Heat => pick.sort_by(|a, b| b.3.total_cmp(&a.3)),
-                _ => pick.sort_by_key(|a| std::cmp::Reverse(a.2)),
+                _ => pick.sort_by_key(|a| std::cmp::Reverse(a.0.meta.started_at)),
             }
             let take = if by_mode { over } else { 1 };
             for a in pick.into_iter().take(take) {
@@ -508,16 +677,14 @@ impl Perf {
                         mode_name(mode),
                         plural(allowed, "card")
                     ),
-                    Why::Heat => "the Mac is too warm and macOS is slowing it down".to_string(),
-                    _ => format!("memory is tight ({}% free)", sys.free_pct.round()),
+                    _ => "the Mac is too warm and macOS is slowing it down".to_string(),
                 };
                 let (kind, n) = match why {
                     Why::Mode => ("paused_mode", u64::from(allowed)),
-                    Why::Heat => ("paused_heat", u64::from(hot_critical)),
-                    _ => ("paused_memory", sys.free_pct.round() as u64),
+                    _ => ("paused_heat", u64::from(hot_critical)),
                 };
                 push_event(
-                    &mut s,
+                    s,
                     Event {
                         kind,
                         card: Some(a.0.meta.card),
@@ -526,9 +693,9 @@ impl Perf {
                         ..Default::default()
                     },
                 );
-                notes.push((a.0.meta.id.clone(), format!("Paused by Performance: {reason}. Nothing is lost; it continues where it was when there is room.")));
+                out.notes.push((a.0.meta.id.clone(), format!("Paused by Performance: {reason}. Nothing is lost; it continues where it was when there is room.")));
             }
-        } else if self.enabled() && (working.len() as u32) < allowed && !tight {
+        } else if self.enabled() && (working.len() as u32) < allowed && !tight && !mem_tight {
             let mut held: Vec<_> = cards
                 .iter()
                 .filter(|a| s.holds.get(&a.0.meta.id).is_some_and(|h| h.why != Why::You))
@@ -542,7 +709,7 @@ impl Perf {
                 thaw(&pids);
                 let paused = now().saturating_sub(h.since);
                 push_event(
-                    &mut s,
+                    s,
                     Event {
                         kind: "resumed",
                         card: Some(a.0.meta.card),
@@ -551,11 +718,41 @@ impl Perf {
                         ..Default::default()
                     },
                 );
-                notes.push((
+                out.notes.push((
                     a.0.meta.id.clone(),
                     format!("Resumed by Performance after {}.", span(paused)),
                 ));
             }
+        }
+
+        // Memory: the newest card's session leaves at the end of its step, one at a time, the last
+        // one never. Newest, so the ones that began first get to finish.
+        let at = now();
+        s.asked.retain(|id, _| live_ids.contains(id.as_str()) && agents.iter().any(|a| a.0.meta.id == *id && a.0.meta.pid.is_some()));
+        if self.enabled() && mem_tight {
+            let free: Vec<_> = agents.iter().filter(|a| a.0.meta.kind == SessionKind::Run && a.0.meta.pid.is_some() && !s.holds.contains_key(&a.0.meta.id)).collect();
+            if let Some((id, since)) = s.asked.iter().find(|(id, _)| !s.holds.contains_key(*id)).map(|(i, t)| (i.clone(), *t)) {
+                // Its step goes on (a long suite): critical memory pauses it where it is, so it
+                // grows no more; it leaves at the end of the step once it goes on.
+                if mem_critical && at.saturating_sub(since) >= STEP_PATIENCE && free.len() > 1
+                    && let Some(a) = free.iter().find(|a| a.0.meta.id == id)
+                {
+                    freeze(&a.1);
+                    s.holds.insert(id.clone(), Hold { why: Why::Memory, since: at, pids: a.1.clone() });
+                    let n = sys.free_pct.round() as u64;
+                    push_event(s, Event { kind: "paused_memory", card: Some(a.0.meta.card), title: Some(a.0.meta.card_title.clone()), n: Some(n), ..Default::default() });
+                    out.notes.push((id, format!("Paused by Performance: memory is tight ({n}% free). Nothing is lost; it continues where it was when there is room.")));
+                }
+            } else if free.len() > 1 && s.mem_tight_streak >= 3 && at.saturating_sub(s.last_park) >= if mem_critical { 8 } else { 20 } {
+                let newest = free.iter().filter(|a| mem_critical || at.saturating_sub(a.0.up_since) >= PARK_AFTER).max_by_key(|a| a.0.up_since);
+                if let Some(a) = newest {
+                    s.asked.insert(a.0.meta.id.clone(), at);
+                    s.last_park = at;
+                    out.park.push(a.0.meta.id.clone());
+                }
+            }
+        } else if s.mem_calm_streak >= 8 {
+            out.keep = s.asked.drain().map(|(id, _)| id).collect();
         }
 
         // Background priority in Light.
@@ -660,7 +857,7 @@ impl Perf {
             "agents_mem": agents_mem, "agents_cpu": agents_cpu,
             "others": others,
         });
-        notes
+        out
     }
 }
 
@@ -1094,13 +1291,54 @@ mod tests {
     fn a_tick_paints_the_mac() {
         let home = tempfile::tempdir().unwrap();
         let p = Perf::new(home.path());
-        assert!(p.tick(&[]).is_empty());
+        assert!(p.tick(&[]).notes.is_empty());
         let v = p.snapshot();
         assert!(v["system"]["mem_total"].as_u64().unwrap() > 0);
         assert_eq!(v["agents"].as_array().unwrap().len(), 0);
         assert_eq!(v["history"].as_array().unwrap().len(), 1);
         assert!(!v["others"].as_array().unwrap().is_empty());
         assert_eq!(v["mode"], "full");
+    }
+
+    fn need(id: &str, kind: SessionKind) -> Need {
+        Need { id: id.into(), repo: "/r".into(), kind }
+    }
+
+    #[test]
+    fn a_session_comes_in_only_when_what_it_usually_takes_fits() {
+        let mut room = Room { governed: true, free: 6000 * MB, reserve: 2000 * MB, ..Default::default() };
+        let (a, b, new) = (need("a", SessionKind::Run), need("b", SessionKind::Run), need("c", SessionKind::Run));
+        // Unmeasured: 1200 MB each, and the ones at work have not grown to it yet.
+        assert!(room.fits(&[a.clone(), b.clone()], &new));
+        assert!(!room.fits(&[a.clone(), b.clone(), need("d", SessionKind::Run)], &new));
+        // Grown already, they are in what is taken: only the new one counts.
+        room.mem = [("a", 1300), ("b", 1300), ("d", 1300)].map(|(i, m)| (i.to_owned(), m * MB)).into();
+        assert!(room.fits(&[a.clone(), b.clone(), need("d", SessionKind::Run)], &new));
+        // Measured: this repository's cards take 5 GB.
+        assert!(room.typical.learn(&a, vec![5000 * MB; 20]));
+        assert!(!room.fits(std::slice::from_ref(&a), &new));
+        assert!(room.fits(&[], &new), "with nobody at work it always comes in");
+        assert!(room.fits(std::slice::from_ref(&a), &need("j", SessionKind::Judge)) == (6000 >= 2000 + 3700 + 450));
+        room.unsettled = true;
+        assert!(!room.fits(std::slice::from_ref(&a), &need("j", SessionKind::Judge)));
+        room.governed = false;
+        assert!(room.fits(&[a], &new), "Fit to this Mac is off");
+    }
+
+    #[test]
+    fn the_usual_size_is_the_middle_of_the_last_ones_and_ignores_a_spike() {
+        let (mut t, n) = (Typical::default(), need("a", SessionKind::Run));
+        assert!(!t.learn(&n, vec![900 * MB; 4]), "too short to say anything");
+        let mut spiky = vec![400 * MB; 30];
+        spiky.push(9000 * MB);
+        assert!(t.learn(&n, spiky));
+        assert_eq!(t.bytes(&n), 400 * MB);
+        for _ in 0..20 {
+            t.learn(&n, vec![700 * MB; 10]);
+        }
+        assert_eq!(t.bytes(&n), 700 * MB);
+        assert!(t.0.values().all(|v| v.len() <= TYPICAL_OF));
+        assert_eq!(t.bytes(&need("x", SessionKind::Judge)), 450 * MB, "each kind apart");
     }
 
     #[test]

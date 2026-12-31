@@ -361,21 +361,27 @@ impl Supervisor {
         if !resuming {
             fs::write(self.dir(&id).join("briefing.md"), &prep.briefing)?;
         }
-        let first = if resuming {
+        let mut first = if resuming {
             runs::claude_user_line(
                 &message.clone().unwrap_or_else(|| "Continue where you stopped. End with the handoff.".to_owned()),
             )
         } else {
             runs::claude_user_line_with(&self.in_their_language(&prep.briefing), &prep.images)
         };
-        let (child, stopped_meanwhile) = self.spawn_session(&id, &mut cmd, &first).await?;
-        // A stop that came while the agent was starting found no process to signal: send it now.
-        if stopped_meanwhile {
-            let _ = self.stop(&id);
-        }
-        let _ = set_card_state(&self.get(&id)?, CardState::Running, &self.cfg.home);
-
-        let ended = self.read_to_end(&id, child).await?;
+        let ended = loop {
+            let (child, stopped_meanwhile) = self.spawn_session(&id, &mut cmd, &first).await?;
+            // A stop that came while the agent was starting found no process to signal: send it now.
+            if stopped_meanwhile {
+                let _ = self.stop(&id);
+            }
+            let _ = set_card_state(&self.get(&id)?, CardState::Running, &self.cfg.home);
+            let ended = self.read_to_end(&id, child).await?;
+            // It left to free memory: the same run goes on, in the same conversation, once there
+            // is room. The card never moves.
+            let Some(said) = self.back_from_parking(&id, ended.ok).await else { break ended };
+            cmd = self.run_command(&id, &repo, true, &prep, &choice)?;
+            first = runs::claude_user_line(&said);
+        };
         // The checks need what the setup installs; any other end leaves it due for the next run.
         if ended.ok != Some(true) || self.stop_requested(&id) {
             setup.cancel().await;
@@ -467,6 +473,43 @@ impl Supervisor {
         Ok(())
     }
 
+    /// For a session that left to free memory (see `leave_between_steps`): waits for room and
+    /// returns what it is told when it comes back. None when it ended for any other reason, or was
+    /// stopped while away (its session is kept, as for any stopped run).
+    async fn back_from_parking(&self, id: &str, ok: Option<bool>) -> Option<String> {
+        {
+            let mut live = self.live();
+            let l = live.get_mut(id)?;
+            l.parked.as_ref()?;
+            if ok == Some(true) || l.limited || l.stop_requested {
+                l.parked = None;
+                return None;
+            }
+            l.stdin = Default::default();
+            (l.turn, l.said, l.background) = (false, false, 0);
+            l.tools.clear();
+        }
+        // What it printed on its way out was no failure.
+        self.update(id, |m| m.error = None);
+        let (card, title) = self.get(id).map(|m| (m.card, m.card_title)).ok()?;
+        self.perf.log_parked(card, &title, None);
+        self.emit(id, RunEvent::Note { text: "Memory is tight: its session ended at the end of a step to free it, and goes on by itself as soon as there is room.".into() });
+        self.room.notify_waiters();
+        let left = std::time::Instant::now();
+        self.wait_room(id).await;
+        let kept = self.live().get_mut(id).and_then(|l| l.parked.take()).unwrap_or_default();
+        if self.stop_requested(id) {
+            return None;
+        }
+        self.perf.log_parked(card, &title, Some(left.elapsed().as_secs()));
+        self.emit(id, RunEvent::Note { text: "There is room again: the same session goes on.".into() });
+        let mut said = "Pitlane ended this session for a moment to free the computer's memory, and picked it up again. Nothing changed in the worktree meanwhile. Go on exactly from where you stopped.".to_owned();
+        if !kept.is_empty() {
+            said.push_str(&format!("\n\nThe person wrote meanwhile:\n\n{}", kept.join("\n\n")));
+        }
+        Some(said)
+    }
+
     /// Keeps the run record in step with what the agent reports.
     pub(super) async fn absorb(&self, id: &str, ev: &RunEvent, finished_ok: &mut Option<bool>) {
         // The agent is at work: a turn somebody asked for, or one it started by itself (a
@@ -482,6 +525,17 @@ impl Supervisor {
             l.turn = true;
         }
         match ev {
+            RunEvent::Tool { id: tool, parent: None, .. } => {
+                if let Some(l) = self.live().get_mut(id) {
+                    l.tools.insert(tool.clone());
+                }
+            }
+            RunEvent::ToolDone { id: tool, parent: None, .. } => {
+                if let Some(l) = self.live().get_mut(id) {
+                    l.tools.remove(tool);
+                }
+                self.leave_between_steps(id);
+            }
             RunEvent::Started { model, session } => {
                 let (model, session) = (model.clone(), session.clone());
                 self.update(id, move |m| {

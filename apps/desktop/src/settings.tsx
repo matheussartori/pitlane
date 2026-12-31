@@ -290,7 +290,7 @@ function General() {
         </Row>
       </Group>
       <Group title="Run all">
-        <Row label="Agents at once" help="How many cards Claude works at the same time. Each one runs its own tests and builds." for="r-agents">
+        <Row label="Agents at once" help="The most cards worked at the same time. Fewer work when the memory does not fit them all." for="r-agents">
           <input
             id="r-agents"
             class="input"
@@ -306,7 +306,7 @@ function General() {
             }}
           />
         </Row>
-        <Row label="Fit to this Mac" help="Start fewer while the Mac is loaded (CPU or memory) and more again once it has room." for="r-adaptive">
+        <Row label="Fit to this Mac" help="An agent starts only when it fits in the free memory. When memory gets tight, the newest one leaves at the end of a step and comes back by itself." for="r-adaptive">
           <Toggle id="r-adaptive" label="Fit to this Mac" on={prefs().adaptive_agents} onChange={(v) => save({ adaptive_agents: v })} />
         </Row>
       </Group>

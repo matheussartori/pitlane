@@ -715,6 +715,7 @@ impl Supervisor {
         }
         let side = Side {
             kind: SessionKind::Finish,
+            yours: false,
             repo: r.root.clone(),
             cwd,
             card: 0,
