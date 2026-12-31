@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">
+  <!-- The menu bar: the same P in one colour (a template image), 30 of its 44 high, as tall as its neighbours. -->
+  <defs><mask id="gap"><rect width="44" height="44" fill="#fff"/><circle cx="31" cy="16.2" r="5.4" fill="#000"/></mask></defs>
+  <g fill="none" stroke="#000" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" mask="url(#gap)"><path d="M14 9V35"/><path d="M14 9H23.6A7.4 7.4 0 0 1 23.6 23.8H14"/></g>
+  <circle cx="31" cy="16.2" r="3.3" fill="#000"/>
+</svg>

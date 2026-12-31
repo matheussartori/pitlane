@@ -1,9 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect x="64" y="64" width="896" height="896" rx="200" fill="#15181c"/>
-  <rect x="64.5" y="64.5" width="895" height="895" rx="199.5" fill="none" stroke="#2f343b" stroke-width="3"/>
-  <g transform="translate(192 192) scale(26.67)" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
-    <path d="M4 20V4" stroke="#eef0f3"/>
-    <path d="M4 5h12l-2.5 4L16 13H4" stroke="#f4a03c" fill="#f4a03c"/>
-    <path d="M14 20h6" stroke="#eef0f3"/>
+  <!-- The app icon: a plate of black glass, a quiet P, and one light where a lane waits on you.
+       The plate follows Apple's grid (824 in 1024); the P takes under half of it. -->
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2b2f"/><stop offset=".42" stop-color="#121214"/><stop offset="1" stop-color="#050506"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".34"/><stop offset=".3" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></linearGradient>
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="0" y1="304" x2="0" y2="720"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#b9b9be"/></linearGradient>
+    <radialGradient id="glow"><stop offset="0" stop-color="#ccff00" stop-opacity=".2"/><stop offset=".4" stop-color="#ccff00" stop-opacity=".05"/><stop offset="1" stop-color="#ccff00" stop-opacity="0"/></radialGradient>
+    <radialGradient id="lamp" cx=".42" cy=".36" r=".7"><stop offset="0" stop-color="#f0ff9e"/><stop offset=".45" stop-color="#ccff00"/><stop offset="1" stop-color="#a6d400"/></radialGradient>
+    <clipPath id="in"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+    <mask id="gap"><rect width="1024" height="1024" fill="#fff"/><circle cx="634" cy="438" r="66" fill="#000"/></mask>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#plate)"/>
+  <g clip-path="url(#in)"><circle cx="634" cy="438" r="300" fill="url(#glow)"/></g>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="url(#edge)" stroke-width="4"/>
+  <g fill="none" stroke="url(#ink)" stroke-width="52" stroke-linecap="round" stroke-linejoin="round" mask="url(#gap)">
+    <path d="M416 330V694"/><path d="M416 330H526A108 108 0 0 1 526 546H416"/>
   </g>
+  <circle cx="634" cy="438" r="40" fill="url(#lamp)"/>
 </svg>

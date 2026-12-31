@@ -5,13 +5,17 @@
 <h1 align="center">Pitlane</h1>
 
 <p align="center">
-  <strong>A local desktop app for running Claude Code agents: terminal, editor and kanban in one window.</strong>
+  <strong>Write the cards. Agents do the work. You decide what ships.</strong>
+</p>
+
+<p align="center">
+  A local desktop app that runs Claude Code, Codex and Antigravity side by side:<br>board, terminal, editor and merge queue in one window.
 </p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <img alt="Platform: macOS, Linux, Windows" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey">
-  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange">
+  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-8fb800">
   <img alt="Built with Rust and Tauri" src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri-b7410e">
 </p>
 
@@ -25,13 +29,18 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/board-dark.webp">
   <source media="(prefers-color-scheme: light)" srcset=".github/assets/board-light.webp">
-  <img alt="The Board: cards that need you, the Backlog, Queued, In progress and Landed, with the agents working at the bottom" src=".github/assets/board-dark.webp">
+  <img alt="The Board: two deliveries on top, then the cards that need you, the Backlog, Queued, In progress and Landed" src=".github/assets/board-dark.webp">
 </picture>
 
-You write cards on a board. Pitlane asks you every question about them up front, gives each card its own branch and worktree, runs Claude Code, Codex or Antigravity on it, has the work checked, and merges it through a queue. Every agent it starts shows up live, and you can stop any of them.
+- **Questions first.** Everything the work needs from you is asked before it starts, in one place. Then you can leave.
+- **A lane per card.** Each card gets its own branch and worktree, cut from a fresh `origin/main`. Your checkouts are never touched.
+- **Any of three agents.** Pick the AI, the model and the effort on each card. The official CLIs, with your own logins.
+- **Checked before you look.** Your commands and an independent judge read the work at the same time; what they find goes back to the agent on its own.
+- **One click to deliver.** A delivery says what is ready, what comes next, and that it went out.
+- **It fits your machine.** Agents start as memory allows, and step aside when it gets tight.
 
 > [!NOTE]
-> **Pre-release (v0.0.3).** Builds for macOS (Apple Silicon), Linux and Windows (x86_64). The [latest release](https://github.com/matheussartori/pitlane/releases/latest) has unsigned builds, or you can build it from source. It still has rough edges, and Linux and Windows are newer than macOS. Codex and Antigravity work cards since this version; the analysis, the judge and the talks need Claude Code.
+> **Pre-release (v0.1.0).** Builds for macOS (Apple Silicon), Linux and Windows (x86_64). The [latest release](https://github.com/matheussartori/pitlane/releases/latest) has unsigned builds, or you can build it from source. It still has rough edges, and Linux and Windows are newer than macOS. Codex and Antigravity work cards; the analysis, the judge and the talks need Claude Code.
 
 ## Contents
 
@@ -73,18 +82,18 @@ flowchart TB
   class I,R you
 ```
 
-<sub>Orange marks the two steps that wait for you.</sub>
+<sub>Green marks the two steps that wait for you.</sub>
 
-1. **Cards.** Add work to the Backlog from the board, the CLI (`pit card add`), the editor (select code and press ⌘L), or Claude Code itself through the `pitlane` MCP server.
-2. **Questions first.** *Analyse* opens one read-only session per card. It writes notes, finds dependencies between cards, sizes each one, and sends its questions to the Inbox. Each answer becomes a numbered project decision that every later run reads.
-3. **Run all.** Cards move to *Queued*. Pitlane starts every card it can run in parallel, holds back cards that touch the same area or wait on another card, and starts the rest as earlier work lands. Cards that change the same code, and any that fit while more are waiting than agents may work, share one session, one lane and one review (up to four cards, by size): each keeps its commits and its outcome on the board, and one that gets stuck holds none of the others. Each Run all is a round of a *delivery*: the work aimed at one branch until you deliver it. Run all offers the open delivery first, so more cards join the same branch and the same report in one click. Each open delivery shows on the Board as a track: its branch, then dev and main, one row per repository of the project (`[project] repos`). *Send to dev* joins the cards' lanes still pending into the delivery's branch in every repository and ships it to dev through the merge queue; the delivery stays open, so you can work more on it and send it again. *Deliver to main* does the same into main, runs a step that must pass first if you write one (say, the E2E tests until they all pass: Claude fixes what fails and runs it again), then closes the delivery, deletes its branch and its cards' lanes with their worktrees in every repository once they are proven in main (undo from Lanes), and merges main back into dev so both match. A card's lane goes as soon as it lands in the delivery's branch, and a related repository a run never touched keeps no branch of it. Lanes › Graph draws every repository at once: each delivery, its cards' lanes, where each stands in dev and main, and the branches outside any delivery.
-4. **Runs.** Each card runs in its own worktree on a branch cut from a freshly fetched `origin/main`. The agent gets a briefing that lists the files to look at, built from a tree-sitter index.
-5. **Verification.** When a run finishes, your check commands run and a separate read-only Claude session judges the diff against the spec. While rounds are left (`max_rounds`), what they find goes back to the same session on its own. After such a round the judge reads only the fix, against what it had found; and while it reads, the card takes no agent's place, so the next one starts. A call the judge cannot settle from the spec and the decisions follows Presence, like a run's own questions: asked while you are here, taken with its recommendation while you are away, and never taken for you when it is costly to undo. For a card you ask to be worked over several runs, the analysis also asks how many rounds each run may take, with its recommendation. Once the rounds are used, you approve, ask for changes or discard. A card that passes finishes by itself; it waits for you only when nothing checks it, when something still fails after the last round, or when the agent has a question. Answer it and the card goes on. A lane that conflicts goes back to its agent, which resolves it.
-6. **Shipping.** Approved lanes go through a merge queue into `dev`, then into `main`. Merges are done with git plumbing, so your checkouts are never touched. When the card is finished, its agent session closes.
+1. **Cards.** Add work from the Board, the CLI (`pit card add`), the editor (select code and press ⌘L), your phone, or Claude Code itself through the `pitlane` MCP server.
+2. **Analyse.** One read-only session per card writes notes, sizes the card, finds what it depends on and sends its questions to the Inbox. Each answer becomes a project decision that every later run reads.
+3. **Run all.** Pitlane starts every card that can run now and the rest as work lands. Small cards that touch the same code may share one session and one lane, up to four at a time. It works in the daemon, so the app, `pit run-all` and the phone all show and control the same queue.
+4. **Work.** The agent starts at once, with the worktree's setup beside it, and gets a briefing of the files to look at. The card shows how far it is and about how long is left.
+5. **Check.** Your commands run while a separate Claude session judges the diff. While rounds are left (`max_rounds`), findings go back to the same session, and the judge then reads only the fix. A card that passes finishes by itself. It comes back to you only with a question, or when something still fails after the last round. Conflicts are resolved by the agent.
+6. **Deliver.** The cards of a round form a *delivery*, across every repository of the project (`[project] repos`). *Send to dev* takes what is ready through the merge queue and leaves the delivery open for more. *Deliver to main* can run a step that must pass first, such as your E2E tests, then ships, cleans the branches it proved are in main (with undo) and brings your stages level again.
 
 ## Tour
 
-**Inbox.** Questions from the analysis and agents waiting for a permission, one at a time. Keys 1–9 answer, Enter takes the recommended option.
+**Inbox.** One question at a time, from the analysis or an agent that needs a permission. Keys 1–9 answer, Enter takes the recommended option.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/inbox-dark.webp">
@@ -92,7 +101,7 @@ flowchart TB
   <img alt="The Inbox: an agent asks to run npm test, with Allow once, Allow for this run, Always allow and Deny" src=".github/assets/inbox-dark.webp">
 </picture>
 
-**A run.** Every agent session, live, in Claude Code's own style: tool calls, diffs, and what changed and how it was checked on the side. Write to it without stopping it.
+**A run.** Every session, live: tool calls and diffs on the left, what changed and how it was checked on the right. Write to it without stopping it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/run-dark.webp">
@@ -100,7 +109,7 @@ flowchart TB
   <img alt="A finished run: the session transcript on the left, files changed, checks and summary on the right" src=".github/assets/run-dark.webp">
 </picture>
 
-**Review.** The diff of a finished card, file by file, with Keep and Drop per hunk. Approve ships it, Ask for changes continues the same session.
+**Review.** One panel says what is recommended; the diff has Keep and Drop per hunk. Ask for changes continues the same session.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/review-dark.webp">
@@ -108,20 +117,28 @@ flowchart TB
   <img alt="Review of a card: a per-file diff with Keep and Drop per hunk, and Approve, Ask for changes and Discard" src=".github/assets/review-dark.webp">
 </picture>
 
-**Lanes.** Every branch and worktree, its sync with the remote, and whether it has really landed in `dev` and `main`.
+**Lanes.** Every branch in plain words: where it is, and the next thing to do with it. *Graph* draws the same across repositories.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/lanes-dark.webp">
   <source media="(prefers-color-scheme: light)" srcset=".github/assets/lanes-light.webp">
-  <img alt="Lanes: branches grouped by Waiting on you, In progress, Shipped and Parked, each with a local, remote, dev and main track" src=".github/assets/lanes-dark.webp">
+  <img alt="Lanes: branches grouped by Waiting on you, In progress, Shipped and Parked, each saying where it is and what comes next" src=".github/assets/lanes-dark.webp">
 </picture>
 
-**Terminal.** Real shells in tabs and split panes, next to every agent session.
+**Terminal.** Agents on top with their progress, your shells below. Images show right in the terminal.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/terminal-dark.webp">
   <source media="(prefers-color-scheme: light)" srcset=".github/assets/terminal-light.webp">
   <img alt="The Terminal: agent sessions and shells in a sidebar, a shell running a failing test in a worktree" src=".github/assets/terminal-dark.webp">
+</picture>
+
+**Usage.** What is left of your three plans, when each limit resets, the resets you were given, and what each card spent.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/usage-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/usage-light.webp">
+  <img alt="Usage: what is left of the Claude Code, Codex and Antigravity plans, then what the cards spent" src=".github/assets/usage-dark.webp">
 </picture>
 
 ## Features
@@ -163,13 +180,14 @@ flowchart LR
   M -- "Unix socket (approvals)" --> P
   P[pitd daemon<br/>tokio] --> K[pit-core<br/>cards, lanes, git, index,<br/>planner, queue, routing]
   P -- "claude -p stream-json" --> A[Claude Code CLI<br/>official, unmodified]
+  P -- "pit agent" --> X[Codex and Antigravity CLIs<br/>official, unmodified]
   K --> G[(git)]
   K --> F[(~/.pitlane)]
 ```
 
 - **`pitd`** owns everything that lives for a while: agent processes and their process groups, the merge queue, sessions and quotas. The CLI and the app start it when they need it, and it stops when the app closes.
 - **`pit-core`** contains all the logic and has no UI. It runs git through the `git` CLI (not libgit2), so it behaves exactly like the git you use.
-- **Agents** are launched through the official Claude Code CLI (`claude -p --input-format stream-json --output-format stream-json`), with a session ID chosen by Pitlane, permission prompts routed to Pitlane, and a structured handoff schema.
+- **Agents** are launched through their official CLIs: Codex (`codex app-server`) and Antigravity (`agy acp`) through `pit agent`, and Claude Code directly (`claude -p --input-format stream-json --output-format stream-json`), with a session ID chosen by Pitlane, permission prompts routed to Pitlane, and a structured handoff schema.
 
 ### Account rules (non-negotiable)
 
@@ -182,6 +200,7 @@ flowchart LR
   - On Windows the Code tab needs `code-server` on your `PATH` (code-server publishes no Windows build to bundle), and the Performance governor cannot pause or deprioritize agents.
 - `git` 2.38 or newer (needed for `merge-tree --write-tree`)
 - [Claude Code](https://docs.claude.com/claude-code) installed and signed in (`claude auth login`)
+- Optional: the Codex and Antigravity CLIs, installed and signed in, to let them work cards
 - Optional: `gh`, to detect merged PRs
 - To build from source: [Rust](https://rustup.rs) 1.90 or newer (edition 2024), and Node.js 20.19 or newer with npm
 
@@ -389,7 +408,7 @@ tools/screenshots.sh  retakes the README screenshots in .github/assets
 
 ## Design principles
 
-- **A pit wall.** Every lane is visible, and only the ones that need you light up. Orange means "your turn" and nothing else.
+- **A pit wall.** Every lane is visible, and only the ones that need you light up. Green means "your turn" and nothing else.
 - **Local first.** No Pitlane account, no server, telemetry only if you opt in.
 - **Official CLIs only.** Agents are the unmodified Claude Code, Codex and Antigravity CLIs, using your own logins.
 - **Visible and stoppable.** Every session Pitlane starts can be watched and stopped, and nothing runs after the app closes.

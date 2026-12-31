@@ -26,6 +26,7 @@ SHOTS=(
   "review:review/4"
   "lanes:lanes"
   "terminal:terminal"
+  "usage:ledger"
 )
 
 for shot in "${SHOTS[@]}"; do
@@ -39,8 +40,8 @@ for shot in "${SHOTS[@]}"; do
       --user-data-dir="$PROFILE" --window-size=1600,1000 --force-device-scale-factor=2 \
       --virtual-time-budget=6000 --blink-settings=preferredColorScheme="${scheme%%:*}" \
       --screenshot="$raw" "$URL/#$hash" >/dev/null 2>&1
-    # Lossless WebP at 2400px wide: sharp on a retina screen, half the size of a PNG.
-    cwebp -quiet -lossless -z 9 -resize 2400 0 "$raw" -o "$file"
+    # WebP at 2400px wide: sharp on a retina screen, and small enough for a README.
+    cwebp -quiet -q 90 -m 6 -sharp_yuv -resize 2400 0 "$raw" -o "$file"
     echo "$file"
   done
 done
