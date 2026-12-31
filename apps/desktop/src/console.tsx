@@ -532,7 +532,7 @@ export function AgentConsole(props: {
               ? props.sub
                 ? t("Message the agent that opened this subagent (Enter). Ctrl+C stops it")
                 : asksAside()
-                  ? keyLabel(t("Tell the run more, without stopping it (Enter) · ask on the side (⌘Enter). Ctrl+C stops it"))
+                  ? keyLabel(t("Write to the agent, it goes on working  ·  ⌘Enter asks on the side"))
                   : t("Tell the agent more: context, a check to make… (Enter). Ctrl+C stops it")
               : resumesRun()
                 ? t("Write to pick this session back up where it stopped (Enter)")

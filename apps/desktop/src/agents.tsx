@@ -1,12 +1,11 @@
-// Every Claude Code session Pitlane starts (runs, Run all's analyses, judges), live, grouped by
-// card, with the subagents each one opens. Shown in the Terminal screen. You can write to a session while it works and stop it with Ctrl+C. A session closes
+// Every Claude Code session Pitlane starts (runs, Run all's analyses, judges), live: one row per
+// card in the Terminal screen, its sessions and their subagents inside it. You can write to a session while it works and stop it with Ctrl+C. A session closes
 // itself a moment after it ends, unless you talked to it.
-import { cardNumbers } from "./cards";
 import { For, Show, onMount, type JSX } from "solid-js";
-import { api, type BackgroundTask, type RunMeta } from "./api";
+import { api, type RunMeta } from "./api";
 import { ensureTimeline, timelineOf } from "./store/timelines";
-import { agentGroups, agentSessions, backgroundOf, agentsWorking, closeAll, keep, kindLabel, lastLine, live, look, refreshAgents, selectAgent, selected, sessions, since, stopAllAgents, subagentsOf, type Look, type Subagent } from "./store/agents";
-import { Icon, type IconName } from "./icons";
+import { agentGroups, agentSessions, backgroundOf, closeAll, keep, kindLabel, live, look, refreshAgents, selectAgent, selected, sessions, since, stopAllAgents, subagentsOf, whole, type AgentGroup, type Look } from "./store/agents";
+import { Icon } from "./icons";
 import { t } from "./i18n";
 import { toast } from "./ui";
 import { AgentConsole } from "./console";
@@ -25,126 +24,88 @@ function StopAll() {
 
 // ---------------------------------------------------------------- the list in the Terminal screen
 
-/** A session's state as one colored mark (a spinner while it works); the word shows on hover. */
-function StateMark(props: { s: Look["s"] | Subagent["state"]; icon: IconName; word: string }) {
+/** A state as one mark: a spinner while it works, the lit dot when it waits on you. */
+function StateMark(props: { l: Look }) {
   return (
-    <span class="ag-state" data-s={props.s} data-tip={props.word} aria-label={props.word} role="img">
-      <Show when={props.s === "work"} fallback={<Icon name={props.icon} small />}>
+    <span class="ag-state" data-s={props.l.s} aria-hidden="true">
+      <Show when={props.l.s === "work"} fallback={<Show when={props.l.s === "needs"} fallback={<Icon name={props.l.icon} small />}><span class="ag-lit" /></Show>}>
         <span class="ag-spin" />
       </Show>
     </span>
   );
 }
 
-const SUB_LOOK: Record<Subagent["state"], { icon: IconName; word: () => string }> = {
-  work: { icon: "run", word: () => t("Working") },
-  done: { icon: "done", word: () => t("Done") },
-  fail: { icon: "fail", word: () => t("Failed") },
-  ended: { icon: "stop", word: () => t("Ended") },
-};
+const holds = (g: AgentGroup) => g.sessions.some((m) => m.id === selected()?.id);
+const name = (g: AgentGroup) => (g.card === 0 && g.sessions[0]?.kind === "assist" ? t("Assistant") : g.title);
 
+/** One row per card (or delivery): its title and what is going on, in plain words. The sessions
+ *  and subagents that do it show inside, in the pane's own bar. */
 export function AgentList(props: { compact: boolean; actions?: JSX.Element }) {
+  // Keyed by the group, not by the objects rebuilt on every refresh: rows keep their DOM while
+  // agents work, so a click is never lost to a re-render.
+  const rows = () => (
+    <For each={agentGroups().map((g) => g.key)}>
+      {(key) => {
+        const g = () => agentGroups().find((x) => x.key === key);
+        return <Show when={g()}>{(g) => <Row g={g()} compact={props.compact} />}</Show>;
+      }}
+    </For>
+  );
   return (
     <Show when={agentGroups().length > 0}>
-      <Show
-        when={!props.compact}
-        fallback={
-          <For each={agentSessions()}>
-            {(m) => (
-              <div class="tt ag-chip" data-active={selected()?.id === m.id ? "" : undefined}>
-                <button type="button" role="tab" class="tt-main" aria-selected={selected()?.id === m.id} onClick={() => selectAgent(m.id)}>
-                  <StateMark s={look(m).s} icon={look(m).icon} word={look(m).word} />
-                  <span class="tt-name">
-                    {m.card > 0 ? `${cardNumbers(m)} ` : ""}{kindLabel(m)}
-                  </span>
-                </button>
-              </div>
-            )}
-          </For>
-        }
-      >
+      <Show when={!props.compact} fallback={rows()}>
         <div class="ag-list" role="tablist" aria-label={t("Agents")} aria-orientation="vertical">
           <div class="ag-head">
             <span class="terms-title">{t("Agents")}</span>
-            <Show when={agentsWorking() > 0}>
-              <span class="ag-working" data-tip={t("{n} working", { n: agentsWorking() })}>
-                <span class="ag-spin" /> {agentsWorking()}
-              </span>
-            </Show>
-            <span class="ag-bar-fill" />
             <CloseEnded />
             <StopAll />
             {props.actions}
           </div>
-          {/* Keyed by card number and by subagent id, not by the objects rebuilt on every refresh:
-              rows keep their DOM while agents work, so a click is never lost to a re-render. */}
-          <For each={agentGroups().map((g) => g.key)}>
-            {(key) => {
-              const g = () => agentGroups().find((x) => x.key === key);
-              // A conclusion leads its group; the Claude Code sessions it opened sit under it.
-              const under = key.startsWith("c:");
-              return (
-                <Show when={g()}>
-                  {(g) => (
-                    <div class="ag-group">
-                      <div class="ag-card" title={g().title}>
-                        <Show when={!under && g().card > 0}>
-                          <span class="ag-num">#{g().card}</span>
-                        </Show>
-                        <span class="ag-title">{g().title}</span>
-                      </div>
-                      <For each={g().sessions}>
-                        {(m) => (
-                          <>
-                            <SessionRow m={m} nested={under && m.kind !== "conclude"} />
-                            <For each={backgroundOf(m).map((b) => b.id)}>
-                              {(bid) => {
-                                const b = () => backgroundOf(m).find((x) => x.id === bid);
-                                return <Show when={b()}>{(b) => <BgRow m={m} b={b()} />}</Show>;
-                              }}
-                            </For>
-                            <For each={subagentsOf(m).map((s) => s.id)}>
-                              {(sid) => {
-                                const s = () => subagentsOf(m).find((x) => x.id === sid);
-                                return <Show when={s()}>{(s) => <SubRow m={m} s={s()} />}</Show>;
-                              }}
-                            </For>
-                          </>
-                        )}
-                      </For>
-                    </div>
-                  )}
-                </Show>
-              );
-            }}
-          </For>
+          {rows()}
         </div>
       </Show>
     </Show>
   );
 }
 
-/** The folded sidebar's agents: one mark per session, in the list's order; the card and state show on hover. */
-export function AgentRail() {
-  const ids = () => agentGroups().flatMap((g) => g.sessions.map((m) => m.id));
+function Row(props: { g: AgentGroup; compact: boolean }) {
+  const w = () => whole(props.g);
+  const over = () => !props.g.sessions.some(live);
+  onMount(() => props.g.sessions.forEach((m) => void ensureTimeline(m.id)));
   return (
-    <For each={ids()}>
-      {(id) => {
-        const m = () => agentSessions().find((x) => x.id === id);
+    <div class="tt" classList={{ "ag-row": !props.compact, "ag-chip": props.compact }} data-active={holds(props.g) ? "" : undefined} data-ended={over() ? "" : undefined}>
+      <button type="button" role="tab" class="tt-main" aria-selected={holds(props.g)} title={name(props.g)} onClick={() => selectAgent(w().m.id)}>
+        <StateMark l={w().look} />
+        <Show when={!props.compact} fallback={<span class="tt-name">{name(props.g)}</span>}>
+          <span class="tt-text">
+            <span class="tt-name">{name(props.g)}</span>
+            <span class="tt-sub">{[w().says, live(w().m) ? since(w().m) : null].filter(Boolean).join(" · ")}</span>
+          </span>
+        </Show>
+      </button>
+      <Show when={over() && !props.compact}>
+        <button type="button" class="tt-close" aria-label={t("Close this session")} title={t("Close")} onClick={() => closeAll(props.g.sessions.map((m) => m.id))}>
+          <Icon name="close" small />
+        </button>
+      </Show>
+    </div>
+  );
+}
+
+/** The folded sidebar's agents: one mark per card, in the list's order; the rest shows on hover. */
+export function AgentRail() {
+  return (
+    <For each={agentGroups().map((g) => g.key)}>
+      {(key) => {
+        const g = () => agentGroups().find((x) => x.key === key);
         return (
-          <Show when={m()}>
-            {(m) => {
-              const l = () => look(m());
-              const title = () => agentGroups().find((g) => g.sessions.some((x) => x.id === id))?.title ?? "";
-              const tip = () => `${m().card > 0 ? `#${m().card} ` : ""}${title()}\n${kindLabel(m())} · ${l().word}`;
-              const active = () => selected()?.id === id;
+          <Show when={g()}>
+            {(g) => {
+              const w = () => whole(g());
+              const tip = () => `${name(g())}\n${w().says}`;
               return (
-                <button type="button" role="tab" class="rail-btn" aria-selected={active()} data-active={active() ? "" : undefined} data-tip={tip()} aria-label={tip()} onClick={() => selectAgent(id)}>
-                  <span class="ag-state" data-s={l().s}>
-                    <Show when={l().s === "work"} fallback={<Icon name={l().icon} small />}>
-                      <span class="ag-spin" />
-                    </Show>
-                  </span>
+                <button type="button" role="tab" class="rail-btn" aria-selected={holds(g())} data-active={holds(g()) ? "" : undefined} data-tip={tip()} aria-label={tip()} onClick={() => selectAgent(w().m.id)}>
+                  <StateMark l={w().look} />
                 </button>
               );
             }}
@@ -155,58 +116,39 @@ export function AgentRail() {
   );
 }
 
-function SessionRow(props: { m: RunMeta; nested?: boolean }) {
-  const l = () => look(props.m);
-  const active = () => selected()?.id === props.m.id && !selected()?.sub;
-  onMount(() => void ensureTimeline(props.m.id));
+/** Inside a card: its sessions and what each one opened, when there is more than one thing to
+ *  look at. Nothing Pitlane runs is out of reach here. */
+function Inside(props: { m: RunMeta }) {
+  const g = () => agentGroups().find((g) => g.sessions.some((m) => m.id === props.m.id));
+  const parts = () =>
+    (g()?.sessions ?? [props.m]).flatMap((m) => [
+      { key: m.id, m, sub: null as string | null, label: m.kind === "finish" ? t(m.card_title) : kindLabel(m), work: look(m).s === "work", tip: look(m).word },
+      ...subagentsOf(m).filter((s) => s.state === "work" || selected()?.sub === s.id).map((s) => ({ key: s.id, m, sub: s.id, label: s.label, work: s.state === "work", tip: t("Subagent") })),
+      ...backgroundOf(m).map((b) => ({ key: b.id, m, sub: null, label: b.description || b.id, work: true, tip: b.kind === "local_agent" ? t("Subagent in the background") : t("Shell in the background") })),
+    ]);
+  const on = (p: { key: string; m: RunMeta; sub: string | null }) => (selected()?.sub ? selected()!.sub === p.sub : p.key === selected()?.id);
   return (
-    <div class="tt ag-row" classList={{ "ag-sub": !!props.nested }} style={props.nested ? { "--depth": "0" } : undefined} data-active={active() ? "" : undefined} data-ended={live(props.m) ? undefined : ""}>
-      <button type="button" role="tab" class="tt-main" aria-selected={active()} onClick={() => selectAgent(props.m.id)}>
-        <StateMark s={l().s} icon={l().icon} word={l().word} />
-        <span class="tt-text">
-          <span class="ag-row-head">
-            {/* Under a conclusion, a closing session says which one it is. */}
-            <span class="tt-name">{props.nested && props.m.kind === "finish" ? t(props.m.card_title) : kindLabel(props.m)}</span>
-            <span class="ag-time">{since(props.m)}</span>
-          </span>
-          <span class="tt-sub">{lastLine(props.m)}</span>
-        </span>
-      </button>
-      <Show when={!live(props.m)}>
-        <button type="button" class="tt-close" aria-label={t("Close this session")} title={t("Close")} onClick={() => close(props.m.id)}>
-          <Icon name="close" small />
-        </button>
-      </Show>
-    </div>
-  );
-}
-
-function SubRow(props: { m: RunMeta; s: Subagent }) {
-  const active = () => selected()?.id === props.m.id && selected()?.sub === props.s.id;
-  return (
-    <div class="tt ag-row ag-sub" style={{ "--depth": String(props.s.depth) }} data-active={active() ? "" : undefined}>
-      <button type="button" role="tab" class="tt-main" aria-selected={active()} onClick={() => selectAgent(props.m.id, props.s.id)}>
-        <StateMark s={props.s.state} icon={SUB_LOOK[props.s.state].icon} word={SUB_LOOK[props.s.state].word()} />
-        <span class="tt-text">
-          <span class="tt-name ag-sub-name">{props.s.label}</span>
-        </span>
-      </button>
-    </div>
-  );
-}
-
-/** A shell or subagent the session left running in the background: in view, so nothing runs unseen. */
-function BgRow(props: { m: RunMeta; b: BackgroundTask }) {
-  const what = () => (props.b.kind === "local_agent" ? t("Subagent in the background") : t("Shell in the background"));
-  return (
-    <div class="tt ag-row ag-sub">
-      <button type="button" role="tab" class="tt-main" aria-selected={false} data-tip={what()} onClick={() => selectAgent(props.m.id)}>
-        <StateMark s="work" icon="run" word={what()} />
-        <span class="tt-text">
-          <span class="tt-name ag-sub-name">{props.b.description || props.b.id}</span>
-        </span>
-      </button>
-    </div>
+    <Show when={parts().length > 1}>
+      <div class="ag-inside" role="tablist" aria-label={t("What works on this card")}>
+        <For each={parts().map((p) => p.key)}>
+          {(key) => {
+            const p = () => parts().find((x) => x.key === key);
+            return (
+              <Show when={p()}>
+                {(p) => (
+                  <button type="button" role="tab" class="ag-part" aria-selected={on(p())} title={p().tip} onClick={() => selectAgent(p().m.id, p().sub)}>
+                    <Show when={p().work}>
+                      <span class="ag-spin" />
+                    </Show>
+                    <span>{p().label}</span>
+                  </button>
+                )}
+              </Show>
+            );
+          }}
+        </For>
+      </div>
+    </Show>
   );
 }
 
@@ -251,8 +193,6 @@ export function AgentPane(props: { onOpenRun: (id: string) => void; onContinue?:
               </Show>
               {mm().card_title}
             </span>
-            <span class="ag-bar-sep">·</span>
-            <span class="ag-bar-kind">{kindLabel(mm())}</span>
             <span class="ag-bar-meta">
               {[since(mm()), money(mm().cost_usd)].filter(Boolean).join("  ·  ")}
             </span>
@@ -280,6 +220,7 @@ export function AgentPane(props: { onOpenRun: (id: string) => void; onContinue?:
               </button>
             </Show>
           </div>
+          <Inside m={mm()} />
           <AgentConsole
             m={mm()}
             events={timelineOf(mm().id) ?? []}

@@ -167,7 +167,7 @@ fn first_settings(pitlane_home: &Path) -> Result<()> {
 }
 
 /// Pitlane's layout for VS Code, in the spirit of Cursor's: no title bar (the activity bar on the
-/// side, no menu), roomy tab chips, thin icons (Fluent for the workbench, Symbols for files), Geist
+/// side, no menu), roomy tab chips, thin icons (Fluent for the workbench, Symbols for files), SF
 /// Mono. A key is set when it is missing or still holds an earlier Pitlane default; a value you
 /// chose stays.
 fn look(obj: &mut serde_json::Map<String, serde_json::Value>) {
@@ -332,7 +332,7 @@ fn install_bundled(bin: &Path, resources: Option<&Path>, pitlane_home: &Path) {
 }
 
 const LOOK_CSS: &str = include_str!("vscode-look.css");
-const GEIST: &[u8] = include_bytes!("../../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2");
+const MONA: &[u8] = include_bytes!("../../node_modules/@fontsource-variable/mona-sans/files/mona-sans-latin-wght-normal.woff2");
 const GEIST_MONO: &[u8] = include_bytes!("../../node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2");
 
 fn base64(b: &[u8]) -> String {
@@ -343,10 +343,10 @@ fn base64(b: &[u8]) -> String {
 const LOOK_JS: &str = include_str!("vscode-look.js");
 const PLACE_JS: &str = include_str!("vscode-place.js");
 
-/// Pitlane's type and shapes on VS Code's page (vscode-look.css, Geist and Geist Mono), and the
+/// Pitlane's type and shapes on VS Code's page (vscode-look.css; SF, or Mona Sans where there is none, and Geist Mono), and the
 /// folder picker in its side bar, given the places it offers. Run before VS Code draws.
 pub fn look_script(places: &serde_json::Value) -> String {
-    let fonts = serde_json::json!([["Geist", base64(GEIST)], ["Geist Mono", base64(GEIST_MONO)]]);
+    let fonts = serde_json::json!([["Mona Sans", base64(MONA)], ["Geist Mono", base64(GEIST_MONO)]]);
     let look = LOOK_JS.replace("__CSS__", &serde_json::to_string(LOOK_CSS).unwrap_or_default()).replace("__FONTS__", &fonts.to_string());
     format!("window.__pitlanePlaces={};\n{look}\n{PLACE_JS}", places)
 }

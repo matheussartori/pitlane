@@ -60,7 +60,8 @@ export function TabRow(props: { tab: Tab; index: number }) {
   const sub = () => {
     const m = focusMeta();
     if (!m) return "";
-    return m.title && m.title !== name() ? m.title : tilde(m.cwd);
+    // Only what the name does not say: what runs in it. The folder is in the tip.
+    return m.title && m.title !== name() && m.title !== tilde(m.cwd) ? m.title : "";
   };
   const status = () => statusOf(props.tab);
   const count = () => panesOf(props.tab.root).length;

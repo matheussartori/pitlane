@@ -1,7 +1,7 @@
 /* Pitlane's design system on VS Code (code-server), injected into its page by the app, so the Code
    tab reads as part of Pitlane, the way Cursor reshapes VS Code. Colours come from the theme
    Pitlane writes into the settings (the design tokens); this file sets type, shapes and density.
-   Fonts are added above this text by the app (Geist, Geist Mono). */
+   Fonts are added above this text by the app (Mona Sans, Geist Mono). */
 
 .monaco-workbench {
   --pl-hover: color-mix(in srgb, var(--vscode-foreground) 7%, transparent);
@@ -10,7 +10,7 @@
   --pl-muted: var(--vscode-descriptionForeground);
 }
 
-/* Type: Geist for the workbench, sentence case everywhere (no tracked capitals), 13px. */
+/* Type: the system font for the workbench (Mona Sans where there is no SF), sentence case everywhere (no tracked capitals), 13px. */
 .monaco-workbench,
 .monaco-workbench.mac,
 .monaco-workbench .monaco-list,
@@ -20,7 +20,7 @@
 .monaco-hover,
 .context-view,
 .monaco-menu {
-  font-family: "Geist", -apple-system, BlinkMacSystemFont, sans-serif !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Mona Sans", sans-serif !important;
   -webkit-font-smoothing: antialiased;
 }
 .monaco-workbench .part > .title > .title-label h2,
@@ -158,7 +158,7 @@
   border-radius: 6px;
   background: var(--pl-hover);
   color: var(--vscode-foreground);
-  font: 500 13px/1 "Geist", -apple-system, sans-serif;
+  font: 500 13px/1 -apple-system, "Mona Sans", sans-serif;
   cursor: pointer;
   text-align: left;
   max-width: 280px;
@@ -182,7 +182,7 @@
   border-radius: 8px;
   background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
   box-shadow: 0 0 0 1px var(--vscode-widget-border), 0 12px 32px rgb(0 0 0 / 0.18);
-  font: 400 13px/1.3 "Geist", -apple-system, sans-serif;
+  font: 400 13px/1.3 -apple-system, "Mona Sans", sans-serif;
   color: var(--vscode-foreground);
 }
 #pitlane-places button {

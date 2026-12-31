@@ -119,7 +119,7 @@ export const agentSessions = createRoot(() => createMemo(() => {
     .sort((a, b) => a.started_at - b.started_at || a.id.localeCompare(b.id));
 }));
 
-interface AgentGroup {
+export interface AgentGroup {
   /** `#<card>` for a card's sessions; `c:<id>` for a conclusion and the Claude Code sessions under it. */
   key: string;
   card: number;
@@ -292,18 +292,25 @@ export function subagentsOf(m: RunMeta): Subagent[] {
   return out;
 }
 
-/** The last thing a session did, in one line. */
-export function lastLine(m: RunMeta): string {
-  const tl = timelineOf(m.id) ?? [];
-  for (let i = tl.length - 1; i >= 0; i--) {
-    const e = tl[i]!;
-    if (e.kind === "text") return e.text.trim().split("\n").pop() ?? "";
-    if (e.kind === "tool") return `${e.name} ${e.detail}`.trim();
-    if (e.kind === "note") return e.text;
-    if (e.kind === "said") return t("you: {text}", { text: e.text });
-    if (e.kind === "step") return stepLabel(e);
-  }
-  return m.state === "starting" ? t("Preparing the worktree") : t("Starting");
+/** What is going on in a card's (or a delivery's) sessions, as one: the session to open for it,
+ *  its state, and what it is doing in plain words. Which kind of session does it is Pitlane's
+ *  business, not the reader's: it shows inside, once opened. */
+export function whole(g: AgentGroup): { m: RunMeta; look: Look; says: string } {
+  // What waits on you first, then what works, then the newest.
+  const by = (f: (m: RunMeta) => boolean) => g.sessions.filter(f).pop();
+  const m = by((m) => live(m) && m.waiting.length > 0) ?? by((m) => live(m) && !idle(m) && m.kind !== "conclude") ?? by(live) ?? g.sessions[g.sessions.length - 1]!;
+  const l = look(m);
+  return { m, look: l, says: l.s === "work" ? doing(m) : l.word };
+}
+
+function doing(m: RunMeta): string {
+  if (conclusionOf(m)) return t("Delivering");
+  if (m.state === "verifying" || m.kind === "judge") return t("Checking the work");
+  if (m.kind === "analysis") return t("Reading the card");
+  if (m.kind === "assist") return t("Answering you");
+  if (m.kind === "aside") return t("Answering on the side");
+  if (m.pid == null) return t("Getting ready");
+  return t("Working");
 }
 
 /** A conclusion's step in words: "Merge · feat/x → feat/y". */

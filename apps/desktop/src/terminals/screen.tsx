@@ -181,7 +181,7 @@ export function TerminalScreen(props: { repo: string; repoName: string; lanes: L
       </Show>
       <Show when={filled() && !folded()}>
         <div class="terms-tabs" data-agents={agentGroups().length > 0 ? "" : undefined}>
-          <div class="ag-side-wrap" style={st.side === "left" && st.tabs.length > 0 ? { height: `${AGENTS_H.get()}px` } : undefined}>
+          <div class="ag-side-wrap" style={st.side === "left" && st.tabs.length > 0 ? { "max-height": `${AGENTS_H.get()}px` } : undefined}>
             <div class="ag-side">
               <AgentList compact={st.side === "top"} actions={st.side === "left" ? <FoldButton class="pane-btn" /> : undefined} />
             </div>
