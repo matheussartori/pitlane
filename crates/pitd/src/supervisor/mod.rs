@@ -122,6 +122,8 @@ struct Live {
     admitted: bool,
     /// Tools it called whose result has not come: with none, it is between two steps.
     tools: std::collections::HashSet<String>,
+    /// The images already shown in its log, by path, and when each was written.
+    pictures: HashMap<PathBuf, std::time::SystemTime>,
     /// When its process came up.
     up_since: u64,
     /// Performance wants its memory: it is ended at the end of its current step.

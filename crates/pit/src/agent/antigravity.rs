@@ -273,7 +273,7 @@ impl Session {
         if over && self.done.insert(id.to_owned()) {
             let said = u["content"].as_array().into_iter().flatten().filter_map(|c| c["content"]["text"].as_str()).collect::<Vec<_>>().join("\n");
             let failed = u["status"] == "failed" || u["rawOutput"]["exit_code"].as_i64().is_some_and(|c| c != 0);
-            say_tool_done(id, !failed, &said);
+            say_tool_done_with(id, !failed, &said, block_images(u["content"].as_array().into_iter().flatten().map(|c| &c["content"])));
         }
     }
 

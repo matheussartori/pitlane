@@ -208,6 +208,8 @@ pub fn run() {
             term_cmds::term_close,
             term_cmds::term_list,
             term_cmds::term_buffer,
+            term_cmds::pictures,
+            term_cmds::picture,
             runs::queue_add,
             runs::queue_paused,
             daemon::daemon_mismatch,

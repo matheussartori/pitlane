@@ -741,6 +741,8 @@ export interface TermInfo {
   cwd: string;
   label: string;
   exited: number | null;
+  /** When it opened (ms). */
+  opened: number;
 }
 
 export const terms = {
@@ -753,6 +755,9 @@ export const terms = {
   list: () => invoke<TermInfo[]>("term_list"),
   /** The terminal's recent output, and the number of the last piece it holds (see onTerm). */
   buffer: (id: number) => invoke<{ text: string; seq: number }>("term_buffer", { id }),
+  /** The image files `text` names, written since `since` (ms). */
+  pictures: (text: string, cwd: string, since: number) => invoke<{ path: string; at: number }[]>("pictures", { text, cwd, since }),
+  picture: (path: string) => invoke<string>("picture", { path }),
 };
 
 /** A web link in the person's browser (http and https only). */

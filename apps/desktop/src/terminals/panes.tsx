@@ -4,7 +4,9 @@ import { produce } from "solid-js/store";
 import { duration } from "../blocks";
 import { t } from "../i18n";
 import { Icon } from "../icons";
-import { clock, closePane, findColours, focusPane, gpu, live, meta, type Node, type Pane, save, setSt, setTab, st, type Split, type Status, type Tab, tabOf } from "./model";
+import { Thumbs } from "../images";
+import { terms } from "../api";
+import { clearPictures, clock, closePane, findColours, focusPane, gpu, live, meta, pictures, type Node, type Pane, save, setSt, setTab, st, type Split, type Status, type Tab, tabOf } from "./model";
 import { drag, startDrag } from "./drag";
 import { STATUS } from "./tabs";
 import { keyLabel, termKeyLabel } from "../platform";
@@ -86,6 +88,14 @@ export function PaneView(props: { term: number; tab: Tab; alone: boolean }) {
           )}
         </Show>
       </div>
+      <Show when={pictures(props.term).length > 0}>
+        <div class="pane-pics">
+          <Thumbs files={pictures(props.term).map((p) => `${p.path}\n${p.at}`)} name={(k) => k.split("\n")[0]!} src={(k) => terms.picture(k.split("\n")[0]!)} label={t("Image")} />
+          <button type="button" class="pane-btn" aria-label={t("Hide the images")} title={t("Hide the images")} onClick={() => clearPictures(props.term)}>
+            <Icon name="close" small />
+          </button>
+        </div>
+      </Show>
       <Show when={over()}>
         <div class="pane-drop" data-side={over()} aria-hidden="true" />
       </Show>

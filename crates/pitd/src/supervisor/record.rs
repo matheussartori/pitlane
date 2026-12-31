@@ -33,16 +33,46 @@ impl Supervisor {
         if shots.is_empty() {
             return;
         }
+        for s in shots {
+            self.keep_shot(id, &s.bytes, s.ext, s.tool, s.parent);
+        }
+    }
+
+    fn keep_shot(&self, id: &str, bytes: &[u8], ext: &str, tool: String, parent: Option<String>) {
         let dir = self.dir(id).join("shots");
         if fs::create_dir_all(&dir).is_err() {
             return;
         }
-        let mut n = fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0);
-        for s in shots {
-            n += 1;
-            let file = format!("{n:04}.{}", s.ext);
-            if fs::write(dir.join(&file), &s.bytes).is_ok() {
-                self.emit(id, RunEvent::Shot { tool: s.tool, file, parent: s.parent });
+        let file = format!("{:04}.{ext}", fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0) + 1);
+        if fs::write(dir.join(&file), bytes).is_ok() {
+            self.emit(id, RunEvent::Shot { tool, file, parent });
+        }
+    }
+
+    /// Shows the images the agent names in what it says ("saved to /tmp/after.png"): it has no
+    /// other way to show one. Only those written since it started, once each, and not the ones
+    /// it opened itself, which are already in the log.
+    pub(super) fn keep_cited(&self, id: &str, v: &Value) {
+        use std::time::{Duration, UNIX_EPOCH};
+        if v.get("type").and_then(Value::as_str) != Some("assistant") {
+            return;
+        }
+        let Some((cwd, started)) = self.live().get(id).map(|l| (l.meta.worktree.clone(), l.meta.started_at)) else { return };
+        let since = UNIX_EPOCH + Duration::from_secs(started);
+        let home = super::home_dir();
+        let parent = v.get("parent_tool_use_id").and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_owned);
+        for b in v.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
+            let read = b.get("name").and_then(Value::as_str) == Some("Read");
+            let said = if read { b.pointer("/input/file_path") } else { b.get("text") };
+            for path in pit_core::pictures::cited(said.and_then(Value::as_str).unwrap_or_default(), &cwd, &home) {
+                // One key per file, however it is written (`/tmp` is `/private/tmp` on a Mac).
+                let Ok(path) = fs::canonicalize(&path) else { continue };
+                let Some(at) = pit_core::pictures::fresh(&path, since) else { continue };
+                let new = self.live().get_mut(id).is_some_and(|l| l.pictures.insert(path.clone(), at) != Some(at));
+                let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("png").to_ascii_lowercase();
+                if new && !read && let Ok(bytes) = fs::read(&path) {
+                    self.keep_shot(id, &bytes, &ext, String::new(), parent.clone());
+                }
             }
         }
     }
@@ -207,6 +237,7 @@ impl Supervisor {
                 admitted: false,
                 setup: None,
                 tools: Default::default(),
+                pictures: Default::default(),
                 up_since: 0,
                 parking: false,
                 parked: None,

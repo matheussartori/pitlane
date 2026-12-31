@@ -202,6 +202,7 @@ impl Supervisor {
             self.emit(id, ev);
         }
         self.keep_shots(id, &v);
+        self.keep_cited(id, &v);
         read
     }
 }

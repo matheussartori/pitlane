@@ -84,3 +84,37 @@ pub(crate) fn term_list(terms: tauri::State<'_, term::Terms>) -> Vec<term::TermI
 pub(crate) fn term_buffer(terms: tauri::State<'_, term::Terms>, id: u32) -> CmdResult<term::Kept> {
     terms.buffer(id).map_err(|e| format!("{e:#}"))
 }
+
+/// An image file a terminal's output names.
+#[derive(serde::Serialize)]
+pub(crate) struct Picture {
+    path: String,
+    /// When it was written (ms): the same path written again is a new picture.
+    at: u64,
+}
+
+/// The images `text` names that were written since `since` (ms), in order.
+#[tauri::command]
+pub(crate) async fn pictures(text: String, cwd: String, since: u64) -> CmdResult<Vec<Picture>> {
+    use std::time::{Duration, UNIX_EPOCH};
+    blocking(move || {
+        let found = pit_core::pictures::cited(&text, std::path::Path::new(&cwd), &default_homes().0);
+        let ms = |at: std::time::SystemTime| at.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+        Ok(found
+            .into_iter()
+            .filter_map(|p| Some(Picture { at: ms(pit_core::pictures::fresh(&p, UNIX_EPOCH + Duration::from_millis(since))?), path: p.to_string_lossy().into_owned() }))
+            .collect())
+    })
+    .await
+}
+
+/// One of them, as a data URL.
+#[tauri::command]
+pub(crate) async fn picture(path: String) -> CmdResult<String> {
+    blocking(move || {
+        let ty = pit_core::cards::image_type(&path).ok_or_else(|| anyhow::anyhow!("{path} is not an image"))?;
+        pit_core::pictures::fresh(std::path::Path::new(&path), std::time::UNIX_EPOCH).ok_or_else(|| anyhow::anyhow!("{path} cannot be shown"))?;
+        Ok(crate::cards::data_url(ty, &std::fs::read(&path)?))
+    })
+    .await
+}

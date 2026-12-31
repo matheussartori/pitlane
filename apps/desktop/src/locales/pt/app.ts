@@ -106,6 +106,7 @@ export default {
   "Settings": "Configurações",
   "Show the Tower": "Mostrar a Torre",
   "Hide the Tower": "Esconder a Torre",
+  "Hide the images": "Esconder as imagens",
   "Hide the sidebar": "Recolher a barra lateral",
   "Show the sidebar": "Abrir a barra lateral",
   "Agents and terminals": "Agentes e terminais",

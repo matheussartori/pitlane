@@ -338,7 +338,7 @@ pub(crate) async fn run_shots(runs: Vec<String>) -> CmdResult<Option<(String, Ve
 }
 
 /// Image bytes as a `data:` URL of type `ty`, for an <img> in the webview.
-fn data_url(ty: &str, bytes: &[u8]) -> String {
+pub(crate) fn data_url(ty: &str, bytes: &[u8]) -> String {
     use base64::Engine as _;
     format!("data:{ty};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
 }

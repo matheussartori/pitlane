@@ -29,6 +29,13 @@ if [[ "$line" == *"Limit me"* ]]; then
   echo '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"usage limit","num_turns":1,"duration_ms":5,"usage":{}}'
   exit 1
 fi
+if [[ "$line" == *"Draw it"* ]]; then
+  mkdir -p shots; touch -t 202001010000 shots/old.png; echo old > shots/old.png; touch -t 202001010000 shots/old.png
+  printf 'after' > shots/after.png; printf 'seen' > shots/seen.png
+  echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"'"$PWD"'/shots/seen.png"}}]}}'
+  echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Saved ![it](shots/after.png), beside shots/old.png, shots/seen.png and shots/none.png."}]}}'
+  echo '{"type":"assistant","message":{"content":[{"type":"text","text":"As said: `shots/after.png`."}]}}'
+fi
 if [[ "$line" == *"Take long"* && "$3" != *'"resume":"thr-1"'* ]]; then
   trap 'echo "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"num_turns\":1,\"duration_ms\":5,\"usage\":{}}"; exit 130' INT TERM
   sleep 30 & wait $!
@@ -138,6 +145,19 @@ async fn the_card_picks_who_works_it() {
     let other = fx.end(&fx.start(fx.card("Do it.", None)).id).await;
     assert_eq!((other.agent.as_str(), other.state), ("claude-code", RunState::Done));
     assert!(fs::read_to_string(other.worktree.join(".claude-args")).unwrap().contains("--model opus"));
+}
+
+/// An agent can only say where its picture is: Pitlane shows the new ones it names, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_it_names_shows_in_the_log() {
+    let fx = fx("");
+    let m = fx.end(&fx.start(fx.card("Draw it.", codex())).id).await;
+    let shots: Vec<String> = fx.s.subscribe(&m.id, 0).unwrap().replay.iter().filter_map(|(_, e)| match e {
+        pit_core::runs::RunEvent::Shot { file, .. } => Some(file.clone()),
+        _ => None,
+    }).collect();
+    assert_eq!(shots, ["0001.png"], "not the old one, nor the one it opened, nor the same twice");
+    assert_eq!(fs::read(fx.home.join("runs").join(&m.id).join("shots/0001.png")).unwrap(), b"after");
 }
 
 #[tokio::test(flavor = "multi_thread")]

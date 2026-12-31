@@ -248,8 +248,9 @@ export function RunShots(props: { run: string }) {
   );
 }
 
-function Thumbs(props: { files: string[]; src: (file: string) => Promise<string>; label: string }) {
+export function Thumbs(props: { files: string[]; /** What to call one, when its key is not its name. */ name?: (file: string) => string; src: (file: string) => Promise<string>; label: string }) {
   const [big, setBig] = createSignal<{ url: string; file: string } | null>(null);
+  const name = (file: string) => props.name?.(file) ?? file;
   return (
     <>
       <ul class="img-list note-images">
@@ -259,9 +260,9 @@ function Thumbs(props: { files: string[]; src: (file: string) => Promise<string>
             const [url] = createResource(() => props.src(file).catch(() => null));
             return (
               <li class="img-thumb">
-                <button type="button" class="img-open" title={file} onClick={() => url() && setBig({ url: url()!, file })}>
-                  <Show when={url()} fallback={url.loading ? <Spinner /> : <span class="img-missing">{file}</span>}>
-                    <img src={url() ?? undefined} alt={file} />
+                <button type="button" class="img-open" title={name(file)} onClick={() => url() && setBig({ url: url()!, file })}>
+                  <Show when={url()} fallback={url.loading ? <Spinner /> : <span class="img-missing">{name(file)}</span>}>
+                    <img src={url() ?? undefined} alt={name(file)} />
                   </Show>
                 </button>
               </li>
@@ -269,7 +270,7 @@ function Thumbs(props: { files: string[]; src: (file: string) => Promise<string>
           }}
         </For>
       </ul>
-      <ImageViewer open={!!big()} src={big()?.url ?? ""} name={big()?.file} alt="" label={props.label} onClose={() => setBig(null)} />
+      <ImageViewer open={!!big()} src={big()?.url ?? ""} name={big() ? name(big()!.file).split("/").pop() : undefined} alt="" label={props.label} onClose={() => setBig(null)} />
     </>
   );
 }

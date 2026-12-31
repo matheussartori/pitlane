@@ -137,6 +137,26 @@ fn say_tool_done(id: &str, ok: bool, output: &str) {
     print(&json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "is_error": !ok, "content": output }] } }));
 }
 
+/// A result with images: (type, base64) each.
+fn say_tool_done_with(id: &str, ok: bool, output: &str, images: Vec<(String, String)>) {
+    let mut content = vec![json!({ "type": "text", "text": output })];
+    content.extend(images.into_iter().map(|(ty, data)| json!({ "type": "image", "source": { "type": "base64", "media_type": ty, "data": data } })));
+    print(&json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "is_error": !ok, "content": content }] } }));
+}
+
+/// The images among a tool's content blocks, as MCP writes them.
+fn block_images<'a>(blocks: impl Iterator<Item = &'a Value>) -> Vec<(String, String)> {
+    blocks.filter(|c| c["type"] == "image").filter_map(|c| Some((c["mimeType"].as_str()?.to_owned(), c["data"].as_str()?.to_owned()))).collect()
+}
+
+/// An image file the agent opened or made.
+fn file_image(path: &str) -> Option<(String, String)> {
+    use base64::Engine as _;
+    let ty = pit_core::cards::image_type(path)?;
+    pit_core::pictures::fresh(std::path::Path::new(path), std::time::UNIX_EPOCH)?;
+    Some((ty.to_owned(), base64::engine::general_purpose::STANDARD.encode(std::fs::read(path).ok()?)))
+}
+
 fn say_tuned(request: &Value, model: Option<&str>) {
     print(&json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request["request_id"], "response": { "model": model } } }));
 }

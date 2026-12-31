@@ -6,6 +6,7 @@ import { createSignal } from "solid-js";
 import { createStore, produce, unwrap } from "solid-js/store";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { ImageAddon } from "@xterm/addon-image";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
@@ -166,6 +167,10 @@ interface Live {
   typed: number;
   /** An agent here reports its own turns (the warp://cli-agent protocol): no guessing from quiet. */
   agent?: boolean;
+  /** Images named by the output: the next look, the first row not looked at, and how new they must be. */
+  look?: number;
+  looked: number;
+  since: number;
 }
 
 export const live = new Map<number, Live>();
@@ -497,12 +502,60 @@ function tick() {
 function output(id: number) {
   const l = live.get(id);
   if (!l) return;
+  l.look ??= window.setTimeout(() => ((l.look = undefined), void lookForPictures(id)), 700);
   const now = performance.now();
   if (l.agent || now - l.typed < 1500) return; // an agent says when it works; your own typing echoes
   if (now - l.last > 2000) l.first = now;
   l.last = now;
   const s = meta[id]?.status;
   if (s !== "busy" && s !== "exited" && now - l.first > 3000) setMeta(id, { status: "busy" });
+}
+
+// ---------------------------------------------------------------- images the output names
+
+export interface Picture {
+  path: string;
+  at: number;
+}
+const PICTURES_MAX = 12;
+const [pics, setPics] = createStore<Record<number, Picture[]>>({});
+/** The images a terminal's output named, newest last: what an agent saved and can only say. */
+export const pictures = (id: number): Picture[] => pics[id] ?? [];
+/** Puts the strip away; an image named after this brings it back. */
+export function clearPictures(id: number) {
+  const l = live.get(id);
+  if (l) l.since = Date.now();
+  setPics(id, []);
+}
+
+async function lookForPictures(id: number) {
+  const l = live.get(id);
+  if (!l) return;
+  const b = l.term.buffer.active;
+  const end = b.baseY + l.term.rows;
+  // What is on screen may have been drawn again; above it, only what came since the last look.
+  let text = "";
+  let row = "";
+  for (let y = Math.max(0, Math.min(l.looked, b.baseY)); y < end; y++) {
+    const line = b.getLine(y);
+    if (!line) continue;
+    const s = line.translateToString(true);
+    if (line.isWrapped) row += s;
+    // An agent breaks a long path itself, at the edge: the two pieces are tried as one too.
+    else {
+      if (row.length >= l.term.cols - 4 && /^\s*\S/.test(s)) text += `${row}${s.trimStart()}\n`;
+      text += `${row}\n`;
+      row = s;
+    }
+  }
+  text += row;
+  l.looked = b.baseY;
+  if (!/\.(png|jpe?g|gif|webp)/i.test(text)) return;
+  const found = await terms.pictures(text, meta[id]?.cwd ?? "", l.since).catch(() => []);
+  const now = pictures(id);
+  const added = found.filter((f) => f.at >= l.since && !now.some((p) => p.path === f.path && p.at === f.at));
+  if (!added.length || !live.has(id)) return;
+  setPics(id, [...now.filter((p) => !added.some((a) => a.path === p.path)), ...added].slice(-PICTURES_MAX));
 }
 
 // ---------------------------------------------------------------- paths that open in Code
@@ -608,10 +661,12 @@ function make(info: TermInfo, run?: string): Live {
   // Emoji and wide glyphs (Claude Code's marks) take the cells they really take.
   term.loadAddon(new Unicode11Addon());
   term.unicode.activeVersion = "11";
+  // Images a program draws in the text itself (iTerm2's protocol and Sixel: imgcat, chafa, timg).
+  term.loadAddon(new ImageAddon({ storageLimit: 32 }));
   // ⌘-click, as in iTerm2 and VS Code: a plain click selects text.
   term.loadAddon(new WebLinksAddon((e, uri) => mod(e) && void openExternal(uri).catch(() => {})));
   linkFiles(term, info.id);
-  const l: Live = { term, fit, search, blocks: new Blocks(term), el: document.createElement("div"), opened: false, first: 0, last: 0, typed: 0 };
+  const l: Live = { term, fit, search, blocks: new Blocks(term), el: document.createElement("div"), opened: false, first: 0, last: 0, typed: 0, looked: 0, since: info.opened };
   l.el.className = "term-surface";
   // Warp's (and macOS's) text keys, sent as the readline keys every shell and TUI knows.
   term.attachCustomKeyEventHandler((e) => {
@@ -672,9 +727,18 @@ function make(info: TermInfo, run?: string): Live {
 function dispose(id: number) {
   live.get(id)?.blocks.dispose();
   live.get(id)?.term.dispose();
+  clearTimeout(live.get(id)?.look);
   live.delete(id);
+  setPics(produce((p) => void delete p[id]));
   setMeta(produce((m) => void delete m[id]));
 }
+
+/** The kept output without the images drawn in it: before the terminal is on screen it has no cell
+ *  size to cut them by, and an image cut short by what is kept would come out as its letters. */
+const withoutImages = (text: string) =>
+  text
+    .replace(/^[A-Za-z0-9+/=]{200,}(?:\x07|\x1b\\)/, "")
+    .replace(/\x1b\]1337;File=[^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[\d;]*q[^\x1b]*\x1b\\/g, () => `[${t("Image")}]`);
 
 let started = false;
 /** Once per window: follow output, draw again any terminal that outlived a reload, and bring back
@@ -717,8 +781,9 @@ export async function startTerminals() {
       try {
         const term = make(t).term;
         const kept = await terms.buffer(t.id);
-        term.write(kept.text);
+        term.write(withoutImages(kept.text));
         for (const [data, seq] of restoring.get(t.id) ?? []) if (seq > kept.seq) term.write(data);
+        term.write("", () => void lookForPictures(t.id));
       } finally {
         restoring.delete(t.id);
       }

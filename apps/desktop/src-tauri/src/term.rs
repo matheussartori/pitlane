@@ -65,6 +65,8 @@ pub struct TermInfo {
     /// What the tab says: the folder, or the lane's branch.
     pub label: String,
     pub exited: Option<u32>,
+    /// When it opened, in milliseconds since 1970.
+    pub opened: u64,
 }
 
 #[derive(Default)]
@@ -185,7 +187,7 @@ impl Terms {
             *n += 1;
             *n
         };
-        let info = TermInfo { id, session, cwd: cwd.to_owned(), label: label.to_owned(), exited: None };
+        let info = TermInfo { id, session, cwd: cwd.to_owned(), label: label.to_owned(), exited: None, opened: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64 };
         let buffer = Arc::new(Mutex::new(Kept::default()));
 
         // Output. One thread reads the PTY; another turns what was read into text and hands it

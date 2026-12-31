@@ -357,6 +357,7 @@ fn tool_started(item: &Value) {
         }
         "webSearch" => say_tool(id, "WebSearch", &json!({ "query": item["query"] })),
         "imageView" => say_tool(id, "Read", &json!({ "file_path": item["path"] })),
+        "imageGeneration" => say_tool(id, "ImageGeneration", &json!({ "description": item["revisedPrompt"] })),
         "collabAgentToolCall" => say_tool(id, "Agent", &json!({ "description": item["prompt"] })),
         _ => {}
     }
@@ -374,9 +375,12 @@ fn tool_done(item: &Value) {
         }
         "mcpToolCall" => {
             let said = item["result"]["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("\n");
-            say_tool_done(id, ok && item["error"].is_null(), if said.is_empty() { item["error"]["message"].as_str().unwrap_or_default() } else { &said });
+            let said = if said.is_empty() { item["error"]["message"].as_str().unwrap_or_default() } else { &said };
+            say_tool_done_with(id, ok && item["error"].is_null(), said, block_images(item["result"]["content"].as_array().into_iter().flatten()));
         }
-        "webSearch" | "imageView" | "collabAgentToolCall" => say_tool_done(id, ok, ""),
+        "imageView" => say_tool_done_with(id, ok, "", item["path"].as_str().and_then(file_image).into_iter().collect()),
+        "imageGeneration" => say_tool_done_with(id, ok && item["failure"].is_null(), item["savedPath"].as_str().unwrap_or_default(), item["savedPath"].as_str().and_then(file_image).into_iter().collect()),
+        "webSearch" | "collabAgentToolCall" => say_tool_done(id, ok, ""),
         _ => {}
     }
 }

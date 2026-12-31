@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 pit-core.workspace = true
+base64 = "0.23"
 anyhow.workspace = true
 clap.workspace = true
 serde.workspace = true

@@ -33,6 +33,8 @@ Live specimen: `design/index.html`.
 - Deliveries, on the Board and on Lanes: one sentence for where it stands ("Ready to send to dev"), what each stage lacks in words ("missing 2 commits from demo-games"), and one next step. Never squares or fractions
 - Inbox: one question at a time on one tile, at 26px; the recommended option has a neon hairline and its key lit
 - Card sheet: its open questions come before the spec
+- Images in a terminal: a program that draws them does so in the text (iTerm2's protocol, Sixel). A new image file the output only names goes to a strip of small thumbnails under the text, never over it, with one button to put it away. In an agent's session it is a line of the log.
+- A control goes from a gradient to a gradient on hover, over the same solid ground: from a gradient to a plain colour it blinks.
 - Who works a card: one picker everywhere (`engine.tsx`): the AI, then its model and effort side by side, filled with what each CLI says it has. First option is the project's own, named. A card that picked shows only the AI's name, muted, beside its number; one that picked nobody shows nothing.
 - Usage (joins the old Ledger and the figures of Accounts): a tile per AI with what is left of each limit, when it resets and how old the reading is; it opens with the last reading, never a spinner over it. Then what the cards spent. A limit is said by what is left; the bar turns lime under 20% and red under 5%
 - Lanes: one column says in words where the work is (Only on this computer, Pushed, In dev, In main) and, under it, what is left; never a row of dots to decode. The same words on the card's sheet and beside a run

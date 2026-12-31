@@ -131,7 +131,7 @@ flowchart TB
 | **Inbox** | ⌥1 | Open questions and agents waiting for approval. Answer with 1–9, or Enter for the recommended option. |
 | **Board** | ⌥2 | Needs you, Backlog, Queued, In progress, Landed. Drag to reorder, dictate specs, Run all, and an *Ask Claude* bar. |
 | **Lanes** | ⌥3 | Every branch and worktree, its sync with the remote, and whether it has really landed in `dev`/`main` (by ancestry, patch-id or PR). Ship and clean in bulk, with undo. |
-| **Terminal** | ⌥4 | Real PTY shells in split panes and tabs, plus every agent session shown live in Claude Code's style. |
+| **Terminal** | ⌥4 | Real PTY shells in split panes and tabs, plus every agent session shown live in Claude Code's style. Images show too: the ones a program draws in the text, and the files an agent says it saved. |
 | **Code** | ⌥5 | VS Code (bundled code-server) opened on the repo or on a lane's worktree. |
 | **Preview** | ⌥6 | A lane's dev server inside the app. The URL is detected from terminal output. |
 | **Usage** | ⌥7 | What is left of your Claude Code, Codex and Antigravity plans and when each limit resets, as their own CLIs say it, then what each card spent. |

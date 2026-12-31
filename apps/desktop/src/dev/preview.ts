@@ -99,6 +99,25 @@ const perfSnap = () => ({
   ],
 });
 
+/** A picture for the fixtures, drawn here. */
+function drawn(name: string): string {
+  const c = Object.assign(document.createElement("canvas"), { width: 320, height: 200 });
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#20242b";
+  g.fillRect(0, 0, 320, 200);
+  g.fillStyle = "#c6ff00";
+  g.fillRect(24, 24, name.includes("before") ? 120 : 272, 60);
+  g.fillStyle = "#e8e8e8";
+  g.font = "20px sans-serif";
+  g.fillText(name, 24, 150);
+  return c.toDataURL("image/png");
+}
+/** The same in the text, as iTerm2's protocol sends it. */
+const inline = (url: string) => {
+  const data = url.split(",")[1]!;
+  return `\x1b]1337;File=inline=1;size=${atob(data).length};width=24:${data}\x07`;
+};
+
 export async function preview<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   await new Promise((r) => setTimeout(r, 250));
   switch (cmd) {
@@ -298,20 +317,24 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
     case "vscode_hide":
     case "vscode_open":
       return null as T;
+    case "pictures":
+      return ["/tmp/before.png", "/tmp/after.png"].filter((p) => (args as { text: string }).text.includes(p)).map((path) => ({ path, at: Date.now() })) as T;
+    case "picture":
+      return drawn((args as { path: string }).path) as T;
     case "term_list":
       return [
-        { id: 1, cwd: "/Users/you/demo", label: "demo", exited: null },
-        { id: 2, cwd: "/Users/you/.pitlane/wt/demo/fix-avatar-svg", label: "fix/avatar-svg", exited: null },
+        { id: 1, cwd: "/Users/you/demo", label: "demo", exited: null, opened: Date.now() - 6e5 },
+        { id: 2, cwd: "/Users/you/.pitlane/wt/demo/fix-avatar-svg", label: "fix/avatar-svg", exited: null, opened: Date.now() - 6e5 },
       ] as T;
     case "term_buffer":
       // The lane's terminal: one command marked as a block (OSC 133) that failed.
       if ((args as { id?: number }).id === 2)
-        return { seq: 0, text: "  \x1b[32mVITE\x1b[0m v7.3.8  ready in 412 ms\r\n  ➜  Local:   \x1b[36mhttp://localhost:5173/\x1b[0m\r\n\r\n\x1b]133;A\x07\x1b[38;5;244m~/…/fix-avatar-svg\x1b[0m fix/avatar-svg \x1b[38;5;214m❯\x1b[0m \x1b]133;B\x07npm test -- avatar\r\n\x1b]633;E;npm test -- avatar\x07\x1b]133;C\x07\r\n > demo@0.1.0 test\r\n > vitest run avatar\r\n\r\n \x1b[31m×\x1b[0m src/avatar/svg.test.ts > strips <script> from an SVG\r\n   AssertionError: expected '<svg><script>' not to contain '<script>'\r\n\r\n Test Files  \x1b[31m1 failed\x1b[0m (1)\r\n\x1b]133;D;1\x07\x1b]133;A\x07\x1b[38;5;244m~/…/fix-avatar-svg\x1b[0m fix/avatar-svg \x1b[38;5;214m❯\x1b[0m \x1b]133;B\x07" } as T;
-      return { seq: 0, text: "\x1b[38;5;244m~/demo\x1b[0m main \x1b[38;5;214m❯\x1b[0m git status --short\r\n M src/kart/drift.ts\r\n?? notes.md\r\n\x1b[38;5;244m~/demo\x1b[0m main \x1b[38;5;214m❯\x1b[0m npm test\r\n\r\n> demo@0.1.0 test\r\n> vitest run\r\n\r\n \x1b[32m✓\x1b[0m src/kart/drift.test.ts (4 tests) 12ms\r\n\r\n Test Files  \x1b[32m1 passed\x1b[0m (1)\r\n      Tests  \x1b[32m4 passed\x1b[0m (4)\r\n\r\n\x1b[38;5;244m~/demo\x1b[0m main \x1b[38;5;214m❯\x1b[0m " } as T;
+        return { seq: 0, text: "  \x1b[32mVITE\x1b[0m v7.3.8  ready in 412 ms\r\n  ➜  Local:   \x1b[36mhttp://localhost:5173/\x1b[0m\r\n\r\n\x1b]133;A\x07\x1b[38;5;244m~/…/fix-avatar-svg\x1b[0m fix/avatar-svg \x1b[38;5;214m❯\x1b[0m \x1b]133;B\x07npm test -- avatar\r\n\x1b]633;E;npm test -- avatar\x07\x1b]133;C\x07\r\n > demo@0.1.0 test\r\n > vitest run avatar\r\n\r\n \x1b[31m×\x1b[0m src/avatar/svg.test.ts > strips <script> from an SVG\r\n   AssertionError: expected '<svg><script>' not to contain '<script>'\r\n\r\n Test Files  \x1b[31m1 failed\x1b[0m (1)\r\n Screenshots: /tmp/before.png and /tmp/after.png\r\n\x1b]133;D;1\x07\x1b]133;A\x07\x1b[38;5;244m~/…/fix-avatar-svg\x1b[0m fix/avatar-svg \x1b[38;5;214m❯\x1b[0m \x1b]133;B\x07" } as T;
+      return { seq: 0, text: "\x1b[38;5;244m~/demo\x1b[0m main \x1b[38;5;214m❯\x1b[0m git status --short\r\n M src/kart/drift.ts\r\n?? notes.md\r\n\x1b[38;5;244m~/demo\x1b[0m main \x1b[38;5;214m❯\x1b[0m imgcat kart.png\r\n" + inline(drawn("kart.png")) + "\r\n\x1b[38;5;244m~/demo\x1b[0m main \x1b[38;5;214m❯\x1b[0m npm test\r\n\r\n> demo@0.1.0 test\r\n> vitest run\r\n\r\n \x1b[32m✓\x1b[0m src/kart/drift.test.ts (4 tests) 12ms\r\n\r\n Test Files  \x1b[32m1 passed\x1b[0m (1)\r\n      Tests  \x1b[32m4 passed\x1b[0m (4)\r\n\r\n\x1b[38;5;244m~/demo\x1b[0m main \x1b[38;5;214m❯\x1b[0m " } as T;
     case "card_add":
       return { ...structuredClone(cards[0]), id: 10, title: (args as { title: string }).title, state: "inbox", questions: [], lane: undefined } as T;
     case "term_open":
-      return { id: nextTerm++, cwd: (args as { cwd: string }).cwd, label: (args as { label: string }).label, exited: null } as T;
+      return { id: nextTerm++, cwd: (args as { cwd: string }).cwd, label: (args as { label: string }).label, exited: null, opened: Date.now() } as T;
     case "term_write":
     case "term_resize":
     case "term_close":
