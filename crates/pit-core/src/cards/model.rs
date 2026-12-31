@@ -1,5 +1,6 @@
 //! What a card is: its file's fields, its questions, blocks and the moves between states.
 
+use crate::engine::Engine;
 use super::*;
 
 /// What the card file says. The board derives more (open questions, the lane's state).
@@ -368,6 +369,10 @@ pub struct Card {
     /// Only in the Backlog; any other state forgets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<String>,
+    /// Who works it, when you picked: the AI, its model and how hard it thinks. None: the
+    /// repository's own (`[run] agent`). A table, so after the plain values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<Engine>,
     /// Why it is Blocked; none in any other state. A table, so after the plain values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked: Option<Block>,
@@ -551,6 +556,8 @@ pub struct CardPatch {
     pub retries: Option<u32>,
     /// `Some(Some(why))` holds the card in the Backlog, `Some(None)` lets it go.
     pub held: Option<Option<String>>,
+    /// `Some(None)`: back to the repository's own.
+    pub engine: Option<Option<Engine>>,
 }
 
 #[derive(Debug, Clone, Serialize)]

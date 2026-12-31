@@ -9,6 +9,7 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use pit_core::accounts::{self, Choice};
 use pit_core::cards::{self, CardPatch, CardState};
+use pit_core::engine::Agent;
 use pit_core::time::now_secs;
 use pit_core::runs::{self, RunEvent, RunMeta, RunState, SessionKind};
 use serde_json::Value;
@@ -78,6 +79,8 @@ impl Supervisor {
             .as_deref()
             .filter(|_| resume.is_none() && opts.handoff_from.is_none() && !opts.fresh)
             .and_then(|p| self.get(p).ok())
+            // Another AI does not know that conversation: it starts from the card and the lane.
+            .filter(|p| c.engine.as_ref().is_none_or(|e| e.agent == p.engine()))
             .filter(|p| self.resumable(p, &r.root, card));
         if let Some(p) = &paused {
             resume = Some(p.id.clone());
@@ -86,11 +89,11 @@ impl Supervisor {
             }
         }
         let mut prev = resume.as_deref().map(|p| self.get(p)).transpose()?;
-        let (choice, reason, exhausted) = match self.choose(&r, prev.as_ref(), &opts) {
+        let (choice, reason, exhausted) = match self.choose(&r, &c, prev.as_ref(), &opts) {
             // Its account is gone: a new session, which starts from the card.
             Err(_) if paused.is_some() => {
                 (prev, resume, opts.message) = (None, None, None);
-                self.choose(&r, None, &opts)?
+                self.choose(&r, &c, None, &opts)?
             }
             x => x?,
         };
@@ -125,7 +128,9 @@ impl Supervisor {
         let meta = RunMeta {
             card_title: c.title.clone(),
             branch: c.lane.clone().unwrap_or_default(),
-            model: choice.model.clone().or_else(|| r.flow.run.model.clone()),
+            agent: choice.agent.id().into(),
+            model: choice.model.clone(),
+            effort: choice.effort.clone(),
             session_id,
             account: choice.account.clone(),
             reason: Some(reason),
@@ -206,8 +211,9 @@ impl Supervisor {
             .collect()
     }
 
-    /// A stopped run of this card whose Claude Code session can be picked up: its worktree is
-    /// there and Claude Code saved the session in its account's directory.
+    /// A stopped run of this card whose session can be picked up: its worktree is there and the
+    /// agent has the conversation (Claude Code's is a file in its account's directory; the
+    /// others name theirs once it started).
     fn resumable(&self, p: &RunMeta, repo: &Path, card: u32) -> bool {
         p.kind == SessionKind::Run
             && p.repo == repo
@@ -215,10 +221,10 @@ impl Supervisor {
             && matches!(p.state, RunState::Stopped | RunState::Interrupted)
             && !self.live().contains_key(&p.id)
             && p.worktree.is_dir()
-            && session_saved(
-                &accounts::profile_dir(&p.account, &self.cfg.home).unwrap_or_else(claude_dir),
-                &p.session_id,
-            )
+            && match p.engine() {
+                Agent::Claude => session_saved(&accounts::profile_dir(&p.account, &self.cfg.home).unwrap_or_else(claude_dir), &p.session_id),
+                _ => self.read_timeline(&p.id, 0).iter().any(|(_, e)| matches!(e, RunEvent::Started { .. })),
+            }
     }
 
     fn fail(&self, id: &str, why: &str) {

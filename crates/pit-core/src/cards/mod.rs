@@ -76,6 +76,7 @@ mod tests {
             images: Vec::new(),
             summary: None,
             paused: None,
+            engine: Some(crate::engine::Engine { agent: crate::engine::Agent::Codex, model: Some("gpt-6.3-astra".into()), effort: None }),
             blocked: None,
             retries: 0,
             held: None,

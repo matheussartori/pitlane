@@ -1,7 +1,7 @@
 // The one-card view (its notes, its questions, its runs) and Run all's questions, asked one at a time.
 import { isLanding } from "./store/repo";
-import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
-import { api, isLive, type Card, type RunMeta, type Yard } from "./api";
+import { For, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
+import { api, isLive, type Card, type Engine, type RunMeta, type Yard } from "./api";
 import { columnIcon, columnTitle, movesFor, noteBy, openQuestions, place, runStateView, unblockActions, type Move } from "./cards";
 import { Icon } from "./icons";
 import { Dictate } from "./dictate";
@@ -13,6 +13,7 @@ import { CARD_SIDE_W, Grip } from "./layout";
 import { plural, t } from "./i18n";
 import { age, clock, elapsed, money, msg } from "./format";
 import { MiniTrack } from "./track";
+import { EnginePicker } from "./engine";
 import { ForgetSheet, deleteCard, hasMemory, unblockCard } from "./cardactions";
 import { analyseCards, analysing, stopAnalysing } from "./store/analysis";
 import { keyLabel } from "./platform";
@@ -227,6 +228,20 @@ export function CardSheet(props: {
     lane().trim() !== (props.card.lane ?? "");
   const open = () => openQuestions([props.card]);
   const live = () => props.runs.find((r) => isLive(r.state));
+  // What the card falls back to when it picks nobody, read when the sheet opens.
+  const [own] = createResource<Engine, string>(
+    () => props.repo,
+    (root) => api.flowGet(root).then((f) => ({ agent: f.flow.run.agent, model: f.flow.run.model || null, effort: f.flow.run.effort || null })).catch(() => ({ agent: "claude" as const })),
+    { initialValue: { agent: "claude" } },
+  );
+  const setEngine = async (e: Engine | null) => {
+    try {
+      await api.cardEngine(props.repo, props.card.id, e);
+      props.onChanged();
+    } catch (x) {
+      toast({ tone: "fail", title: t("Could not change who works it"), body: msg(x) });
+    }
+  };
   const answered = () => (props.card.questions ?? []).filter((q) => q.answer != null);
   const notes = () => props.card.notes ?? [];
   const where = () => place(props.card, props.yard, isLanding(props.card));
@@ -401,8 +416,8 @@ export function CardSheet(props: {
                       open().length > 0
                         ? t("Answer the open questions first")
                         : props.card.paused
-                          ? t("Picks up the stopped session: Claude keeps all it did and said, and hears what the card got since")
-                          : t("Claude Code works the card in its own worktree")
+                          ? t("Picks up the stopped session: the agent keeps all it did and said, and hears what the card got since")
+                          : t("The agent works the card in its own worktree")
                     }
                     onClick={() => props.onRun()}
                   >
@@ -743,6 +758,16 @@ export function CardSheet(props: {
               <div class="card-lane-track">
                 <MiniTrack card={props.card} yard={props.yard} now={props.now} />
               </div>
+            </Show>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="card-engine">
+              {t("Worked by")}
+            </label>
+            <EnginePicker id="card-engine" value={props.card.engine ?? null} own={own()} disabled={props.card.state === "done"} onChange={(e) => void setEngine(e)} />
+            <Show when={props.card.engine}>
+              <p class="field-help">{live() ? t("Counts from its next run.") : t("At its limit, the card goes on with the project's own and says so.")}</p>
             </Show>
           </div>
 

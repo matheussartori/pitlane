@@ -1,6 +1,7 @@
 // Every Claude Code session Pitlane starts (runs, Run all's analyses, judges), live: one row per
 // card in the Terminal screen, its sessions and their subagents inside it. You can write to a session while it works and stop it with Ctrl+C. A session closes
 // itself a moment after it ends, unless you talked to it.
+import { AGENT_NAME, agentOf } from "./store/plans";
 import { For, Show, onMount, type JSX } from "solid-js";
 import { api, type RunMeta } from "./api";
 import { ensureTimeline, timelineOf } from "./store/timelines";
@@ -198,8 +199,8 @@ export function AgentPane(props: { onOpenRun: (id: string) => void; onContinue?:
             </span>
             <span class="ag-bar-fill" />
             <Show when={props.onContinue && resumable(mm())}>
-              <button type="button" class="btn btn-ghost" title={t("Resume this session in Claude Code, in a terminal tab")} onClick={() => void resume(mm().id)}>
-                <Icon name="spark" small /> {t("Resume in Claude Code")}
+              <button type="button" class="btn btn-ghost" title={t("Go on with this conversation in {name}, in a terminal tab", { name: AGENT_NAME[agentOf(mm().agent)] })} onClick={() => void resume(mm().id)}>
+                <Icon name="spark" small /> {t("Go on in the terminal")}
               </button>
             </Show>
             <Show when={(mm().kind ?? "run") === "run"}>

@@ -253,9 +253,15 @@ impl Supervisor {
             }
         };
         let routing = Routing::load(&self.cfg.home).ok();
+        // The judge is Claude Code, on the run's account; on the repository's when another agent
+        // did the work.
+        let judge = match meta.engine() {
+            pit_core::engine::Agent::Claude => meta.account.clone(),
+            _ => self.side_choice(&meta.repo).ok().flatten().map_or_else(|| accounts::DEFAULT_ACCOUNT.into(), |c| c.account),
+        };
         let account = routing
             .as_ref()
-            .and_then(|rt| rt.account(&meta.account).cloned());
+            .and_then(|rt| rt.account(&judge).cloned());
         let mut args: Vec<String> = read_only_args(&mode_for(&meta.repo));
         args.extend([
             "--allowedTools".into(),
@@ -292,8 +298,8 @@ impl Supervisor {
             card: meta.card,
             card_title: meta.card_title.clone(),
             parent: Some(meta.id.clone()),
-            account: meta.account.clone(),
-            config_dir: accounts::profile_dir(&meta.account, &self.cfg.home),
+            config_dir: accounts::profile_dir(&judge, &self.cfg.home),
+            account: judge,
             model: model.clone(),
             args,
             prompt,

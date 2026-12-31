@@ -17,6 +17,7 @@ import { TERMINAL_FACES, terminalPrefs } from "./terminals/model";
 import { STEP, selectAgent, sessions } from "./store/agents";
 import { holdTimeline, timelineOf } from "./store/timelines";
 import { keyLabel } from "./platform";
+import { AGENT_NAME, agentOf, modelName, modelsOf } from "./store/plans";
 
 type Done = Extract<RunEvent, { kind: "tool-done" }>;
 type StepDone = Extract<RunEvent, { kind: "step-done" }>;
@@ -44,7 +45,7 @@ export function modelLabel(m: string | null | undefined): string {
   const full = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
   const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
   if (full) return `${cap(full[1]!)} ${full[2]}${full[3] ? `.${full[3]}` : ""}${wide}`;
-  return /^[a-z]+$/.test(id) ? cap(id) + wide : m;
+  return modelName(m) ?? (/^[a-z]+$/.test(id) ? cap(id) + wide : m);
 }
 
 interface Suggestion {
@@ -274,6 +275,15 @@ export function AgentConsole(props: {
 
   // Slash commands, as in Claude Code: /model and /effort change the live session.
   const [pick, setPick] = createSignal(0);
+  const agent = () => agentOf(m().agent);
+  /** What `/model` and `/effort` offer: Claude Code's with what each is for, the others' as their CLI lists them. */
+  const models = () => (agent() === "claude" ? MODELS : modelsOf(agent()).map((x) => ({ id: x.id, hint: x.name })));
+  const efforts = () => {
+    if (agent() === "claude") return EFFORTS;
+    const all = modelsOf(agent());
+    const now = all.find((x) => x.id === m().model || x.efforts.some((e) => m().model === `${x.id}-${e}`)) ?? all[0];
+    return (now?.efforts ?? []).map((id) => EFFORTS.find((x) => x.id === id) ?? { id, hint: "" });
+  };
   const suggestions = createMemo<Suggestion[]>(() => {
     const v = text();
     if (!v.startsWith("/") || !live()) return [];
@@ -285,13 +295,13 @@ export function AgentConsole(props: {
         { label: "/effort", hint: t("Set how hard it thinks ({now})", { now: m().effort ?? t("default") }), value: "/effort ", run: false },
       ].filter((x) => x.label.startsWith(`/${cmd}`));
     }
-    const list = cmd === "model" ? MODELS : cmd === "effort" ? EFFORTS : [];
+    const list = cmd === "model" ? models() : cmd === "effort" ? efforts() : [];
     const current = cmd === "model" ? (m().model ?? "") : (m().effort ?? "");
     return list
       .filter((x) => x.id.startsWith(arg))
       .map((x) => ({
         label: cmd === "model" ? modelLabel(x.id) : x.id,
-        hint: t(x.hint),
+        hint: x.hint && t(x.hint),
         value: `/${cmd} ${x.id}`,
         run: true,
         on: current === x.id || current.includes(`-${x.id}-`),
@@ -317,8 +327,8 @@ export function AgentConsole(props: {
       input?.focus();
       return true;
     }
-    if (cmd === "effort" && !EFFORTS.some((x) => x.id === arg.toLowerCase())) {
-      toast({ tone: "fail", title: t("No such effort"), body: t("Use one of: {list}", { list: EFFORTS.map((x) => x.id).join(", ") }) });
+    if (cmd === "effort" && efforts().length > 0 && !efforts().some((x) => x.id === arg.toLowerCase())) {
+      toast({ tone: "fail", title: t("No such effort"), body: t("Use one of: {list}", { list: efforts().map((x) => x.id).join(", ") }) });
       return true;
     }
     void tune(cmd === "model" ? { model: arg } : { effort: arg.toLowerCase() });
@@ -572,7 +582,7 @@ export function AgentConsole(props: {
       <div class="ag-status" data-off={live() ? undefined : ""}>
         <button type="button" class="ag-chip ag-chip-model" disabled={!live()} title={live() ? t("Switch the model (/model)") : (m().reason ?? undefined)} onClick={() => ask("model")}>
           <span class="ag-chip-mark" aria-hidden="true">✻</span>
-          {modelLabel(m().model)}
+          {agent() === "claude" ? modelLabel(m().model) : [AGENT_NAME[agent()], m().model ? modelLabel(m().model) : null].filter(Boolean).join(" · ")}
         </button>
         <button type="button" class="ag-chip" disabled={!live()} title={live() ? t("Set the effort (/effort)") : undefined} onClick={() => ask("effort")}>
           <span class="ag-effort" data-level={m().effort ?? "default"} aria-hidden="true">

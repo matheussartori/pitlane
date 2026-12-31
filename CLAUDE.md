@@ -9,7 +9,7 @@ AI coding-agent orchestrator: terminal + editor + kanban in one local desktop ap
 ## Hard rules
 - Agents are launched through their official, unmodified CLIs (`claude -p` stream-json). Pitlane never reads, copies, stores or proxies login tokens, and never uses subscription OAuth through an SDK.
 - No automatic switching between accounts of the same provider. Automatic fallback only across models, providers, or to an API key (which always asks first).
-- V1 is Claude Code only. Codex (`codex app-server`) and other agents are V2; don't add them unasked.
+- Three agents, each through its own CLI: Claude Code directly, Codex (`codex app-server`) and Antigravity (`agy acp`) through `pit agent`, which speaks Claude Code's stream-json to `pitd` so everything after it is the same code. A card may pick its AI, model and effort (`Card::engine`), else the repository's `[run] agent/model/effort`. Analysis, judge and talks are Claude Code's. Don't add other agents unasked.
 - Branch flow per repo comes from `.pitlane/flow.toml`; new branches start from a freshly fetched `origin/main`. Merges go through the queue by git plumbing, never touching checkouts. One exception, decided on purpose: Run all's "A lane per card" into a lane lands each card by a local merge in that lane's worktree, without a push (`land_local`).
 - `[flow] integration` is a list of stages before production, in order; it can be empty, and a stage the repository does not have is ignored (`Flow::keep_existing`). Never assume there is a dev.
 - A run may work several cards (`RunMeta::with`, picked by `pit_core::group`): ask `works(card)` and `status_of(card)`, never compare `meta.card` alone.

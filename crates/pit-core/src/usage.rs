@@ -19,13 +19,8 @@ use crate::time::now_secs;
 /// How long a CLI may take to answer.
 const WITHIN: Duration = Duration::from_secs(20);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Provider {
-    Claude,
-    Codex,
-    Antigravity,
-}
+pub use crate::engine::Agent as Provider;
+use crate::engine::{self, Model};
 
 /// One meter of a plan.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,11 +97,14 @@ pub struct Source {
     pub standing: Standing,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The models this login can work with, as its CLI lists them.
+    #[serde(default)]
+    pub models: Vec<Model>,
 }
 
 impl Source {
     fn new(provider: Provider, account: &str) -> Self {
-        Self { provider, account: account.to_owned(), plan: None, meters: Vec::new(), extra: None, resets: None, at: 0, standing: Standing::Ok, error: None }
+        Self { provider, account: account.to_owned(), plan: None, meters: Vec::new(), extra: None, resets: None, at: 0, standing: Standing::Ok, error: None, models: Vec::new() }
     }
 
     fn not(mut self, standing: Standing, why: impl Into<String>) -> Self {
@@ -134,6 +132,9 @@ pub fn save(home: &Path, all: &[Source]) -> anyhow::Result<()> {
 pub fn take(all: &mut Vec<Source>, mut new: Source) {
     match all.iter_mut().find(|s| s.provider == new.provider && s.account == new.account) {
         Some(old) => {
+            if new.models.is_empty() {
+                new.models = std::mem::take(&mut old.models);
+            }
             if new.standing == Standing::Failed {
                 new.meters = std::mem::take(&mut old.meters);
                 (new.at, new.extra) = (old.at, old.extra);
@@ -149,7 +150,7 @@ pub fn take(all: &mut Vec<Source>, mut new: Source) {
 
 /// Claude Code's meters for one account, as its /usage shows them.
 pub fn claude(account: &Account, home: &Path, bin: &str) -> Source {
-    let mut s = Source::new(Provider::Claude, &account.id);
+    let mut s = Source { models: engine::claude_models(), ..Source::new(Provider::Claude, &account.id) };
     match accounts::live_usage(account, home, bin) {
         Ok(u) => {
             s.meters = u
@@ -178,8 +179,8 @@ pub fn codex(bin: &str) -> Source {
     if !on_path(bin) {
         return s.not(Standing::Missing, format!("{bin} is not installed"));
     }
-    match ask_codex(bin, &[("account/read", json!({})), ("account/rateLimits/read", Value::Null)]) {
-        Ok(a) => codex_in(s, &a[0], &a[1]),
+    match ask_codex(bin, &[("account/read", json!({})), ("account/rateLimits/read", Value::Null), ("model/list", json!({}))]) {
+        Ok(a) => Source { models: engine::codex_models(&a[2]), ..codex_in(s, &a[0], &a[1]) },
         Err(e) => s.not(Standing::Failed, e),
     }
 }
@@ -190,9 +191,18 @@ pub fn antigravity(bin: &str) -> Source {
     if !on_path(bin) {
         return s.not(Standing::Missing, format!("{bin} is not installed"));
     }
-    let mut cmd = Command::new(bin);
-    cmd.args(["usage", "--json"]).stdin(Stdio::null()).stderr(Stdio::null());
-    match crate::procs::output_within(&mut cmd, WITHIN) {
+    let ask = |args: &[&str]| {
+        let mut cmd = Command::new(bin);
+        cmd.args(args).stdin(Stdio::null()).stderr(Stdio::null());
+        crate::procs::output_within(&mut cmd, WITHIN)
+    };
+    // Its models beside its meters: two processes, and the reading takes as long as the slower.
+    let (usage, models) = std::thread::scope(|t| {
+        let models = t.spawn(|| ask(&["models"]).ok().flatten().map(|o| engine::antigravity_models(&String::from_utf8_lossy(&o))).unwrap_or_default());
+        (ask(&["usage", "--json"]), models.join().unwrap_or_default())
+    });
+    let s = Source { models, ..s };
+    match usage {
         Ok(Some(out)) => match serde_json::from_slice::<Value>(&out) {
             Ok(v) => antigravity_in(s, &v),
             Err(_) => s.not(Standing::Failed, "it did not answer about usage"),
@@ -412,7 +422,8 @@ mod tests {
         let t = Instant::now();
         for s in [codex("codex"), antigravity("agy")] {
             println!("{:?} {:?} {:?} {:?} after {:.1}s", s.provider, s.standing, s.plan, s.meters, t.elapsed().as_secs_f32());
-            assert!(s.standing != Standing::Ok || !s.meters.is_empty());
+            println!("  {:?}", s.models.iter().map(|m| format!("{} {:?}", m.id, m.efforts)).collect::<Vec<_>>());
+            assert!(s.standing != Standing::Ok || !s.meters.is_empty() && !s.models.is_empty());
         }
     }
 

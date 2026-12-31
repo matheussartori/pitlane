@@ -20,7 +20,6 @@ pub(super) struct Prepared {
     pub(super) brief: Option<pit_core::brief::BriefStats>,
     pub(super) tools: Vec<String>,
     pub(super) max_turns: u32,
-    pub(super) model: Option<String>,
     /// The repository turned the headless browser on (`[run] browser`).
     pub(super) browser: bool,
     /// The run gets Claude in Chrome (`[run] chrome`, else the card's analysis).
@@ -406,7 +405,6 @@ pub(super) fn prepare(
         },
         tools,
         max_turns: r.flow.run.max_turns.saturating_mul(group.len() as u32),
-        model: r.flow.run.model.clone(),
         browser: r.flow.run.browser,
         chrome: match r.flow.run.chrome.as_str() {
             "always" => true,
@@ -556,7 +554,7 @@ fn settle_one(r: &Repo, m: &RunMeta, card: u32, ran: bool) -> Result<()> {
                 text.push_str(&format!("- {n}\n"));
             }
         }
-        let _ = cards::note(r, card, "claude", &text);
+        let _ = cards::note(r, card, m.engine().short(), &text);
     }
     let mut asked = false;
     if let Some(qs) = m
@@ -582,7 +580,7 @@ fn settle_one(r: &Repo, m: &RunMeta, card: u32, ran: bool) -> Result<()> {
         } else {
             // A run that finished does not get to ask: what it would have asked is on the card, for the review.
             for q in qs {
-                let _ = cards::note(r, card, "claude", &unasked(&q));
+                let _ = cards::note(r, card, m.engine().short(), &unasked(&q));
             }
         }
     }

@@ -156,3 +156,18 @@ pub fn rule_allows(rule: &str, tool: &str, input: &Value) -> bool {
     }
     rule == tool
 }
+
+/// Whether the rules together allow a command line: each of its commands by one of them. For the
+/// agents whose own CLI does not read these rules.
+pub fn rules_allow(rules: &[String], command: &str) -> bool {
+    let whole = serde_json::json!({ "command": command.trim() });
+    if rules.iter().any(|r| r == "Bash" || rule_allows(r, "Bash", &whole)) {
+        return true;
+    }
+    if writes_files(command) {
+        return false;
+    }
+    simple_commands(command).is_some_and(|parts| {
+        !parts.is_empty() && parts.iter().all(|p| rules.iter().any(|r| rule_allows(r, "Bash", &serde_json::json!({ "command": p }))))
+    })
+}

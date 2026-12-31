@@ -198,6 +198,13 @@ interface Block {
   retry_at?: number;
 }
 
+/** Who works a card: the AI, its model and how hard it thinks. What is left out is the CLI's default. */
+export interface Engine {
+  agent: "claude" | "codex" | "antigravity";
+  model?: string | null;
+  effort?: string | null;
+}
+
 export interface Card {
   id: number;
   title: string;
@@ -223,6 +230,8 @@ export interface Card {
   summary?: string;
   /** The run stopped mid-work: the next Run resumes its Claude Code session instead of starting over. */
   paused?: string;
+  /** Who works it, when you picked; absent: the repository's own. */
+  engine?: Engine;
   /** Held by you in the Backlog, with why (maybe empty): Analyse and Start leave it out. */
   held?: string;
   /** Why it is blocked (only while it is). */
@@ -605,6 +614,8 @@ export interface PlanUsage {
   at: number;
   standing: "ok" | "missing" | "signed_out" | "failed";
   error?: string | null;
+  /** The models this login can work with, each with the efforts it takes. */
+  models?: { id: string; name: string; efforts: string[] }[];
 }
 export interface AccountView {
   id: string;
@@ -1018,7 +1029,7 @@ interface Capacity {
 
 export interface FlowFile {
   flow: { base: string; integration: string[]; production: string; remote: string; naming: string[]; stale_days: number };
-  run: { allow: string[]; max_turns: number; model: string | null; branch_prefix: string; brief: boolean; browser: boolean; sandbox: boolean };
+  run: { allow: string[]; max_turns: number; agent: Engine["agent"]; model: string | null; effort: string | null; branch_prefix: string; brief: boolean; browser: boolean; sandbox: boolean };
   verify: { commands: string[]; judge: boolean; judge_model: string | null; max_rounds: number };
   ship?: { check: string | null };
   delivery?: { clean: boolean; sync: boolean; drop_landed: boolean };
@@ -1140,6 +1151,8 @@ export const api = {
     id: number,
     patch: { title?: string; body?: string; state?: CardState; lane?: string },
   ) => invoke<Card>("card_update", { path, id, ...patch }),
+  /** Who works the card; null: the repository's own. */
+  cardEngine: (path: string, id: number, engine: Engine | null) => invoke<Card>("card_engine", { path, id, engine }),
   /** What you chose for a blocked card; the run it started, if any. */
   unblockCard: (path: string, id: number, action: "retry" | "review" | "backlog") => invoke<RunMeta | null>("card_unblock", { path, id, action }),
   /** A move by hand, under the Board's rules; a running card stops first. */

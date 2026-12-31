@@ -272,6 +272,11 @@ impl RunMeta {
         self.cards().all(|c| self.status_of(c) == Some("blocked"))
     }
 
+    /// The AI that works it.
+    pub fn engine(&self) -> crate::engine::Agent {
+        crate::engine::Agent::of(&self.agent)
+    }
+
     /// Its turn limit: `each` card's, for all it works.
     pub fn turn_limit(&self, each: u32) -> u32 {
         each.saturating_mul(1 + self.with.len() as u32)

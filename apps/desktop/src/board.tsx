@@ -1,4 +1,7 @@
 // Board: cards grouped by who acts next. A card linked to a lane carries that lane's track.
+import { engineLabel } from "./engine";
+import { modelLabel } from "./console";
+import { AGENT_NAME } from "./store/plans";
 import { isLanding } from "./store/repo";
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { api, isLive, type Card, type Plan, type RunMeta, type Verification, type Yard } from "./api";
@@ -714,6 +717,13 @@ export function BoardView(props: {
                         >
                           <div class="card-top">
                             <span class="card-id">#{card.id}</span>
+                            <Show when={card.engine}>
+                              {(e) => (
+                                <span class="card-engine" title={t("Worked by {who}", { who: engineLabel(e()) })}>
+                                  {e().agent === "claude" ? (e().model ? modelLabel(e().model) : AGENT_NAME.claude) : AGENT_NAME[e().agent]}
+                                </span>
+                              )}
+                            </Show>
                             <Show
                               when={p.column !== "needs" && liveRun(card.id)}
                               fallback={

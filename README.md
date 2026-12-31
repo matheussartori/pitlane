@@ -28,10 +28,10 @@
   <img alt="The Board: cards that need you, the Backlog, Queued, In progress and Landed, with the agents working at the bottom" src=".github/assets/board-dark.webp">
 </picture>
 
-You write cards on a board. Pitlane asks you every question about them up front, gives each card its own branch and worktree, runs Claude Code on it, has the work checked, and merges it through a queue. Every agent it starts shows up live, and you can stop any of them.
+You write cards on a board. Pitlane asks you every question about them up front, gives each card its own branch and worktree, runs Claude Code, Codex or Antigravity on it, has the work checked, and merges it through a queue. Every agent it starts shows up live, and you can stop any of them.
 
 > [!NOTE]
-> **Pre-release (v0.0.3).** Builds for macOS (Apple Silicon), Linux and Windows (x86_64). The [latest release](https://github.com/matheussartori/pitlane/releases/latest) has unsigned builds, or you can build it from source. This version supports Claude Code only. It still has rough edges, and Linux and Windows are newer than macOS; support for other agents (Codex and Antigravity first) follows.
+> **Pre-release (v0.0.3).** Builds for macOS (Apple Silicon), Linux and Windows (x86_64). The [latest release](https://github.com/matheussartori/pitlane/releases/latest) has unsigned builds, or you can build it from source. It still has rough edges, and Linux and Windows are newer than macOS. Codex and Antigravity work cards since this version; the analysis, the judge and the talks need Claude Code.
 
 ## Contents
 
@@ -141,6 +141,7 @@ flowchart TB
 Also included:
 
 - **Approvals in the app.** Agent permission prompts come to Pitlane. You can allow once, for the rest of the run, or always (saved to `flow.toml`), or deny with a reason.
+- **An AI per card.** Pick Claude Code, Codex or Antigravity on the card, with its model and effort, or leave it to the project's own. If the one you picked is at its limit, the card goes on with the project's own and says so.
 - **Accounts and routing.** Use several Claude profiles and switch between them yourself. When a model hits its usage limit, the run can fall back to another model or to an API key, and the API key always asks you first.
 - **On-device dictation.** Whisper large-v3-turbo runs locally (with Metal on a Mac, on the CPU on Linux and Windows). Audio never leaves the machine.
 - **Your phone, through Telegram (opt-in).** A bot you create with @BotFather brings what a run asks you and the permissions it waits on to your phone, one topic per repository, with a button per option. Each message turns into how it ended once it is answered, there or on the computer. From the chat you also add cards, start or queue them, approve or send back a review, message or stop a run, and switch Presence. The bot obeys one chat, paired with a code from the app, and stops when Pitlane closes. Set it up in Settings → Telegram or with `pit telegram`.
@@ -301,6 +302,9 @@ sync        = true   # then main is merged into each stage before it, so they ma
 drop_landed = true   # a card's lane goes once it landed in the delivery's branch
 
 [run]
+agent           = "claude"   # claude, codex or antigravity, for cards that pick nobody
+# model         = "opus"     # as that agent's CLI names it; its default when absent
+# effort        = "high"
 allow           = ["Bash(npm test:*)"]
 permission_mode = "auto"
 sandbox         = true
@@ -386,7 +390,7 @@ tools/screenshots.sh  retakes the README screenshots in .github/assets
 
 - **A pit wall.** Every lane is visible, and only the ones that need you light up. Orange means "your turn" and nothing else.
 - **Local first.** No Pitlane account, no server, telemetry only if you opt in.
-- **Official CLIs only.** Agents are the unmodified Claude Code CLI, using your own login.
+- **Official CLIs only.** Agents are the unmodified Claude Code, Codex and Antigravity CLIs, using your own logins.
 - **Visible and stoppable.** Every session Pitlane starts can be watched and stopped, and nothing runs after the app closes.
 - **Ask once.** All questions come before the work starts, and then Run all does not stop to ask again.
 
@@ -395,7 +399,7 @@ tools/screenshots.sh  retakes the README screenshots in .github/assets
 - Stable macOS, Linux and Windows versions. They still have known issues, and they come first.
 - Signed builds: notarized on macOS, signed on Windows.
 - Apple Silicon Linux and ARM Windows builds.
-- Other agents: Codex (`codex app-server`) and Antigravity first, then more.
+- More agents, and the analysis and the judge by any of them.
 
 ## Contributing
 

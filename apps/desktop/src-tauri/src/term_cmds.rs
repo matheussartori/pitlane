@@ -14,7 +14,7 @@ pub(crate) async fn term_open(app: tauri::AppHandle, cwd: String, label: String,
     blocking(move || app.state::<term::Terms>().open(term::app_sink(&app), &cwd, &label, cols, rows)).await
 }
 
-/// "Continue in Claude Code": the official CLI resumes a finished agent session in a terminal,
+/// "Continue in the terminal": the agent's official CLI resumes a finished session in a terminal,
 /// in the folder the agent worked in and on the account it ran on (Claude Code keeps sessions per
 /// folder and per configuration directory). Pitlane only points it at them; the login stays Claude Code's.
 #[tauri::command]
@@ -24,21 +24,29 @@ pub(crate) async fn term_resume(app: tauri::AppHandle, run: String, cols: u16, r
         let text = std::fs::read_to_string(runs::run_dir(&home, &run)?.join("meta.json")).with_context(|| format!("no run {run}"))?;
         let meta: RunMeta = serde_json::from_str(&text)?;
         if meta.state.is_live() {
-            bail!("the agent is still working; stop it first, so two Claude Codes never write the same session");
+            bail!("the agent is still working; stop it first, so two of them never write the same session");
         }
         let sid = meta.session_id.trim();
         if sid.is_empty() || !sid.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
-            bail!("this session has no Claude Code session to resume");
+            bail!("this session has no conversation to resume");
         }
-        let mut args = vec!["claude".to_owned(), "--resume".to_owned(), sid.to_owned()];
-        if let Some(m) = meta.model.as_deref().filter(|m| !m.is_empty()) {
+        use pit_core::engine::Agent;
+        let agent = meta.engine();
+        let mut args = match agent {
+            Agent::Claude => vec!["claude".to_owned(), "--resume".to_owned(), sid.to_owned()],
+            // Each keeps the model of the conversation.
+            Agent::Codex => vec![agent.bin(), "resume".to_owned(), sid.to_owned()],
+            Agent::Antigravity => vec![agent.bin(), "--conversation".to_owned(), sid.to_owned()],
+        };
+        let claude = agent == Agent::Claude;
+        if let Some(m) = meta.model.as_deref().filter(|m| claude && !m.is_empty()) {
             args.extend(["--model".into(), m.to_owned()]);
         }
-        if let Some(e) = meta.effort.as_deref().filter(|e| !e.is_empty()) {
+        if let Some(e) = meta.effort.as_deref().filter(|e| claude && !e.is_empty()) {
             args.extend(["--effort".into(), e.to_owned()]);
         }
         let mut env = Vec::new();
-        if let Some(dir) = accounts::profile_dir(&meta.account, &home) {
+        if let Some(dir) = accounts::profile_dir(&meta.account, &home).filter(|_| claude) {
             env.push(("CLAUDE_CONFIG_DIR".to_owned(), dir.to_string_lossy().into_owned()));
         }
         if let Some(helper) = Routing::load(&home).ok().and_then(|r| r.account(&meta.account).and_then(|a| a.api_key_helper.clone())) {

@@ -197,7 +197,7 @@ pub(super) fn note_on_run(run: &str, card: Option<u64>, text: &str) -> Result<()
         serde_json::from_slice(&std::fs::read(pit_core::runs::run_dir(&pitlane, run)?.join("meta.json")).context("no such run")?)?;
     let repo = Repo::open(&meta.repo, &home, &pitlane)?;
     let card = card.and_then(|c| u32::try_from(c).ok()).filter(|c| meta.works(*c)).unwrap_or(meta.card);
-    cards::note(&repo, card, "claude", text)?;
+    cards::note(&repo, card, meta.engine().short(), text)?;
     Ok(())
 }
 

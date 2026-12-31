@@ -7,12 +7,9 @@ import { LedgerView } from "./ledger";
 import { locale, plural, t } from "./i18n";
 import { msg, timeOfDay } from "./format";
 import { Spinner, toast } from "./ui";
+import { AGENT_NAME as NAME, plans, setPlans } from "./store/plans";
 
-const NAME = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" } as const;
 const SIGN_IN = { claude: "claude auth login", codex: "codex login", antigravity: "agy" } as const;
-
-// Kept for the app's whole life: coming back to the screen shows what was there.
-const [plans, setPlans] = createSignal<PlanUsage[] | null>(null);
 
 /** `max_20x` → `Max 20x`, `prolite` → `Prolite`; the plan's own name when it has one. */
 const planName = (p: string) => p.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());

@@ -53,6 +53,12 @@ pub enum Cmd {
         #[arg(long, value_name = "RUN", hide = true)]
         approve: Option<String>,
     },
+    /// Internal: drives Codex or Antigravity for a run (started by the daemon).
+    #[command(hide = true)]
+    Agent {
+        #[arg(long)]
+        spec: String,
+    },
     /// Tools agents are waiting on you to allow, across runs.
     Approvals,
     /// Allow what a run is waiting on: once, for the rest of the run, or always in this repo.
@@ -294,6 +300,7 @@ impl Cmd {
             | Cmd::Accounts
             | Cmd::Runs { .. }
             | Cmd::Log { .. }
+            | Cmd::Agent { .. }
             | Cmd::Mcp { .. } => true,
             Cmd::Card(c) => matches!(c, CardCmd::Add { .. } | CardCmd::List { .. } | CardCmd::Show { .. } | CardCmd::Ask { .. }),
             _ => false,

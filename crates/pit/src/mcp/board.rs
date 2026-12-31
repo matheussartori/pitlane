@@ -106,7 +106,12 @@ pub(super) fn tools() -> Value {
                 "body": { "type": "string" },
                 "state": { "type": "string", "enum": ["backlog", "queued"] },
                 "lane": { "type": "string" },
-                "tags": { "type": "array", "items": { "type": "string" } }
+                "tags": { "type": "array", "items": { "type": "string" } },
+                "engine": { "type": "object", "description": "Which AI works the card, only when the person asked for one. An empty agent gives the card back to the repository's own.", "properties": {
+                    "agent": { "type": "string", "enum": ["claude", "codex", "antigravity", ""] },
+                    "model": { "type": "string", "description": "As the agent's CLI names it; left out, its default." },
+                    "effort": { "type": "string", "description": "low, medium, high... as the model takes; left out, its default." }
+                }, "required": ["agent"] }
             }, "required": ["id"] }
         },
         {
@@ -274,7 +279,12 @@ pub(super) fn call(name: &str, args: &Value, dir: &Path) -> Result<Value> {
                     }
                 }
             };
+            let engine = args.get("engine").map(|e| match e["agent"].as_str() {
+                None | Some("") => Ok(None),
+                Some(_) => serde_json::from_value::<pit_core::engine::Engine>(e.clone()).map(Some).context("engine is an agent (claude, codex or antigravity), a model and an effort"),
+            });
             let patch = CardPatch {
+                engine: engine.transpose()?,
                 title: str_arg("title"),
                 body: str_arg("body"),
                 lane: str_arg("lane").map(|l| Some(l).filter(|l| !l.is_empty())),

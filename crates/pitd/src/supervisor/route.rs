@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use pit_core::Repo;
-use pit_core::accounts::{self, Choice, Pick, Routing, Situation, Usage};
+use pit_core::accounts::{self, Choice, Pick, Routing, Situation, SwitchAt, Usage};
+use pit_core::cards::Card;
+use pit_core::engine::{Agent, Engine};
 use pit_core::runs::{RunEvent, RunMeta, RunState};
 
 use super::card::{block_card, checkpoint};
@@ -18,7 +20,8 @@ impl Supervisor {
     /// says nothing any more.
     fn usage(&self) -> HashMap<String, Usage> {
         let now = pit_core::time::now_secs();
-        self.quota
+        let mut all: HashMap<String, Usage> = self
+            .quota
             .lock()
             .unwrap()
             .iter()
@@ -37,28 +40,45 @@ impl Supervisor {
                 }
                 (acct.clone(), u)
             })
-            .collect()
+            .collect();
+        // Codex and Antigravity: their own meters, for what no run has said yet. A meter of some
+        // models only says nothing about the others.
+        for s in self.usage_seen().into_iter().filter(|s| s.provider != Agent::Claude) {
+            let u = all.entry(s.provider.id().to_owned()).or_default();
+            for m in s.meters.iter().filter(|m| m.group.is_none() && (m.resets_at == 0 || m.resets_at > now)) {
+                match m.window.as_str() {
+                    "5h" => u.five_hour = u.five_hour.or(Some(m.used)),
+                    "week" => u.seven_day = u.seven_day.or(Some(m.used)),
+                    _ => {}
+                }
+            }
+        }
+        all
     }
 
-    /// The route's choice for a new run of this repository. A resumed run keeps its account and
-    /// model (the session lives there); a continuation skips the accounts that hit their limit.
+    /// Who works `card`: what you picked on it, as long as that can run; else the repository's
+    /// own agent and model; else the route. A resumed run keeps its agent and account (the
+    /// session lives there); a continuation skips the ones that hit their limit.
     pub(super) fn choose(
         &self,
         r: &Repo,
+        card: &Card,
         resume: Option<&RunMeta>,
         opts: &StartOpts,
     ) -> Result<(Choice, String, Vec<String>)> {
         let routing = Routing::load(&self.cfg.home)?;
         if let Some(prev) = resume {
-            let a = routing
-                .account(&prev.account)
-                .with_context(|| format!("account {} is gone from routing.toml", prev.account))?;
-            let choice = Choice {
-                account: a.id.clone(),
-                kind: a.kind,
-                model: prev.model.clone(),
-                config_dir: accounts::profile_dir(&a.id, &self.cfg.home),
-                api_key_helper: a.api_key_helper.clone(),
+            let agent = prev.engine();
+            // A model or an effort you picked on the card meanwhile counts from here on.
+            let yours = card.engine.clone().filter(|e| e.agent == agent).unwrap_or_default();
+            let model = yours.model.or_else(|| prev.model.clone());
+            let effort = yours.effort.or_else(|| prev.effort.clone());
+            let choice = match agent {
+                Agent::Claude => routing
+                    .account(&prev.account)
+                    .with_context(|| format!("account {} is gone from routing.toml", prev.account))?
+                    .choice(model, effort, &self.cfg.home),
+                _ => Choice::other(&Engine { agent, model, effort }),
             };
             return Ok((
                 choice,
@@ -75,7 +95,21 @@ impl Supervisor {
             }
             None => Vec::new(),
         };
-        let choices = routing.choices(&r.root, &home_dir(), &self.cfg.home)?;
+        // The repository's agent first, when it is not Claude Code: the route is Claude's. A
+        // choice of the route that names no model takes the repository's.
+        let own = r.flow.run.engine();
+        own.check()?;
+        let mut choices = routing.choices(&r.root, &home_dir(), &self.cfg.home)?;
+        for c in choices.iter_mut().filter(|c| c.agent == own.agent) {
+            if c.model.is_none() {
+                c.model = own.model.clone();
+            }
+            c.effort = c.effort.take().or_else(|| own.effort.clone());
+        }
+        if own.agent != Agent::Claude {
+            choices.retain(|c| c.agent != own.agent);
+            choices.insert(0, Choice::other(&own));
+        }
         let running: HashMap<String, usize> =
             self.live()
                 .values()
@@ -93,28 +127,40 @@ impl Supervisor {
         let home = self.cfg.home.clone();
         let routing_ref = &routing;
         // Signed out only when the official CLI says so; when it cannot tell, the run will say.
+        let seen = self.usage_seen();
         let logged_in = move |c: &Choice| {
+            if c.agent != Agent::Claude {
+                use pit_core::usage::Standing;
+                return !seen.iter().any(|s| s.provider == c.agent && matches!(s.standing, Standing::Missing | Standing::SignedOut));
+            }
             routing_ref.account(&c.account).is_none_or(|a| {
                 let s = accounts::status(a, &home, &claude);
                 s.logged_in || s.problem.is_some()
             })
         };
-        let pick = accounts::pick(
-            &choices,
-            &routing.route.run.switch_at,
-            &Situation {
-                usage: &usage,
-                running: &running,
-                max_parallel: &max_parallel,
-                logged_in: &logged_in,
-                allow_api_key: opts.allow_api_key,
-                skip: &exhausted,
-            },
-        );
-        match pick {
-            Pick::Run { choice, reason } => Ok((choice, reason, exhausted)),
+        let now = Situation {
+            usage: &usage,
+            running: &running,
+            max_parallel: &max_parallel,
+            logged_in: &logged_in,
+            allow_api_key: opts.allow_api_key,
+            skip: &exhausted,
+        };
+        let mut moved = String::new();
+        if let Some(e) = &card.engine {
+            e.check()?;
+            let c = routing.choice_of(e, &r.root, &home_dir(), &self.cfg.home)?;
+            // You asked for it: only a limit already hit moves the card, not one that is near.
+            match accounts::why_not(&c, &SwitchAt { five_hour: 100.0, seven_day: 100.0 }, &now) {
+                Some(why) => moved = format!(" The card asks for {}, but {why}.", c.label()),
+                None if c.kind.is_api_key() && !opts.allow_api_key => bail!("{NEEDS_API_KEY}{}: the card asks for it", c.label()),
+                None => return Ok((c.clone(), format!("{}: picked on the card", c.label()), exhausted)),
+            }
+        }
+        match accounts::pick(&choices, &routing.route.run.switch_at, &now) {
+            Pick::Run { choice, reason } => Ok((choice, format!("{reason}{}{moved}", if moved.is_empty() { "" } else { "." }), exhausted)),
             Pick::NeedsApiKey { reason, .. } => bail!("{NEEDS_API_KEY}{reason}"),
-            Pick::Nothing { reason } => bail!("{reason}"),
+            Pick::Nothing { reason } => bail!("{reason}{moved}"),
         }
     }
 

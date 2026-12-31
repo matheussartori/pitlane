@@ -20,7 +20,7 @@ impl Supervisor {
         let prompt = pit_core::analyze::talk_prompt(&r, &card, question)?;
         // Like the analysis: never the API key without a yes.
         let choice = self.side_choice(&r.root)?;
-        let model = r.flow.run.model.clone();
+        let model = r.flow.run.claude_model();
         let mut args: Vec<String> = read_only_args(&mode_for(&r.root));
         args.extend([
             "--allowedTools".into(),

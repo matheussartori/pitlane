@@ -216,7 +216,7 @@ export default {
   "Cards changed since this summary.": "Os cards mudaram depois deste resumo.",
   "Write it again": "Escrever de novo",
   "Write a summary": "Escrever um resumo",
-  "Show all {n}": "Mostrar todas as {n} linhas",
+  "Show all {n}": "Mostrar tudo ({n})",
   "Show less": "Mostrar menos",
   "Details": "Detalhes",
   "#{id} is done": "#{id} está concluído",

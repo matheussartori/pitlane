@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use pit_core::accounts::Choice;
+use pit_core::engine::{Agent, Spec};
 use pit_core::runs::{self, RunEvent};
 use serde_json::Value;
 use tokio::process::Command;
@@ -88,6 +89,10 @@ impl Supervisor {
         prep: &Prepared,
         choice: &Choice,
     ) -> Result<Command> {
+        self.emit(id, RunEvent::Note { text: format!("Route: {}", self.get(id)?.reason.unwrap_or_default()) });
+        if choice.agent != Agent::Claude {
+            return self.agent_command(id, repo, resuming, prep, choice);
+        }
         let session = self.get(id)?.session_id;
         let mut cmd = stream_json(&self.cfg.claude_bin);
         // Claude in Chrome (your own Chrome) only for a card that must look at the screen, or
@@ -141,16 +146,15 @@ impl Supervisor {
         ))
         .arg("--json-schema")
         .arg(runs::handoff_schema().to_string());
-        // The model: the route's, the repository's, or else the one you use in Claude Code.
-        let picked = choice.model.clone().or(prep.model.clone());
+        // The model: the card's, the route's, the repository's, or else the one you use in Claude Code.
+        let picked = choice.model.clone();
         let (your_model, your_effort) =
             your_claude(choice.config_dir.as_deref(), picked.as_deref());
         if let Some(m) = picked.as_ref().or(your_model.as_ref()) {
             cmd.args(["--model", m]);
         }
-        if let Some(e) = &your_effort {
-            cmd.args(["--effort", e]);
-            let e = e.clone();
+        if let Some(e) = choice.effort.clone().or(your_effort) {
+            cmd.args(["--effort", &e]);
             self.update(id, move |m| m.effort = Some(e));
         }
         // Paid per token, the cache lasts 5 minutes unless asked: a fix round after the judge, or
@@ -175,15 +179,9 @@ impl Supervisor {
         }
         settings.insert(INBOUND.0.into(), INBOUND.1.into());
         cmd.arg("--settings").arg(Value::Object(settings).to_string());
-        self.emit(
-            id,
-            RunEvent::Note {
-                text: format!("Route: {}", self.get(id)?.reason.unwrap_or_default()),
-            },
-        );
         if let Some(pit) = &self.cfg.pit_bin {
             // Anything no rule allows is asked to a person, through Pitlane, and waits for them.
-            let mut mcp = approval_servers(pit, id);
+            let mut mcp = approval_servers(pit, id, &self.cfg.home);
             if prep.browser {
                 mcp["mcpServers"]["browser"] = browser_server();
             }
@@ -202,6 +200,61 @@ impl Supervisor {
             // retried by Claude Code, not dropped.
             .env("CLAUDE_STREAM_IDLE_TIMEOUT_MS", crate::perf::STREAM_IDLE_MS)
             .env_remove("CLAUDE_CODE_ENTRYPOINT")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .own_group()
+            .kill_on_drop(false);
+        Ok(cmd)
+    }
+
+    /// A card's run by Codex or Antigravity: `pit agent` drives their CLI and speaks to this
+    /// daemon as Claude Code does, so nothing else here knows the difference. The rules, the
+    /// folders and the tools are the ones a Claude Code run would get.
+    fn agent_command(&self, id: &str, repo: &Path, resuming: bool, prep: &Prepared, choice: &Choice) -> Result<Command> {
+        let Some(pit) = &self.cfg.pit_bin else { anyhow::bail!("{} works through the pit command, which is not installed", choice.agent.name()) };
+        let m = self.get(id)?;
+        let auto = mode_for(repo) == "auto";
+        // Claude in Chrome is Claude's: another agent looks at the screen with its own browser.
+        let browser = prep.browser || prep.chrome;
+        let mut mcp = approval_servers(pit, id, &self.cfg.home);
+        if browser {
+            mcp["mcpServers"]["browser"] = browser_server();
+        }
+        add_project_servers(&mut mcp, &prep.worktree, repo, &prep.mcp, None);
+        let mut roots: Vec<PathBuf> = prep.related.iter().map(|l| l.worktree.clone()).collect();
+        for wt in std::iter::once(&prep.worktree).chain(prep.related.iter().map(|l| &l.worktree)) {
+            roots.extend(git_folders(wt));
+        }
+        let home = home_dir();
+        roots.extend(TOOL_CACHES.iter().map(|c| home.join(c)).filter(|p| p.is_dir()));
+        roots.extend(prep.write.iter().map(|p| p.strip_prefix("~/").map_or_else(|| PathBuf::from(p), |rest| home.join(rest))));
+        let spec = Spec {
+            agent: choice.agent,
+            bin: choice.agent.bin(),
+            run: id.to_owned(),
+            model: choice.model.clone(),
+            effort: choice.effort.clone(),
+            resume: resuming.then(|| m.session_id.clone()),
+            system: format!(
+                "{}{}{}",
+                runs::RULES,
+                if browser { runs::BROWSER_RULES } else { "" },
+                pit_core::language::rule(&pit_core::language::agent_language(&self.cfg.home))
+            ),
+            schema: Some(runs::handoff_schema()),
+            rules: prep.tools.iter().cloned().chain(browser.then(|| BROWSER_TOOLS.to_owned())).collect(),
+            roots,
+            sandbox: prep.sandbox,
+            auto,
+            ask: !auto || prep.ask_unsandboxed,
+            free: m.autopilot,
+            mcp: mcp["mcpServers"].as_object().cloned().unwrap_or_default(),
+        };
+        let mut cmd = Command::new(pit);
+        cmd.args(["agent", "--spec", &serde_json::to_string(&spec)?])
+            .current_dir(&prep.worktree)
+            .env("PITLANE_RUN", id)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -249,7 +302,7 @@ impl Supervisor {
         // Like a run: what no rule allows (a read outside the repository, say) is asked to a
         // person in Pitlane, instead of being denied with nobody to ask.
         if let Some(pit) = &self.cfg.pit_bin {
-            let mut mcp = approval_servers(pit, id);
+            let mut mcp = approval_servers(pit, id, &self.cfg.home);
             if side.board {
                 mcp["mcpServers"]["pitlane"] =
                     serde_json::json!({ "command": pit, "args": ["mcp"] });
@@ -296,8 +349,12 @@ fn stream_json(bin: &str) -> Command {
 
 /// Pitlane's approval server for session `id` (`pit mcp --approve <id>`), as `--mcp-config`
 /// takes it; more servers can be added beside it.
-fn approval_servers(pit: &Path, id: &str) -> Value {
-    serde_json::json!({ "mcpServers": { "pitlane_run": { "command": pit, "args": ["mcp", "--approve", id] } } })
+///
+/// The home goes in words: Codex starts its MCP servers without the environment it was given.
+fn approval_servers(pit: &Path, id: &str, home: &Path) -> Value {
+    serde_json::json!({ "mcpServers": { "pitlane_run": {
+        "command": pit, "args": ["mcp", "--approve", id], "env": { "PITLANE_HOME": home },
+    } } })
 }
 
 /// Adds to `mcp` the servers a session of this repository gets beside Pitlane's: the project's
@@ -521,6 +578,28 @@ pub(super) fn sandbox_settings<'a>(pitlane: &Path, worktree: &'a Path, related: 
         }
         _ => unreachable!(),
     }
+}
+
+/// Where build tools keep what they download, in your home: agents whose sandbox names what may be
+/// written get these. No folder here holds a program on your PATH or a login.
+const TOOL_CACHES: &[&str] = &[
+    ".cache", "Library/Caches", ".npm", ".pnpm-store", "Library/pnpm/store", ".bun/install/cache", ".cargo/registry", ".cargo/git", ".gradle/caches", ".m2/repository", "go/pkg",
+];
+
+/// What a commit writes outside the worktree at `wt`: never the repository's hooks or its config,
+/// which would run as you later.
+fn git_folders(wt: &Path) -> Vec<PathBuf> {
+    let git = pit_core::git::Git::new(wt);
+    let at = |arg: &str| git.run(&["rev-parse", "--path-format=absolute", arg]).ok().map(PathBuf::from);
+    let (Some(common), Some(own)) = (at("--git-common-dir"), at("--git-dir")) else { return Vec::new() };
+    let mut out: Vec<PathBuf> = ["objects", "refs", "logs"].map(|d| common.join(d)).into();
+    for d in &out {
+        let _ = fs::create_dir_all(d);
+    }
+    if own != common {
+        out.push(own);
+    }
+    out
 }
 
 const BROWSER_MCP: &str = "@playwright/mcp@0.0.84";

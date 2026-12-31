@@ -286,7 +286,7 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
         branches: ["main", "dev", "pre-prod"],
         flow: {
           flow: { base: "main", integration: ["dev"], production: "main", remote: "origin", naming: ["feat/*", "fix/*", "chore/*"], stale_days: 14 },
-          run: { allow: [], max_turns: 40, model: null, branch_prefix: "feat/", brief: true, browser: false, sandbox: true },
+          run: { allow: [], max_turns: 40, agent: "claude", model: "opus", effort: null, branch_prefix: "feat/", brief: true, browser: false, sandbox: true },
           verify: { commands: ["npm test", "npm run lint"], judge: true, judge_model: "sonnet", max_rounds: 3 },
         },
       } as T;
@@ -329,10 +329,10 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       return {
         reading: false,
         sources: [
-          { provider: "claude", account: "default", plan: "Ultra", at: now() - 70, standing: "ok", extra: false, meters: [
+          { provider: "claude", account: "default", plan: "Ultra", models: ["Opus", "Sonnet", "Haiku", "Fable"].map((name) => ({ id: name.toLowerCase(), name, efforts: ["low", "medium", "high", "xhigh", "max"] })), at: now() - 70, standing: "ok", extra: false, meters: [
             { window: "5h", used: 38, resets_at: now() + 2 * 3600 + 900 }, { window: "week", used: 27, resets_at: now() + 3 * 86400 }, { window: "week", group: "Fable", used: 84, resets_at: now() + 3 * 86400 }] },
-          { provider: "codex", account: "default", plan: "pro", at: now() - 70, standing: "ok", meters: [{ window: "5h", used: 12, resets_at: now() + 4 * 3600 }, { window: "week", used: 14, resets_at: now() + 5 * 86400 }], resets: { left: 2, each: [{ title: "Weekly limit reset", about: "Fills your weekly limit again.", given_at: now() - 4 * 86400, expires_at: now() + 9 * 86400 }] } },
-          { provider: "antigravity", account: "default", at: now() - 68, standing: "ok", meters: [
+          { provider: "codex", account: "default", plan: "pro", models: [{ id: "gpt-6.3-astra", name: "GPT-6.3 Astra", efforts: ["low", "medium", "high", "xhigh"] }, { id: "gpt-6.3-mini", name: "GPT-6.3 Mini", efforts: ["low", "medium"] }], at: now() - 70, standing: "ok", meters: [{ window: "5h", used: 12, resets_at: now() + 4 * 3600 }, { window: "week", used: 14, resets_at: now() + 5 * 86400 }], resets: { left: 2, each: [{ title: "Weekly limit reset", about: "Fills your weekly limit again.", given_at: now() - 4 * 86400, expires_at: now() + 9 * 86400 }] } },
+          { provider: "antigravity", account: "default", models: [{ id: "gemini-4-hydrogen", name: "Gemini Hydrogen", efforts: ["low", "medium", "high"] }, { id: "gemini-pro-orchestrator", name: "Orchestrator", efforts: [] }], at: now() - 68, standing: "ok", meters: [
             { window: "5h", group: "Gemini Models", used: 0, resets_at: now() + 4 * 3600 }, { window: "week", group: "Gemini Models", used: 1, resets_at: now() + 5 * 86400 },
             { window: "5h", group: "Claude and GPT models", used: 0, resets_at: 0 }, { window: "week", group: "Claude and GPT models", used: 0, resets_at: 0 }] },
         ],
@@ -349,6 +349,12 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       } as T;
     case "cards_list":
       return { cards: new URLSearchParams(location.search).get("state") === "empty" ? [] : structuredClone(cards).sort((a, b) => ((a as { rank?: number }).rank ?? a.id) - ((b as { rank?: number }).rank ?? b.id)), problems: [] } as T;
+    case "card_engine": {
+      const { id, engine } = args as { id: number; engine: unknown };
+      const c = cards.find((x) => x.id === id) as { engine?: unknown } | undefined;
+      if (c) c.engine = engine ?? undefined;
+      return structuredClone(c) as T;
+    }
     case "card_reorder": {
       const ids = (args as { ids: number[] }).ids;
       ids.forEach((id, i) => {

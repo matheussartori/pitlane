@@ -38,6 +38,8 @@ pub fn pick(lead: &Card, beside: &[u32], board: &[Card], crowded: bool) -> Vec<u
             && c.open_questions() == 0
             // A stopped session of its own picks that one up; a lane of its own holds its work.
             && c.paused.is_none()
+            // One session is one agent's.
+            && c.engine == lead.engine
             && (c.lane.is_none() || c.lane == lead.lane)
     };
     // What it builds on has landed, or is worked just before it here.
@@ -124,5 +126,8 @@ mod tests {
         b[1].paused = Some("2-x".into());
         b[2].lane = Some("feat/3".into());
         assert!(go(&b, true).is_empty());
+        let mut b = [card(1, Size::Small), card(2, Size::Small), card(3, Size::Small)];
+        b[1].engine = Some(crate::engine::Engine { agent: crate::engine::Agent::Codex, ..Default::default() });
+        assert_eq!(go(&b, true), [3], "a card for another agent is worked by that one");
     }
 }

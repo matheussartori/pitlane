@@ -77,12 +77,12 @@ pub(super) struct Side {
 impl Supervisor {
     /// The route's first option that is not an API key: a side session never spends a paid
     /// token without a yes.
-    fn side_choice(&self, root: &Path) -> Result<Option<Choice>> {
+    pub(super) fn side_choice(&self, root: &Path) -> Result<Option<Choice>> {
         let routing = Routing::load(&self.cfg.home)?;
         Ok(routing
             .choices(root, &home_dir(), &self.cfg.home)?
             .into_iter()
-            .find(|c| c.kind != accounts::Kind::ApiKey))
+            .find(|c| c.kind != accounts::Kind::ApiKey && c.agent == pit_core::engine::Agent::Claude))
     }
 
     /// A read-only Claude Code session beside the runs (analysis, judge), recorded and followed

@@ -163,7 +163,7 @@ function QuestionImages(props: { q: OpenQuestion }) {
 }
 
 export function QuestionAbout(props: { q: OpenQuestion; card?: boolean }) {
-  const notes = () => (props.q.card.notes ?? []).filter((n) => n.by === "claude");
+  const notes = () => (props.q.card.notes ?? []).filter((n) => n.by !== "you" && n.by !== "judge");
   return (
     <>
       <Show when={props.q.context}>

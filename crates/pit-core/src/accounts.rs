@@ -15,6 +15,7 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::engine::{Agent, Engine};
 use crate::flow::glob_match;
 
 pub const ROUTING_FILE: &str = "routing.toml";
@@ -61,6 +62,12 @@ pub struct Account {
     /// For `api-key` accounts: a command of yours that prints the key. Claude Code runs it.
     #[serde(default)]
     pub api_key_helper: Option<String>,
+}
+
+impl Account {
+    pub fn choice(&self, model: Option<String>, effort: Option<String>, pitlane_home: &Path) -> Choice {
+        Choice { account: self.id.clone(), kind: self.kind, model, config_dir: profile_dir(&self.id, pitlane_home), api_key_helper: self.api_key_helper.clone(), agent: Agent::Claude, effort }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -125,13 +132,28 @@ pub struct Choice {
     /// `CLAUDE_CONFIG_DIR` for the agent; None for the default login.
     pub config_dir: Option<PathBuf>,
     pub api_key_helper: Option<String>,
+    #[serde(default)]
+    pub agent: Agent,
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 impl Choice {
-    /// `opus on default`, `the CLI's model on work`.
+    /// `opus on default`, `the CLI's model on work`, `gpt-6.3-astra on Codex`.
     pub fn label(&self) -> String {
-        format!("{} on {}", self.model.as_deref().unwrap_or("the default model"), self.account)
+        let on = if self.agent == Agent::Claude { self.account.as_str() } else { self.agent.name() };
+        format!("{} on {on}", self.model.as_deref().unwrap_or("the default model"))
     }
+
+    /// Codex or Antigravity: the one login its own CLI keeps, under the agent's name.
+    pub fn other(e: &Engine) -> Self {
+        Self { account: e.agent.id().into(), kind: Kind::Subscription, model: e.model.clone(), config_dir: None, api_key_helper: None, agent: e.agent, effort: e.effort.clone() }
+    }
+}
+
+/// An account that is another agent's own login (`gpt-6.3-astra@codex` in a route).
+fn other_agent(account: &str) -> Option<Agent> {
+    Agent::ALL.into_iter().find(|a| *a != Agent::Claude && a.id() == account)
 }
 
 impl Routing {
@@ -175,6 +197,9 @@ impl Routing {
             if a.id.is_empty() || !a.id.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)) {
                 bail!("account id {:?}: use letters, digits, - and _", a.id);
             }
+            if other_agent(&a.id).is_some() {
+                bail!("account id {}: that name is the agent's own login; call this account something else", a.id);
+            }
             if !seen.insert(&a.id) {
                 bail!("account {} is listed twice", a.id);
             }
@@ -196,6 +221,9 @@ impl Routing {
         let mut subs: HashMap<Provider, String> = HashMap::new();
         for entry in &self.route.run.prefer {
             let (_, account) = split_choice(entry)?;
+            if other_agent(account).is_some() {
+                continue;
+            }
             if account == "repo" {
                 subs.entry(Provider::Anthropic).or_insert_with(|| "@repo".into());
                 continue;
@@ -235,21 +263,29 @@ impl Routing {
             .unwrap_or_else(|| DEFAULT_ACCOUNT.into())
     }
 
+    /// The repository's own Claude account, with what `e` asks of it; another agent's login is its own.
+    pub fn choice_of(&self, e: &Engine, repo: &Path, home: &Path, pitlane_home: &Path) -> Result<Choice> {
+        if e.agent != Agent::Claude {
+            return Ok(Choice::other(e));
+        }
+        let id = self.repo_account(repo, home);
+        let a = self.account(&id).with_context(|| format!("no account {id}"))?;
+        Ok(a.choice(e.model.clone(), e.effort.clone(), pitlane_home))
+    }
+
     /// The route's options, resolved for this repository, in order.
     pub fn choices(&self, repo: &Path, home: &Path, pitlane_home: &Path) -> Result<Vec<Choice>> {
         let repo_account = self.repo_account(repo, home);
         let mut out = Vec::new();
         for entry in &self.route.run.prefer {
             let (model, account) = split_choice(entry)?;
+            if let Some(agent) = other_agent(account) {
+                out.push(Choice::other(&Engine { agent, model: model.map(str::to_owned), effort: None }));
+                continue;
+            }
             let id = if account == "repo" { repo_account.clone() } else { account.to_owned() };
             let a = self.account(&id).with_context(|| format!("no account {id}"))?;
-            out.push(Choice {
-                account: a.id.clone(),
-                kind: a.kind,
-                model: model.map(str::to_owned),
-                config_dir: profile_dir(&a.id, pitlane_home),
-                api_key_helper: a.api_key_helper.clone(),
-            });
+            out.push(a.choice(model.map(str::to_owned), None, pitlane_home));
         }
         Ok(out)
     }
@@ -485,6 +521,7 @@ pub enum Pick {
 
 /// What the route looks at when it picks: usage per account, runs in flight, sign-in, your yes
 /// to the API key, and accounts this card may not use again in this attempt (they hit a limit).
+#[derive(Clone, Copy)]
 pub struct Situation<'a> {
     pub usage: &'a HashMap<String, Usage>,
     pub running: &'a HashMap<String, usize>,
@@ -492,6 +529,25 @@ pub struct Situation<'a> {
     pub logged_in: &'a dyn Fn(&Choice) -> bool,
     pub allow_api_key: bool,
     pub skip: &'a [String],
+}
+
+/// Why `c` cannot run now; None when it can.
+pub fn why_not(c: &Choice, switch_at: &SwitchAt, s: &Situation) -> Option<String> {
+    let running = s.running.get(&c.account).copied().unwrap_or(0);
+    let who = if c.agent == Agent::Claude { c.account.as_str() } else { c.agent.name() };
+    if s.skip.contains(&c.account) {
+        return Some(format!("{who} hit its usage limit"));
+    }
+    if !(s.logged_in)(c) {
+        return Some(match c.agent {
+            Agent::Claude => format!("{who} is not signed in (pit account login {who})"),
+            _ => format!("{who} is not installed or not signed in on this computer"),
+        });
+    }
+    if let Some(u) = s.usage.get(&c.account).and_then(|u| over(u, switch_at)) {
+        return Some(format!("{who} is at {u}"));
+    }
+    s.max_parallel.get(&c.account).filter(|max| running >= **max as usize).map(|max| format!("{who} already runs {running} of its {max}"))
 }
 
 /// The first option of the route that can run now. Every option passed over says why.
@@ -503,12 +559,10 @@ pub fn pick(choices: &[Choice], switch_at: &SwitchAt, s: &Situation) -> Pick {
     let mut passed: Vec<String> = Vec::new();
     let mut near: Option<(&Choice, String)> = None;
     for c in choices {
-        let why_not = if s.skip.contains(&c.account) {
-            Some(format!("{} hit its usage limit", c.account))
-        } else if !(s.logged_in)(c) {
-            Some(format!("{} is not signed in (pit account login {})", c.account, c.account))
-        } else if let Some(u) = s.usage.get(&c.account).and_then(|u| over(u, switch_at)) {
-            let why = format!("{} is at {u}", c.account);
+        let why = why_not(c, switch_at, s);
+        // Passed over for its usage alone.
+        let at_limit = why.is_some() && !s.skip.contains(&c.account) && s.usage.get(&c.account).and_then(|u| over(u, switch_at)).is_some() && (s.logged_in)(c);
+        if let Some(why) = why.as_ref().filter(|_| at_limit) {
             let free = !s.max_parallel.get(&c.account).is_some_and(|max| s.running.get(&c.account).copied().unwrap_or(0) >= *max as usize);
             // At 100% Claude itself refused: that is its limit, not a threshold of Pitlane's.
             let refused = |p: Option<f64>| p.is_some_and(|p| p >= 100.0);
@@ -517,15 +571,8 @@ pub fn pick(choices: &[Choice], switch_at: &SwitchAt, s: &Situation) -> Pick {
             if near.is_none() && free && open && !c.kind.is_api_key() {
                 near = Some((c, why.clone()));
             }
-            Some(why)
-        } else if let (Some(max), n) = (s.max_parallel.get(&c.account), s.running.get(&c.account).copied().unwrap_or(0))
-            && n >= *max as usize
-        {
-            Some(format!("{} already runs {n} of its {max}", c.account))
-        } else {
-            None
-        };
-        if let Some(w) = why_not {
+        }
+        if let Some(w) = why {
             passed.push(w);
             continue;
         }
@@ -669,7 +716,7 @@ prefer = ["opus@repo", "sonnet@repo", "opus@api"]
         let r = Routing::load(&tempfile_dir()).unwrap();
         assert_eq!(r.accounts.len(), 1);
         let c = r.choices(Path::new("/x"), Path::new("/home"), Path::new("/p")).unwrap();
-        assert_eq!(c, vec![Choice { account: "default".into(), kind: Kind::Subscription, model: None, config_dir: None, api_key_helper: None }]);
+        assert_eq!(c, vec![Choice { account: "default".into(), kind: Kind::Subscription, model: None, config_dir: None, api_key_helper: None, agent: Agent::Claude, effort: None }]);
     }
 
     #[test]
@@ -682,6 +729,21 @@ prefer = ["opus@repo", "sonnet@repo", "opus@api"]
         assert!(routing(mixed).is_err(), "@repo and another subscription in one route");
         assert!(routing("[[account]]\nid = \"k\"\nkind = \"api-key\"\n").is_err(), "api key without helper");
         assert!(routing("[route.run]\nprefer = [\"opus\"]\n").is_err(), "no @account");
+    }
+
+    #[test]
+    fn a_route_goes_through_other_agents_and_never_asks_claude_about_them() {
+        let r = routing("[route.run]\nprefer = [\"gpt-6.3-astra@codex\", \"@antigravity\", \"opus@repo\"]\n").unwrap();
+        let c = r.choices(Path::new("/x"), Path::new("/h"), Path::new("/p")).unwrap();
+        assert_eq!(c.iter().map(|c| c.label()).collect::<Vec<_>>(), ["gpt-6.3-astra on Codex", "the default model on Antigravity", "opus on default"]);
+        let (running, usage, most) = (HashMap::new(), HashMap::new(), HashMap::new());
+        let base = Situation { usage: &usage, running: &running, max_parallel: &most, logged_in: &|_| true, allow_api_key: false, skip: &[] };
+        let out = ["antigravity".to_owned()];
+        let no_codex = |c: &Choice| c.agent != Agent::Codex;
+        assert_eq!(why_not(&c[0], &SwitchAt::default(), &Situation { logged_in: &no_codex, ..base }).as_deref(), Some("Codex is not installed or not signed in on this computer"));
+        // Claude is out of its limit: the work goes on with another provider, with no question.
+        assert!(matches!(pick(&c, &SwitchAt::default(), &Situation { logged_in: &no_codex, skip: &out, ..base }), Pick::Run { choice, .. } if choice.agent == Agent::Claude));
+        assert!(routing("[[account]]\nid = \"codex\"\n").is_err(), "the name is the agent's");
     }
 
     #[test]

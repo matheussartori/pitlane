@@ -76,6 +76,12 @@ pub(crate) async fn card_update(
     .await
 }
 
+/// Who works the card: the AI, its model and its effort. None: the repository's own.
+#[tauri::command]
+pub(crate) async fn card_engine(path: String, id: u32, engine: Option<pit_core::engine::Engine>) -> CmdResult<CardOut> {
+    blocking(move || Ok(cards::update(&open(&path)?, id, CardPatch { engine: Some(engine), ..Default::default() })?.into())).await
+}
+
 /// Puts the cards in this order on the board.
 #[tauri::command]
 pub(crate) async fn card_reorder(path: String, ids: Vec<u32>) -> CmdResult<()> {

@@ -151,6 +151,7 @@ pub fn add(repo: &Repo, new: NewCard) -> Result<Card> {
         images: Vec::new(),
         summary: None,
         paused: None,
+        engine: None,
         blocked: None,
         retries: 0,
         held: None,
@@ -206,6 +207,12 @@ pub fn update(repo: &Repo, id: u32, patch: CardPatch) -> Result<Card> {
     }
     if let Some(h) = patch.held {
         card.held = h.map(|w| w.trim().to_owned());
+    }
+    if let Some(e) = patch.engine {
+        if let Some(e) = &e {
+            e.check()?;
+        }
+        card.engine = e;
     }
     // Held only in the Backlog.
     if !card.state.in_backlog() {

@@ -313,6 +313,8 @@ export const runStateView: Record<RunState, { chip: ChipState; icon: IconName; l
 
 export const noteBy: Record<string, { name: string; icon: "spark" | "person" | "verify" }> = {
   claude: { name: "Claude", icon: "spark" },
+  codex: { name: "Codex", icon: "spark" },
+  antigravity: { name: "Antigravity", icon: "spark" },
   you: { name: "You", icon: "person" },
   judge: { name: "Judge", icon: "verify" },
 };

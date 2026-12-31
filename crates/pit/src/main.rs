@@ -11,6 +11,7 @@ use cli::{AccountCmd, Cli, Cmd};
 use cmd::{accounts, cards, lanes, review, runs, telegram};
 use term::{FAIL, claude_bin, paint_err};
 
+mod agent;
 mod cli;
 mod cmd;
 mod mcp;
@@ -46,6 +47,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
         tokio::runtime::Runtime::new()?.block_on(pitd::serve(pitd::Config { home, claude_bin, pit_bin }))?;
         return Ok(ExitCode::SUCCESS);
     }
+    if let Cmd::Agent { spec } = &cli.cmd {
+        agent::serve(spec)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if let Cmd::Mcp { approve: Some(run) } = cli.cmd {
         mcp::serve_approver(run)?;
         return Ok(ExitCode::SUCCESS);
@@ -66,7 +71,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.cmd {
         Cmd::Init { force } => lanes::init(&repo()?, force),
         Cmd::Lanes { no_fetch, json } => lanes::lanes(&repo()?, no_fetch, json),
-        Cmd::Mcp { .. } | Cmd::Daemon => unreachable!("handled above"),
+        Cmd::Mcp { .. } | Cmd::Agent { .. } | Cmd::Daemon => unreachable!("handled above"),
         Cmd::Approvals => runs::approvals(),
         Cmd::Allow { run, id, run_wide, always } => runs::allow(run, id, run_wide, always),
         Cmd::Deny { run, id, message } => runs::deny(run, id, message),

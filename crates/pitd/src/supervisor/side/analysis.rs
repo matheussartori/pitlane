@@ -10,7 +10,7 @@ impl Supervisor {
         // Never the API key: analysis is not worth a paid token without a yes.
         let choice = self.side_choice(&r.root)?;
         // The repository's model for agents, else yours (the judge's model is for judging).
-        let model = r.flow.run.model.clone();
+        let model = r.flow.run.claude_model();
         let batch: Vec<cards::Card> = ids
             .into_iter()
             .filter_map(|id| cards::get(&r, id).ok())

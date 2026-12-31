@@ -1,6 +1,8 @@
 // Settings: the app's own preferences, the repositories it knows, and the current repository's
 // flow (its .pitlane/flow.toml, versioned with it). One section at a time, a list of sections at
 // the side, as in Linear and Raycast. Every change saves as it is made.
+import { EnginePicker } from "./engine";
+import type { Engine } from "./api";
 import { For, Match, Show, Switch, createResource, createSignal, onCleanup, type JSX } from "solid-js";
 import { getVersion } from "@tauri-apps/api/app";
 import { api, openExternal, vscode, type FlowFile, type RepoEntry, type TelegramPairing, type TelegramStatus } from "./api";
@@ -419,6 +421,12 @@ function Agents(props: { repo: string | null; repoName: string }) {
       void refetch();
     }
   };
+  /** The model first: a name of one AI never stays under another. */
+  const setEngine = async (was: FlowFile["run"], e: Engine) => {
+    if ((e.model ?? "") !== (was.model ?? "")) await set("run", "model", e.model ?? "");
+    if ((e.effort ?? "") !== (was.effort ?? "")) await set("run", "effort", e.effort ?? "");
+    if (e.agent !== was.agent) await set("run", "agent", e.agent);
+  };
   const f = (): FlowFile | undefined => ok(flow)?.flow;
   const num = (v: string, fallback: number) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : fallback);
   return (
@@ -438,8 +446,8 @@ function Agents(props: { repo: string | null; repoName: string }) {
           {(fl) => (
             <>
               <Group title="Runs">
-                <Row label="Model" help="A Claude Code model or alias. Empty: Claude Code’s own default." for="f-model">
-                  <input id="f-model" class="input input-mono set-input" placeholder={t("default")} value={fl().run.model ?? ""} onChange={(e) => void set("run", "model", e.currentTarget.value.trim())} />
+                <Row label="Who works the cards" help="For every card that picks nobody, and where a card goes on when the AI it picked hits its limit." for="f-engine">
+                  <EnginePicker id="f-engine" value={{ agent: fl().run.agent, model: fl().run.model || null, effort: fl().run.effort || null }} onChange={(e) => e && void setEngine(fl().run, e)} />
                 </Row>
                 <Row label="Turns at most" help="A run that reaches it stops and hands back." for="f-turns">
                   <input id="f-turns" class="input input-mono set-input set-num" inputmode="numeric" value={fl().run.max_turns} onChange={(e) => void set("run", "max_turns", num(e.currentTarget.value, fl().run.max_turns))} />

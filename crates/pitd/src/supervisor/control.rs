@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail};
 use pit_core::runs::{self, RunEvent, RunMeta, SessionKind};
 
 use super::launch::EFFORTS;
+use pit_core::engine::{Agent, Engine};
 use super::Supervisor;
 
 /// Stop all's escalation: SIGTERM this many seconds after SIGINT, SIGKILL as many after that.
@@ -257,16 +258,14 @@ impl Supervisor {
     /// stdin (`set_model`, `apply_flag_settings`), as its SDK sends them. Not a message: the
     /// turn count that closes stdin does not move.
     pub async fn tune(&self, id: &str, model: Option<&str>, effort: Option<&str>) -> Result<()> {
+        let agent = self.get(id)?.engine();
         if let Some(e) = effort
+            && agent == Agent::Claude
             && !EFFORTS.contains(&e)
         {
             bail!("effort is one of {}", EFFORTS.join(", "));
         }
-        if let Some(m) = model
-            && (m.is_empty() || m.chars().any(|c| !(c.is_ascii_alphanumeric() || "-._[]".contains(c))))
-        {
-            bail!("{m:?} is not a model name");
-        }
+        Engine { agent, model: model.map(str::to_owned), effort: effort.map(str::to_owned) }.check()?;
         let mut lines = String::new();
         let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         if let Some(m) = model {

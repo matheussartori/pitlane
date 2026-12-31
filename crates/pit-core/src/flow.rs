@@ -1,5 +1,6 @@
 //! `.pitlane/flow.toml`: the repository's branch flow, versioned with the code.
 
+use crate::engine::{Agent, Engine};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -264,8 +265,12 @@ pub struct RunCfg {
     /// Extra tools the agent may use without asking, in Claude Code's syntax, e.g. "Bash(npm test:*)".
     pub allow: Vec<String>,
     pub max_turns: u32,
-    /// Claude Code model alias or name; empty: the CLI's default.
+    /// Who works a card that picks nobody: `claude`, `codex` or `antigravity`.
+    pub agent: Agent,
+    /// Its model, alias or name; empty: the CLI's default.
     pub model: Option<String>,
+    /// How hard it thinks (`low`, `medium`, `high`...); empty: the CLI's default.
+    pub effort: Option<String>,
     /// Prefix of the branch made for a card that has no lane: `feat/` gives `feat/41-avatar-limit`.
     pub branch_prefix: String,
     /// Add Pitlane's map of where to look (from the repository index) to each run's first message.
@@ -296,7 +301,21 @@ pub struct RunCfg {
 
 impl Default for RunCfg {
     fn default() -> Self {
-        Self { allow: Vec::new(), max_turns: 150, model: None, branch_prefix: "feat/".into(), brief: true, permission_mode: "auto".into(), browser: false, chrome: "card".into(), mcp: Vec::new(), sandbox: true, write: Vec::new(), ask_unsandboxed: false }
+        Self { allow: Vec::new(), max_turns: 150, agent: Agent::Claude, model: None, effort: None, branch_prefix: "feat/".into(), brief: true, permission_mode: "auto".into(), browser: false, chrome: "card".into(), mcp: Vec::new(), sandbox: true, write: Vec::new(), ask_unsandboxed: false }
+    }
+}
+
+impl RunCfg {
+    /// Who works a card that picks nobody.
+    pub fn engine(&self) -> Engine {
+        let some = |v: &Option<String>| v.clone().filter(|v| !v.trim().is_empty());
+        Engine { agent: self.agent, model: some(&self.model), effort: some(&self.effort) }
+    }
+
+    /// The model of what Claude Code does whoever works the cards (the analysis, a question
+    /// talked over): the repository's, when it is one of Claude's.
+    pub fn claude_model(&self) -> Option<String> {
+        self.engine().model.filter(|_| self.agent == Agent::Claude)
     }
 }
 
@@ -438,7 +457,9 @@ mcp = []                    # your own MCP servers these sessions also get, by n
 sandbox = true              # agents' commands write only to the worktree, the repository and package caches
 write = []                  # more folders agents' commands may write to, e.g. ["~/.config/mytool"]
 ask_unsandboxed = false     # true: an agent may ask you to run a command outside the sandbox
+agent = "claude"            # who works a card that picks nobody: claude, codex or antigravity
 # model     = "sonnet"
+# effort    = "high"
 "#;
 
 /// Names a stage before production usually has: what `pit init` looks for.

@@ -55,7 +55,8 @@ impl Supervisor {
                 // An agent the last daemon left behind (it crashed or was killed) must not keep
                 // editing the worktree with nobody watching: end its group, if it is still ours.
                 if let Some(pid) = m.pid
-                    && still_agent(pid, &m.session_id)
+                    // The run's id is on the command line of the agents that name their session later.
+                    && (still_agent(pid, &m.session_id) || still_agent(pid, &m.id))
                 {
                     signal(pid, pit_core::sys::SIGTERM);
                     std::thread::sleep(LEFT_BEHIND_GRACE);

@@ -37,8 +37,12 @@ impl Supervisor {
     /// The last reading, now; `refresh` (you asked) reads again behind it.
     pub fn plans(self: &Arc<Self>, refresh: bool) -> UsageReply {
         self.read_usage(if refresh { ASKED } else { OLD });
-        let sources = self.usage.seen.lock().unwrap().get_or_insert_with(|| usage::load(&self.cfg.home)).clone();
-        UsageReply { sources, reading: self.usage.reading.load(Ordering::SeqCst) }
+        UsageReply { sources: self.usage_seen(), reading: self.usage.reading.load(Ordering::SeqCst) }
+    }
+
+    /// What was last read of each login, without asking again.
+    pub(super) fn usage_seen(&self) -> Vec<Source> {
+        self.usage.seen.lock().unwrap().get_or_insert_with(|| usage::load(&self.cfg.home)).clone()
     }
 
     /// A run spent some of a plan: its meters moved.
@@ -69,8 +73,8 @@ impl Supervisor {
                     let (me, home) = (&me, &home);
                     s.spawn(move || me.take_usage(usage::claude(a, home, &me.cfg.claude_bin)));
                 }
-                s.spawn(|| me.take_usage(usage::codex("codex")));
-                s.spawn(|| me.take_usage(usage::antigravity("agy")));
+                s.spawn(|| me.take_usage(usage::codex(&usage::Provider::Codex.bin())));
+                s.spawn(|| me.take_usage(usage::antigravity(&usage::Provider::Antigravity.bin())));
             });
             {
                 // A login taken out of the routes leaves with it.

@@ -24,6 +24,9 @@ impl Supervisor {
         if m.kind != SessionKind::Run {
             bail!("only a card's run is asked on the side");
         }
+        if m.engine() != pit_core::engine::Agent::Claude {
+            bail!("{} has no copy of a conversation to ask on the side: write to the run itself, it answers after its current step", m.engine().name());
+        }
         // Its Claude Code said it started: the conversation exists to be copied.
         if !self.read_timeline(&m.id, 0).iter().any(|(_, e)| matches!(e, RunEvent::Started { .. })) {
             bail!("the run has not started its conversation yet; ask again in a moment");

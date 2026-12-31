@@ -74,7 +74,7 @@ impl Supervisor {
                     Reading::Triage => (pit_core::analyze::triage_prompt(&r, &card), pit_core::analyze::TRIAGE_RULES),
                 };
                 let prompt = format!("{prompt}{told}");
-                let (a, _) = me.analyst(&r.root, &card, &prompt, rules, choice.as_ref(), r.flow.run.model.as_deref()).await?;
+                let (a, _) = me.analyst(&r.root, &card, &prompt, rules, choice.as_ref(), r.flow.run.claude_model().as_deref()).await?;
                 pit_core::analyze::record_recheck(&r, id, a, limit)
             }
             .await;

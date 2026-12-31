@@ -57,7 +57,7 @@ while IFS= read -r line; do
       echo "export const fixed = true;" > fix.ts && git add fix.ts && git -c user.name=T -c user.email=t@example.com commit -qm "fix"
     fi
     if [ "$FAKE_MODE" = "slow" ]; then sleep 30 & wait $!; fi
-    sleep 0.5
+    sleep 1
     if [ "$FAKE_MODE" = "ask" ]; then
       echo '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"duration_ms":100,"total_cost_usd":0.02,"usage":{"input_tokens":5,"output_tokens":7},"structured_output":{"status":"blocked","summary":"Need a limit.","questions":[{"text":"Which limit?","options":["256 KB","1 MB"],"recommended":0}]}}'
     elif [ "$FAKE_MODE" = "related" ]; then
