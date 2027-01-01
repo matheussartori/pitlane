@@ -14,7 +14,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Open the Board
+        1. Open Tasks
         2. Click Run all
         3. …
     validations:
